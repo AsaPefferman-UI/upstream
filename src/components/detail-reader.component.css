@@ -41,6 +41,20 @@
       text-decoration: underline;
       text-underline-offset: 3px;
     }
+
+    & .btn-close {
+      border: 1px solid var(--line-strong);
+      padding: 0 6px;
+      line-height: 1.4;
+      font-size: var(--sm);
+      color: var(--fg-muted);
+      cursor: pointer;
+
+      &:hover {
+        color: var(--fg);
+        border-color: var(--fg);
+      }
+    }
   }
 
   & .sync-tag {

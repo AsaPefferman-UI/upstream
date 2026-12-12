@@ -1,11 +1,10 @@
 import { html, nothing } from "lit";
-import { BehaviorSubject, map, type Observable } from "rxjs";
+import { BehaviorSubject, map } from "rxjs";
 import type { GitHubConfig, PermissionCheckResult } from "../github/types";
 import { closeModalDialog, component, observe } from "../ui-kit";
 import "./settings-dialog.component.css";
 
 export interface SettingsDialogProps {
-  config$: Observable<GitHubConfig>;
   getConfig: () => GitHubConfig;
   onTestPermissions: (cfg: GitHubConfig) => Promise<PermissionCheckResult>;
   onSaveConfig: (cfg: GitHubConfig) => Promise<void>;
@@ -15,23 +14,15 @@ export interface SettingsDialogProps {
 export const SettingsDialogComponent = component((props: SettingsDialogProps) => {
   const permStatus$ = new BehaviorSubject<PermissionCheckResult | null>(null);
   const testing$ = new BehaviorSubject<boolean>(false);
-
   const draft$ = new BehaviorSubject<GitHubConfig>(props.getConfig());
 
-  function readDraft(): GitHubConfig {
-    return draft$.value;
-  }
-
-  function patchDraft(patch: Partial<GitHubConfig>): void {
-    draft$.next({ ...draft$.value, ...patch });
-  }
+  const patchDraft = (patch: Partial<GitHubConfig>) => draft$.next({ ...draft$.value, ...patch });
 
   async function runPermissionTest(): Promise<void> {
     testing$.next(true);
     permStatus$.next(null);
     try {
-      const result = await props.onTestPermissions(readDraft());
-      permStatus$.next(result);
+      permStatus$.next(await props.onTestPermissions(draft$.value));
     } finally {
       testing$.next(false);
     }
@@ -39,7 +30,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
 
   async function handleSave(e: Event): Promise<void> {
     e.preventDefault();
-    const cfg = readDraft();
+    const cfg = draft$.value;
     closeModalDialog("settings-dlg");
     await props.onSaveConfig({
       token: cfg.token.trim(),
@@ -56,25 +47,20 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
   }
 
   const permView$ = permStatus$.pipe(
-    map((res) => {
-      if (!res) return nothing;
-      return html`
-        <div class="perm-out">
-          <div class=${res.ok ? "perm-ok" : ""}>${res.ok ? "✓" : "×"} ${res.summary}</div>
-          ${res.details.map((d) => html`<div>${d}</div>`)}
-        </div>
-      `;
-    }),
+    map((res) =>
+      res
+        ? html`
+            <div class="perm-out">
+              <div class=${res.ok ? "perm-ok" : ""}>${res.ok ? "✓" : "×"} ${res.summary}</div>
+              ${res.details.map((d) => html`<div>${d}</div>`)}
+            </div>
+          `
+        : nothing,
+    ),
   );
 
   return html`
-    <dialog
-      id="settings-dlg"
-      class="settings-dialog-component"
-      @toggle=${() => {
-        draft$.next(props.getConfig());
-      }}
-    >
+    <dialog id="settings-dlg" class="settings-dialog-component" @toggle=${() => draft$.next(props.getConfig())}>
       <h2>Settings</h2>
       <form @submit=${handleSave}>
         <label>
@@ -82,7 +68,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
           <input
             type="password"
             autocomplete="off"
-            placeholder="ghp_... or github_pat_..."
+            placeholder="ghp_..."
             .value=${observe(draft$.pipe(map((c) => c.token)))}
             @input=${(e: InputEvent) => patchDraft({ token: (e.currentTarget as HTMLInputElement).value })}
           />
@@ -119,9 +105,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
           />
         </label>
 
-        <div class="scope-hint">
-          Classic PAT: <code>repo</code> + <code>project</code> scopes. Fine-grained PAT: Repo Issues + Contents (R/W) and Account Projects (R/W).
-        </div>
+        <div class="scope-hint">Requires a Classic PAT with <code>repo</code> and <code>project</code> scopes.</div>
 
         ${observe(permView$)}
 

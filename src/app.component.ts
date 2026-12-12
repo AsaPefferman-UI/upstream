@@ -1,5 +1,4 @@
 import { html, render } from "lit";
-import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, Observable, Subject } from "rxjs";
 import "./app.component.css";
 import { DetailFormComponent, type DetailFormSession } from "./components/detail-form.component";
@@ -9,11 +8,12 @@ import { LockBannerComponent } from "./components/lock-banner.component";
 import { MasterTableComponent } from "./components/master-table.component";
 import { PreviewDialogComponent } from "./components/preview-dialog.component";
 import { SettingsDialogComponent } from "./components/settings-dialog.component";
+import { SplitDividerComponent } from "./components/split-divider.component";
 import { SyncDialogComponent } from "./components/sync-dialog.component";
 import { TopbarComponent } from "./components/topbar.component";
 import { classifyInputToDraft, inferCategoryFromLabels } from "./domain/categories";
-import type { ItemDraft, KnowledgeItem, KnowledgeItemSummary } from "./domain/item";
-import { isConfigReady, loadSplitPct, saveSplitPct } from "./state/config";
+import { extractSnapshot, type ItemDraft, type KnowledgeItem, type KnowledgeItemSummary } from "./domain/item";
+import { isConfigReady } from "./state/config";
 import { getAppRuntime } from "./state/runtime";
 import "./style.css";
 import { component, observe, openModalDialog, withEffect } from "./ui-kit";
@@ -24,159 +24,79 @@ const PAGE_INCREMENT = 60;
 const AppComponent = component(() => {
   const runtime = getAppRuntime();
 
-  // High-level navigation & split state
   const activeView$ = new BehaviorSubject<string>("ALL");
   const statusFilter$ = new BehaviorSubject<string>("ALL");
   const rowLimit$ = new BehaviorSubject<number>(INITIAL_LIMIT);
   const selectedLocalId$ = new BehaviorSubject<string | null>(null);
   const formSession$ = new BehaviorSubject<DetailFormSession | null>(null);
-  const mobilePane$ = new BehaviorSubject<"list" | "detail">("list");
   const focusOmnibox$ = new Subject<void>();
 
-  let splitPct = loadSplitPct();
-  let splitEl: HTMLElement | null = null;
-  let dividerEl: HTMLElement | null = null;
   let visibleRows: KnowledgeItemSummary[] = [];
+  let userClosedDetail = false;
 
-  document.documentElement.style.setProperty("--master-basis", `${splitPct}%`);
-
-  const listFilter$ = combineLatest([activeView$, statusFilter$, rowLimit$]).pipe(
-    map(([viewLabel, statusFilter, limit]) => ({ viewLabel, statusFilter, limit })),
+  const list$ = runtime.queryList$(
+    combineLatest([activeView$, statusFilter$, rowLimit$]).pipe(map(([viewLabel, statusFilter, limit]) => ({ viewLabel, statusFilter, limit }))),
   );
-
-  const list$ = runtime.queryList$(listFilter$);
   const isConfigured$ = runtime.config$.pipe(map(isConfigReady), distinctUntilChanged());
   const isDetailReadMode$ = formSession$.pipe(
     map((s) => s === null),
     distinctUntilChanged(),
   );
-
+  const isDetailOpen$ = combineLatest([selectedLocalId$, formSession$]).pipe(
+    map(([id, form]) => id !== null || form !== null),
+    distinctUntilChanged(),
+  );
   const selectedItem$ = runtime.watchItem$(selectedLocalId$);
   const backlinks$ = runtime.watchBacklinks$(selectedItem$);
-
   const activeFormSession$ = formSession$.pipe(filter((s): s is DetailFormSession => s !== null));
 
-  function applySplitPct(pct: number): void {
-    splitPct = Math.max(22, Math.min(78, pct));
-    document.documentElement.style.setProperty("--master-basis", `${splitPct}%`);
-    saveSplitPct(splitPct);
-  }
-
-  function selectItemByLocalId(localId: string, resetFilters = false): void {
+  function selectItem(localId: string, resetFilters = false): void {
     if (resetFilters) {
       activeView$.next("ALL");
       statusFilter$.next("ALL");
     }
+    userClosedDetail = false;
     formSession$.next(null);
     selectedLocalId$.next(localId);
-    mobilePane$.next("detail");
   }
 
-  async function jumpToIssueNumber(issueNumber: number): Promise<void> {
-    const found = await runtime.getItemByNumber(issueNumber);
-    if (found) {
-      selectItemByLocalId(found.localId, true);
-    }
+  function closeDetail(): void {
+    userClosedDetail = true;
+    formSession$.next(null);
+    selectedLocalId$.next(null);
   }
 
-  function startCreateFlow(rawQuery: string): void {
-    const draft = classifyInputToDraft(rawQuery);
-    formSession$.next({ mode: "create", editingLocalId: null, draft });
-    mobilePane$.next("detail");
+  function startCreate(rawQuery: string): void {
+    formSession$.next({ mode: "create", editingLocalId: null, draft: classifyInputToDraft(rawQuery) });
   }
 
-  function startEditFlow(item: KnowledgeItem): void {
-    const draft: ItemDraft = {
-      category: inferCategoryFromLabels(item.labels),
-      title: item.title,
-      body: item.body,
-      state: item.state,
-      labels: [...item.labels],
-      status: item.status || "Reference",
-      size: item.size,
-      domains: [...item.domains],
-      mission: item.mission,
-      creative: item.creative,
-      doi: item.doi,
-      published_on: item.published_on,
-      link: item.link,
-    };
-    formSession$.next({ mode: "edit", editingLocalId: item.localId, draft });
-    mobilePane$.next("detail");
+  function startEdit(item: KnowledgeItem): void {
+    formSession$.next({
+      mode: "edit",
+      editingLocalId: item.localId,
+      draft: { category: inferCategoryFromLabels(item.labels), ...extractSnapshot(item) },
+    });
   }
 
-  function updateFormDraft(updater: (prev: ItemDraft) => ItemDraft): void {
+  function updateDraft(updater: (prev: ItemDraft) => ItemDraft): void {
     const cur = formSession$.value;
-    if (!cur) return;
-    formSession$.next({ ...cur, draft: updater(cur.draft) });
+    if (cur) formSession$.next({ ...cur, draft: updater(cur.draft) });
   }
 
-  async function commitFormSession(): Promise<void> {
+  async function commitForm(): Promise<void> {
     const session = formSession$.value;
     if (!session) return;
 
     if (session.mode === "create") {
       const created = await runtime.createItem(session.draft);
-      formSession$.next(null);
-      selectedLocalId$.next(created.localId);
-      mobilePane$.next("detail");
+      selectItem(created.localId);
     } else if (session.editingLocalId) {
-      const { category: _cat, ...snapshotPatch } = session.draft;
-      await runtime.updateItem(session.editingLocalId, snapshotPatch);
-      formSession$.next(null);
-      selectedLocalId$.next(session.editingLocalId);
-      mobilePane$.next("detail");
+      const { category: _cat, ...patch } = session.draft;
+      await runtime.updateItem(session.editingLocalId, patch);
+      selectItem(session.editingLocalId);
     }
   }
 
-  function cancelForm(): void {
-    formSession$.next(null);
-    if (!selectedLocalId$.value && visibleRows[0]) {
-      selectedLocalId$.next(visibleRows[0].localId);
-    }
-    if (!selectedLocalId$.value) {
-      mobilePane$.next("list");
-    }
-  }
-
-  function onDividerPointerDown(e: PointerEvent): void {
-    if (!dividerEl || !splitEl) return;
-    e.preventDefault();
-    dividerEl.setPointerCapture(e.pointerId);
-    dividerEl.classList.add("active");
-    splitEl.classList.add("is-dragging");
-  }
-
-  function onDividerPointerMove(e: PointerEvent): void {
-    if (!dividerEl || !splitEl || !dividerEl.hasPointerCapture(e.pointerId)) return;
-    const rect = splitEl.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    applySplitPct(((e.clientX - rect.left) / rect.width) * 100);
-  }
-
-  function onDividerPointerEnd(e: PointerEvent): void {
-    if (!dividerEl || !splitEl) return;
-    if (dividerEl.hasPointerCapture(e.pointerId)) {
-      dividerEl.releasePointerCapture(e.pointerId);
-    }
-    dividerEl.classList.remove("active");
-    splitEl.classList.remove("is-dragging");
-  }
-
-  function onDividerKeyDown(e: KeyboardEvent): void {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      applySplitPct(splitPct - 3);
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      applySplitPct(splitPct + 3);
-    } else if (e.key === "Enter" || e.key === "0") {
-      e.preventDefault();
-      applySplitPct(56);
-    }
-  }
-
-  // Detail pane switches cleanly ONLY when toggling between read mode and form mode
   const detailModeView$ = isDetailReadMode$.pipe(
     map((isRead) =>
       isRead
@@ -186,19 +106,21 @@ const AppComponent = component(() => {
             views$: runtime.views$,
             projectUrl$: runtime.projectUrl$,
             mediaResolver: runtime.mediaResolver,
-            onEdit: startEditFlow,
-            onJumpIssueNumber: (num) => void jumpToIssueNumber(num),
-            onJumpLocalId: (id) => selectItemByLocalId(id, true),
+            onEdit: startEdit,
+            onJumpIssueNumber: (num) =>
+              void runtime.getItemByNumber(num).then((found) => {
+                if (found) selectItem(found.localId, true);
+              }),
+            onJumpLocalId: (id) => selectItem(id, true),
             onResolveConflict: (id, res) => void runtime.resolveConflict(id, res),
             onRetryItem: (id) => void runtime.retryItem(id),
-            onRevertItem: (id) => {
+            onRevertItem: (id) =>
               void runtime.revertItem(id).then((res) => {
                 if (!res && selectedLocalId$.value === id) {
                   selectedLocalId$.next(visibleRows.find((r) => r.localId !== id)?.localId ?? null);
                 }
-              });
-            },
-            onMobileBack: () => mobilePane$.next("list"),
+              }),
+            onClose: closeDetail,
           })
         : DetailFormComponent({
             session$: activeFormSession$,
@@ -207,63 +129,55 @@ const AppComponent = component(() => {
             mediaResolver: runtime.mediaResolver,
             searchFts: runtime.searchFts,
             findDuplicates: runtime.findDuplicates,
-            onUpdateDraft: updateFormDraft,
+            onUpdateDraft: updateDraft,
             onCreateLabel: runtime.createLabel,
             onAttachImage: runtime.attachImage,
             onOpenPreview: () => openModalDialog("preview-dlg"),
-            onSubmit: () => void commitFormSession(),
-            onCancel: cancelForm,
-            onJumpExisting: (id) => selectItemByLocalId(id, true),
+            onSubmit: () => void commitForm(),
+            onCancel: () => formSession$.next(null),
+            onJumpExisting: (id) => selectItem(id, true),
           }),
     ),
   );
 
-  // Side effects: auto-select first visible row on desktop + global keyboard shortcuts
   const appEffects$ = new Observable<void>(() => {
     const listSub = list$.subscribe(({ items }) => {
       visibleRows = items;
-      if (!selectedLocalId$.value && items.length > 0 && formSession$.value === null) {
+      if (!userClosedDetail && !selectedLocalId$.value && items.length > 0 && !formSession$.value) {
         selectedLocalId$.next(items[0].localId);
       }
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // Global Mod+P focuses omnibox from anywhere
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
         e.preventDefault();
         focusOmnibox$.next();
         return;
       }
 
-      // Mod+Enter submits active create/edit form
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && formSession$.value !== null) {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && formSession$.value) {
         e.preventDefault();
-        void commitFormSession();
-        return;
-      }
-
-      // Escape cancels active form when no modal dialog or CodeMirror tooltip is open
-      if (e.key === "Escape" && formSession$.value !== null) {
-        const hasOpenDialog = Boolean(document.querySelector("dialog[open]"));
-        const hasHashTooltip = Boolean(document.querySelector(".cm-hash-tooltip"));
-        if (!hasOpenDialog && !hasHashTooltip) {
-          cancelForm();
-        }
+        void commitForm();
         return;
       }
 
       const active = document.activeElement as HTMLElement | null;
       const inField = !active || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable || Boolean(active.closest(".cm-editor"));
-      if (inField) return;
+
+      if (e.key === "Escape") {
+        if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+        if (formSession$.value) formSession$.next(null);
+        else if (!inField && selectedLocalId$.value) closeDetail();
+        return;
+      }
+
+      if (inField || !visibleRows.length) return;
 
       if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
-        if (!visibleRows.length) return;
         e.preventDefault();
-        const curIdx = visibleRows.findIndex((r) => r.localId === selectedLocalId$.value);
+        const cur = visibleRows.findIndex((r) => r.localId === selectedLocalId$.value);
         const delta = e.key === "ArrowDown" || e.key === "j" ? 1 : -1;
-        const nextRow = visibleRows[curIdx < 0 ? 0 : (curIdx + delta + visibleRows.length) % visibleRows.length];
-        formSession$.next(null);
-        selectedLocalId$.next(nextRow.localId);
+        selectItem(visibleRows[cur < 0 ? 0 : (cur + delta + visibleRows.length) % visibleRows.length].localId);
       }
     };
 
@@ -276,20 +190,15 @@ const AppComponent = component(() => {
 
   const template = html`
     <div class="app-component">
-      <div>
-        ${LockBannerComponent({
-          lockState$: runtime.lockState$,
-          onTakeOver: () => void runtime.takeOverLock(),
-        })}
-      </div>
+      <div>${LockBannerComponent({ lockState$: runtime.lockState$, onTakeOver: () => void runtime.takeOverLock() })}</div>
 
       ${TopbarComponent({
         syncStatus$: runtime.syncStatus$,
         isConfigured$,
         focusOmnibox$: focusOmnibox$.asObservable(),
         searchFts: runtime.searchFts,
-        onSelectItem: (item) => selectItemByLocalId(item.localId, true),
-        onStartCreate: startCreateFlow,
+        onSelectItem: (item) => selectItem(item.localId, true),
+        onStartCreate: startCreate,
         onOpenSyncDialog: () => openModalDialog("sync-dlg"),
         onOpenSettingsDialog: () => openModalDialog("settings-dlg"),
       })}
@@ -301,7 +210,7 @@ const AppComponent = component(() => {
         onSelectView: (v) => {
           activeView$.next(v);
           rowLimit$.next(INITIAL_LIMIT);
-          mobilePane$.next("list");
+          if (window.matchMedia("(max-width: 768px)").matches) closeDetail();
         },
         onSelectStatus: (s) => {
           statusFilter$.next(s);
@@ -309,41 +218,17 @@ const AppComponent = component(() => {
         },
       })}
 
-      <main
-        class="split"
-        data-mobile-pane=${observe(mobilePane$)}
-        ${ref((el) => {
-          splitEl = (el as HTMLElement) || null;
-        })}
-      >
+      <main class="split" data-detail-open=${observe(isDetailOpen$.pipe(map(String)))}>
         ${MasterTableComponent({
           list$,
           selectedLocalId$: selectedLocalId$.asObservable(),
           isDetailReadMode$,
           isConfigured$,
-          onSelect: (item) => selectItemByLocalId(item.localId, false),
+          onSelect: (item) => selectItem(item.localId),
           onLoadMore: () => rowLimit$.next(rowLimit$.value + PAGE_INCREMENT),
-          onStartCreate: () => startCreateFlow(""),
           onOpenSettings: () => openModalDialog("settings-dlg"),
         })}
-
-        <div
-          class="divider"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize master and detail panels (double-click to reset)"
-          tabindex="0"
-          ${ref((el) => {
-            dividerEl = (el as HTMLElement) || null;
-          })}
-          @pointerdown=${onDividerPointerDown}
-          @pointermove=${onDividerPointerMove}
-          @pointerup=${onDividerPointerEnd}
-          @pointercancel=${onDividerPointerEnd}
-          @dblclick=${() => applySplitPct(56)}
-          @keydown=${onDividerKeyDown}
-        ></div>
-
+        ${SplitDividerComponent()}
         <aside class="detail-pane" id="detail-pane" aria-label="Detail view">${observe(detailModeView$)}</aside>
       </main>
     </div>
@@ -357,7 +242,6 @@ const AppComponent = component(() => {
       onSyncNow: (force) => void runtime.syncNow({ forceFullCold: force }),
     })}
     ${SettingsDialogComponent({
-      config$: runtime.config$,
       getConfig: runtime.getConfig,
       onTestPermissions: runtime.testPermissions,
       onSaveConfig: runtime.updateConfig,
@@ -366,7 +250,7 @@ const AppComponent = component(() => {
     ${PreviewDialogComponent({
       session$: formSession$.asObservable(),
       config$: runtime.config$,
-      onConfirm: () => void commitFormSession(),
+      onConfirm: () => void commitForm(),
     })}
   `;
 

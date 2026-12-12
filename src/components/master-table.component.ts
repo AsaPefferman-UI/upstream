@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { ref } from "lit/directives/ref.js";
 import { combineLatest, map, Observable } from "rxjs";
 import type { KnowledgeItemSummary } from "../domain/item";
 import { component, observe, withEffect } from "../ui-kit";
@@ -11,27 +12,12 @@ export interface MasterTableProps {
   isConfigured$: Observable<boolean>;
   onSelect: (item: KnowledgeItemSummary) => void;
   onLoadMore: () => void;
-  onStartCreate: () => void;
   onOpenSettings: () => void;
-}
-
-function formatNumCell(it: KnowledgeItemSummary): string {
-  const base = it.issueNumber != null ? `#${it.issueNumber}` : "new";
-  if (it.syncStatus === "conflict") return `${base}!`;
-  if (it.syncStatus === "error") return `${base}×`;
-  if (it.syncStatus === "pending_create" || it.syncStatus === "pending_update") return `${base}*`;
-  return base;
 }
 
 export const MasterTableComponent = component((props: MasterTableProps) => {
   let rootEl: HTMLElement | null = null;
   let observer: IntersectionObserver | null = null;
-
-  function attachSentinel(el: Element | null): void {
-    if (!observer || !el) return;
-    observer.disconnect();
-    observer.observe(el);
-  }
 
   const rowsView$ = combineLatest([props.list$, props.selectedLocalId$, props.isDetailReadMode$, props.isConfigured$]).pipe(
     map(([{ items, totalCount }, selectedId, isReadMode, isConfigured]) => {
@@ -42,20 +28,16 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
             <div class="empty-sub">
               ${
                 isConfigured
-                  ? "Press Ctrl+P / ⌘P to capture a URL, DOI, or note."
-                  : "Connect your GitHub PAT in Settings to sync, or start capturing locally in OPFS SQLite."
+                  ? "Use the search bar above (Ctrl+P / ⌘P) to capture a URL, DOI, or note."
+                  : "Use the search bar above (Ctrl+P / ⌘P) to capture locally, or connect your GitHub PAT in Settings."
               }
             </div>
-            <div class="empty-actions">
-              <button type="button" class="btn-primary" @click=${props.onStartCreate}>+ New Item</button>
-              ${!isConfigured ? html`<button type="button" class="btn-ghost" @click=${props.onOpenSettings}>Open Settings</button>` : nothing}
-            </div>
+            ${!isConfigured ? html`<button type="button" class="btn-ghost" @click=${props.onOpenSettings}>Open Settings</button>` : nothing}
           </div>
         `;
       }
 
       const hasMore = items.length < totalCount;
-      // Place prefetch trigger at ~70% scroll depth (18 rows before bottom) for zero-wait scrolling
       const sentinelIdx = hasMore ? Math.max(0, items.length - 18) : -1;
 
       return html`
@@ -71,29 +53,27 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
             </tr>
           </thead>
           <tbody>
-            ${items.map((it, idx) => {
-              const selected = isReadMode && it.localId === selectedId;
-              const isSentinelRow = idx === sentinelIdx;
-              return html`
+            ${items.map(
+              (it, idx) => html`
                 <tr
                   data-local-id=${it.localId}
                   data-sync=${it.syncStatus}
-                  data-sentinel=${isSentinelRow ? "1" : nothing}
-                  aria-selected=${String(selected)}
+                  data-sentinel=${idx === sentinelIdx ? "1" : nothing}
+                  aria-selected=${String(isReadMode && it.localId === selectedId)}
                   @click=${() => props.onSelect(it)}
                 >
                   <td class="col-num">${formatNumCell(it)}</td>
                   <td class="col-title">
                     <span class="title-text">${it.title}</span>
-                    <span class="compact-meta"> ${it.labels.join(", ") || "—"} · ${it.status} </span>
+                    <span class="compact-meta">${it.labels.join(", ") || "—"} · ${it.status}</span>
                   </td>
                   <td class="col-labels">${it.labels.join(", ") || "—"}</td>
                   <td class="col-status">${it.status}</td>
                   <td class="col-url">${it.doi || it.link || "—"}</td>
                   <td class="col-links">${it.outgoingCount}↗ ${it.incomingCount}↙</td>
                 </tr>
-              `;
-            })}
+              `,
+            )}
           </tbody>
         </table>
         <div class="table-foot">
@@ -104,28 +84,22 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     }),
   );
 
-  // Observe sentinel row whenever the rendered item slice grows
   const sentinelEffect$ = new Observable<void>(() => {
-    const setup = () => {
-      if (!rootEl) rootEl = document.getElementById("master-pane");
-      if (!rootEl) return;
-      observer?.disconnect();
-      observer = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            props.onLoadMore();
-          }
-        },
-        { root: rootEl, rootMargin: "200px 0px" },
-      );
-      const sentinel = rootEl.querySelector("tr[data-sentinel='1']");
-      if (sentinel) attachSentinel(sentinel);
-    };
-
     const sub = props.list$.subscribe(() => {
-      queueMicrotask(setup);
+      queueMicrotask(() => {
+        if (!rootEl) return;
+        observer?.disconnect();
+        const sentinel = rootEl.querySelector("tr[data-sentinel='1']");
+        if (!sentinel) return;
+        observer = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((e) => e.isIntersecting)) props.onLoadMore();
+          },
+          { root: rootEl, rootMargin: "200px 0px" },
+        );
+        observer.observe(sentinel);
+      });
     });
-
     return () => {
       sub.unsubscribe();
       observer?.disconnect();
@@ -133,7 +107,26 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     };
   });
 
-  const template = html` <section class="master-table-component" id="master-pane" aria-label="Items table">${observe(rowsView$)}</section> `;
+  const template = html`
+    <section
+      class="master-table-component"
+      id="master-pane"
+      aria-label="Items table"
+      ${ref((el) => {
+        rootEl = (el as HTMLElement) || null;
+      })}
+    >
+      ${observe(rowsView$)}
+    </section>
+  `;
 
   return withEffect(template, sentinelEffect$);
 });
+
+function formatNumCell(it: KnowledgeItemSummary): string {
+  const base = it.issueNumber != null ? `#${it.issueNumber}` : "new";
+  if (it.syncStatus === "conflict") return `${base}!`;
+  if (it.syncStatus === "error") return `${base}×`;
+  if (it.syncStatus === "pending_create" || it.syncStatus === "pending_update") return `${base}*`;
+  return base;
+}

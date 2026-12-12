@@ -149,17 +149,6 @@
       font-size: var(--xs);
       color: var(--fg-dim);
     }
-
-    & .empty-actions {
-      display: flex;
-      gap: var(--s2);
-      flex-wrap: wrap;
-    }
-  }
-
-  & .window-sentinel {
-    height: 1px;
-    width: 100%;
   }
 
   & .table-foot {

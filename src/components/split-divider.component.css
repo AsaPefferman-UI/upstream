@@ -1,0 +1,21 @@
+.split-divider-component {
+  flex: 0 0 5px;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  outline: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0 2px;
+    background: var(--line);
+    transition: background 120ms ease;
+  }
+
+  &:hover::after,
+  &:focus-visible::after,
+  &.active::after {
+    background: var(--fg-muted);
+  }
+}

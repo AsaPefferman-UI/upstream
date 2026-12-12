@@ -60,3 +60,14 @@
   - Extracted shared declarative `<dialog>` fallback helpers into `src/ui-kit/dialog.ts`.
   - Extracted safe Markdown-to-Lit rendering into `src/components/markdown-view.ts` to keep `detail-reader.component.ts` concise.
   - Re-ran full `npm run check` + live `paper-db-dev` integration test + screenshot verification after refactoring: all green.
+
+### Follow-Up Polish Pass (User Feedback Fixes)
+
+- [x] **Settings PAT guidance:** Removed fine-grained PAT mention & `github_pat_` placeholder in `src/components/settings-dialog.component.ts` (GitHub fine-grained PATs do not support personal user Projects V2; Classic PAT with `repo` + `project` scopes only).
+- [x] **Markdown editor clickable height:** Set `.cm-content` and `.cm-scroller` to fill the full `148px` minimum height with `cursor: text` in `src/editor/markdown-editor.ts` so clicking anywhere in the editor box places focus/selection immediately.
+- [x] **Removed redundant `+ New Item` button:** Removed the primary CTA button from the empty state of `src/components/master-table.component.ts` so the Omnibox (`Ctrl+P` / `⌘P`) remains the single unified entry point for capture.
+- [x] **Refined `#` completion & Escape isolation:**
+  - Updated `src/editor/hash-completion.ts` to trigger only when a non-space, non-`#` character follows a standalone `#` — `# `, `## `, `### `, and `##word` never trigger (and inserting a space or `#` after `#` immediately ejects so Markdown headings work effortlessly).
+  - Stopped `Escape` event propagation inside CodeMirror's `domEventHandlers.keydown` and guarded `e.defaultPrevented` in `src/app.component.ts` so the first `Escape` dismisses only the `#` tooltip while keeping the creation panel open, and a second `Escape` exits the form cleanly.
+- [x] **Dismissible reading side panel:** Added a `×` close button (plus `Escape` support in reading mode) to `src/components/detail-reader.component.ts` and `data-detail-open` layout collapse in `src/app.component.css`, allowing the Master Table to expand to 100% full width until another row is clicked or navigated.
+- [x] Verified all 5 fixes via Vitest (`17/17` passing) and headless Chromium assertions + screenshot audit.
