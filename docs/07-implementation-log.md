@@ -1,0 +1,62 @@
+# Implementation Log (`catch`)
+
+> Tracking high-level architecture plan, spiral iterations, discoveries, visual verification, test coverage, and refactoring checkpoints while implementing [`concept-e.html`](./04-mockups/concept-e.html) against [`06-data-sync-and-api-design.md`](./06-data-sync-and-api-design.md) and [`03-experience-vision.md`](./03-experience-vision.md).
+
+## Guardrails & Invariants
+
+- **Production Safety:** `chuanqisun/paper-db` and Project `#7` were strictly untouched (read-only production). All live write verification targeted ONLY `chuanqisun/paper-db-dev` and Project `#9` with automatic test cleanup.
+- **Decoupled Three-Layer Architecture:** Local System (`src/db/` + `src/media/`), Sync Engine (`src/sync/`), and Remote Backend (`src/github/`) remain completely decoupled from Lit/DOM UI.
+- **UI & Code Standards:** Functional reactive Lit + RxJS (`component`, `observe`, `withEffect`), granular reactivity, dark monochrome palette with single `#3b82f6` primary CTA accent, modern CSS nesting with custom properties, zero shadows, co-located `[name].component.css`.
+- **Verification:** `npm run check` runs `oxfmt --write . && tsc && vite build && vitest run`.
+
+## Spiral Progress Summary
+
+### Spiral 1 — Foundation, Domain & Local SQLite Layer
+
+- [x] Installed `@sqlite.org/sqlite-wasm` and CodeMirror 6 packages; configured `vite.config.ts` (`optimizeDeps.exclude` + ES workers) and updated `npm run check` to cover format, build, and test.
+- [x] Implemented `src/domain/` (`item.ts`, `categories.ts`, `text.ts`): pure item types, category rules, dynamic view resolution, URL/DOI dedup normalization, `#ref`/`#local:`/`opfs://` token parsers.
+- [x] Implemented `src/db/` (`port.ts`, `schema.ts`, `sqlite.worker.ts`, `worker-db.ts`, `node-db.ts`, `live-query.ts`, `item-writer.ts`, `queries.ts`, `mutations.ts`):
+  - Dedicated Web Worker running `@sqlite.org/sqlite-wasm` with `opfs-sahpool` + Web Lock multi-tab guard + `BroadcastChannel` takeover (graceful in-memory fallback when OPFS unavailable).
+  - Node `node:sqlite` (`DatabaseSync`) adapter implementing identical `DatabasePort` for fast Vitest testing against real SQLite + FTS5.
+  - Full schema + FTS5 virtual table/triggers, normalized `item_labels` & `item_links` (using `NOT NULL DEFAULT 0 / ''` so composite PK deduplicates cleanly without SQLite `NULL != NULL` duplicates).
+  - Atomic local writes with outbox coalescing (`pending_create` update-in-place, `pending_update` union coalescing, `in_flight` dependent chaining, offline `#local:` topological dependencies).
+- [x] Verified with `src/db/db.test.ts` (5 unit tests passing).
+
+### Spiral 2 — Remote GitHub Client, Media Store & TDD Sync Engine
+
+- [x] Implemented `src/media/` (`opfs-store.ts`, `resolver.ts`): SHA-256 content-addressed binary OPFS storage (`/catch-media`), zero base64 in markdown/SQLite, private-repo authenticated raw fallback with OPFS caching.
+- [x] Implemented `src/github/` (`types.ts`, `queries.ts`, `mapper.ts`, `client.ts`): typed GraphQL & REST Contents client, aliased batch field update + clear builder, permission validation, transient vs permanent error classification.
+- [x] Implemented `src/sync/` (`merge.ts`, `pull.ts`, `outbox.ts`, `engine.ts`) with TDD:
+  - 12-field 3-way merge with 3-way set union for `labels` & `domains` and non-destructive per-item scalar conflict isolation.
+  - Metadata prefetch, Cold streaming pull (`POSITION DESC`, immediate page-by-page commits), Warm delta pull (`updated:>=YYYY-MM-DD` with 24h overlap + conditional ID-only deletion sweep).
+  - Step-checkpointed Outbox drainer (`CREATE_LABEL`, `UPLOAD_MEDIA`, `CREATE_ITEM` crash recovery, `UPDATE_ITEM` with `node(id)` freshness precheck, offline `#local:<uuid>` cross-ref rewriting, transient backoff vs permanent error + Retry/Revert).
+  - SyncEngine scheduler with Pull-before-Push reconnect, visibility refresh, offline simulation, pause/resume, and quantitative `syncStatus$`.
+- [x] Verified with `src/sync/sync.test.ts` (9 comprehensive unit tests passing).
+
+### Spiral 3 — CodeMirror 6 Editor & Concept E UI
+
+- [x] Implemented `src/editor/` (`hash-completion.ts`, `media-widgets.ts`, `markdown-editor.ts`) + unit test `src/editor/hash-completion.test.ts` (2 tests passing):
+  - Space-tolerant modal `#` completion (`StateField` + `showTooltip`, stays active across spaces, FTS5 lookup, `Esc` exits cleanly).
+  - Obsidian-style decluttered inline media widget (`Decoration.replace`) + clipboard paste / drag-drop image attachment.
+  - Lazy dynamic import of CodeMirror editor keeping initial app boot bundle at ~48 KB gzipped (`169 KB` raw).
+- [x] Implemented global styles (`src/styles/tokens.css`, `reset.css`, `controls.css`), runtime wiring (`src/state/`), granular Lit + RxJS components (`lock-banner`, `topbar`, `facetbar`, `master-table`, `detail-reader`, `markdown-view`, `detail-form`, `sync-dialog`, `settings-dialog`, `preview-dialog`), and high-level `src/app.component.ts`.
+
+### Spiral 4 — Live Dev Verification, Visual Screenshot Audit, Mobile Layout & Refactoring
+
+- [x] **Live Integration Verified (`paper-db-dev` + Project `#9`):** Added opt-in `src/sync/live-dev.test.ts` (guarded to refuse any non-dev repo/project). Verified live bootstrap + permissions, cold sync, offline cross-ref capture (`UROP` + `Paper` referencing `#local:`), online Pull-before-Push drain rewriting `#local:` -> `#number`, update + field clear (`Size`), immediate `node(id)` readback, warm delta sync, and full test cleanup (`9.3s`, passing).
+- [x] **Visual & Interactive Headless Chromium Audit (9 screenshots across `1440x900` desktop, narrow split, and `390x844` mobile):**
+  - Confirmed real `SQLite (opfs-sahpool)` Web Worker boot with zero console warnings/errors and zero uncaught page errors.
+  - Confirmed zero horizontal overflow on mobile list & detail (`scrollWidth <= innerWidth`).
+  - **Caught & fixed 5 subtle UI issues discovered via screenshots:**
+    1. _Offline label list shrinking:_ Merged fallback taxonomy labels when only `local:label:*` rows exist before first GitHub bootstrap.
+    2. _Mobile/narrow compact metadata hidden by CSS specificity:_ Fixed `@container master (max-width: 400px)` selector (`& table tbody tr .compact-meta`) so mobile rows render `Labels · Status` crisply under titles.
+    3. _Draft `#` column truncation (`Draf...`):_ Switched unsynced indicator to `new*` so it fits cleanly with zero ellipsis.
+    4. _Rapid multi-toggle stale closure in `DetailFormComponent`:_ Converted form toggles (`Domains`, `Labels`, `Size`, `Scores`) to functional state updaters (`onUpdateDraft(prev => ...)`).
+    5. _Omnibox stale query race:_ Synchronously refreshed `+ CREATE` option on input, discarded stale async FTS5 responses, and cleared omnibox query reactively on create instead of imperative DOM mutation from `app.component.ts`.
+  - Also enriched Sync Dialog queue entries with human-readable titles/label names and resolved `#local:<uuid>` inline chips in Detail Reader to show target draft titles.
+- [x] **Final Refactoring Pass:**
+  - Consolidated 5 duplicated 14-column SQLite `UPDATE items` blocks across `mutations.ts`, `pull.ts`, and `outbox.ts` into one single typed `src/db/item-writer.ts` (`insertItemRow`, `updateItemRow`, `syncItemIndexes`).
+  - Deduplicated field snapshot equality into `isSnapshotFieldEqual` in `src/domain/item.ts`.
+  - Extracted shared declarative `<dialog>` fallback helpers into `src/ui-kit/dialog.ts`.
+  - Extracted safe Markdown-to-Lit rendering into `src/components/markdown-view.ts` to keep `detail-reader.component.ts` concise.
+  - Re-ran full `npm run check` + live `paper-db-dev` integration test + screenshot verification after refactoring: all green.

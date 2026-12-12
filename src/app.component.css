@@ -1,2 +1,74 @@
 .app-component {
+  display: grid;
+  grid-template-rows: auto var(--topbar-h) var(--facetbar-h) 1fr;
+  height: 100dvh;
+  overflow: hidden;
+
+  & .split {
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+
+    &.is-dragging {
+      user-select: none;
+      cursor: col-resize;
+    }
+  }
+
+  & .divider {
+    flex: 0 0 5px;
+    position: relative;
+    cursor: col-resize;
+    background: transparent;
+    outline: none;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0 2px;
+      background: var(--line);
+      transition: background 120ms ease;
+    }
+
+    &:hover::after,
+    &:focus-visible::after,
+    &.active::after {
+      background: var(--fg-muted);
+    }
+  }
+
+  & .detail-pane {
+    flex: 1 1 0;
+    min-width: 280px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: var(--s5);
+    background: var(--bg-subtle);
+    container-type: inline-size;
+    container-name: detail;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-component {
+    & .divider {
+      display: none;
+    }
+
+    & .detail-pane {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
+      padding: var(--s4);
+    }
+
+    & .split[data-mobile-pane="list"] .detail-pane {
+      display: none;
+    }
+
+    & .split[data-mobile-pane="detail"] .master-table-component {
+      display: none;
+    }
+  }
 }

@@ -9,9 +9,17 @@
     "preview": "vite preview",
     "format": "oxfmt --write .",
     "test": "vitest run",
-    "check": "npm run format && npm run build"
+    "check": "npm run format && npm run build && npm run test"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "lit": "^3.3.3",
     "rxjs": "^7.8.2"
   },

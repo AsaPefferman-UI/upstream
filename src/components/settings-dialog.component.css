@@ -1,0 +1,48 @@
+.settings-dialog-component {
+  & form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+
+  & label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-size: var(--xs);
+    color: var(--fg-muted);
+
+    & input {
+      border: none;
+      border-bottom: 1px solid var(--line-strong);
+      padding: 5px 0;
+      color: var(--fg);
+      outline: none;
+
+      &:focus {
+        border-bottom-color: var(--fg);
+      }
+    }
+  }
+
+  & .scope-hint {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-dim);
+    line-height: 1.5;
+  }
+
+  & .perm-out {
+    font-family: var(--font-mono);
+    font-size: var(--xs);
+    color: var(--fg-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    & .perm-ok {
+      color: var(--fg);
+    }
+  }
+}

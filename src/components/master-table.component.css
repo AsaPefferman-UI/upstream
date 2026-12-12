@@ -1,0 +1,224 @@
+.master-table-component {
+  flex: 0 0 var(--master-basis);
+  min-width: 240px;
+  max-width: calc(100% - 280px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  container-name: master;
+
+  & table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--sm);
+
+    & thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      padding: 7px var(--s2);
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: var(--xs);
+      font-weight: 500;
+      color: var(--fg-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+
+      &.col-num {
+        padding-left: var(--s4);
+        width: 62px;
+      }
+
+      &.col-title {
+        width: auto;
+      }
+
+      &.col-labels {
+        width: 132px;
+      }
+
+      &.col-status {
+        width: 96px;
+      }
+
+      &.col-url {
+        width: 170px;
+      }
+
+      &.col-links {
+        padding-right: var(--s4);
+        width: 72px;
+        text-align: right;
+      }
+    }
+
+    & tbody tr {
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+
+      &:hover {
+        background: var(--bg-hover);
+      }
+
+      &[aria-selected="true"] {
+        background: var(--bg-subtle);
+
+        & td.col-num {
+          border-left: 2px solid var(--fg);
+          padding-left: calc(var(--s4) - 2px);
+          color: var(--fg);
+          font-weight: 600;
+        }
+      }
+
+      &[data-sync="conflict"] td.col-num,
+      &[data-sync="error"] td.col-num {
+        color: var(--fg);
+        font-weight: 600;
+      }
+
+      & td {
+        padding: 8px var(--s2);
+        vertical-align: middle;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+
+        &.col-num {
+          padding-left: var(--s4);
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+        }
+
+        &.col-labels,
+        &.col-status,
+        &.col-links {
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+        }
+
+        &.col-url {
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-dim);
+        }
+
+        &.col-links {
+          padding-right: var(--s4);
+          text-align: right;
+        }
+      }
+
+      & .title-text {
+        display: block;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      & .compact-meta {
+        display: none;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-muted);
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
+  & .empty-state {
+    padding: var(--s5);
+    color: var(--fg-muted);
+    font-size: var(--sm);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s3);
+
+    & .empty-sub {
+      font-family: var(--font-mono);
+      font-size: var(--xs);
+      color: var(--fg-dim);
+    }
+
+    & .empty-actions {
+      display: flex;
+      gap: var(--s2);
+      flex-wrap: wrap;
+    }
+  }
+
+  & .window-sentinel {
+    height: 1px;
+    width: 100%;
+  }
+
+  & .table-foot {
+    padding: var(--s3) var(--s4);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--fg-dim);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* Container queries adapt columns smoothly — zero horizontal scrollbar */
+  @container master (max-width: 720px) {
+    & table .col-url {
+      display: none;
+    }
+  }
+
+  @container master (max-width: 540px) {
+    & table .col-links {
+      display: none;
+    }
+
+    & table .col-status {
+      display: none;
+    }
+  }
+
+  @container master (max-width: 400px) {
+    & table .col-labels {
+      display: none;
+    }
+
+    & table tbody tr .compact-meta {
+      display: block;
+    }
+
+    & table thead th.col-title,
+    & table tbody td.col-title {
+      padding-right: var(--s4);
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .master-table-component {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+
+    & thead th.col-num,
+    & tbody td.col-num {
+      padding-left: var(--s3);
+    }
+
+    & tbody tr[aria-selected="true"] td.col-num {
+      padding-left: calc(var(--s3) - 2px);
+    }
+  }
+}

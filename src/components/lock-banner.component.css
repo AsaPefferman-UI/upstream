@@ -1,0 +1,16 @@
+.lock-banner-component {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--xs);
+  color: var(--fg);
+
+  & .msg {
+    color: var(--fg-muted);
+  }
+}

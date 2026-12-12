@@ -1,0 +1,14 @@
+.preview-dialog-component {
+  & pre {
+    margin: 0;
+    padding: var(--s3);
+    background: var(--bg-subtle);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: var(--xs);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 55dvh;
+    overflow-y: auto;
+  }
+}

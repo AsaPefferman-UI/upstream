@@ -1,0 +1,75 @@
+.facetbar-component {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 0 var(--s4);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-subtle);
+  font-size: var(--xs);
+  overflow: hidden;
+
+  & .views {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    & button {
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 4px 9px;
+      color: var(--fg-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      white-space: nowrap;
+
+      &:hover {
+        color: var(--fg);
+        background: var(--bg-hover);
+      }
+
+      &[aria-pressed="true"] {
+        color: var(--fg);
+        font-weight: 600;
+        border-bottom-color: var(--fg);
+      }
+
+      & .cnt {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-dim);
+      }
+    }
+  }
+
+  & select {
+    border: none;
+    background: var(--bg-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--xs);
+    color: var(--fg-muted);
+    outline: none;
+    cursor: pointer;
+    flex-shrink: 0;
+
+    &:hover {
+      color: var(--fg);
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .facetbar-component {
+    padding: 0 var(--s3);
+    gap: var(--s2);
+  }
+}
