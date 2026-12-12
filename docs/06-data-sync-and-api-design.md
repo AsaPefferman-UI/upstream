@@ -1,193 +1,191 @@
 # Local-First Data, Sync & API Architecture (`catch`)
 
-> **Scope:** Complete from-scratch redesign of `catch` as a **local-first** dual-purpose knowledge capture and retrieval application backed by **SQLite official WASM (`@sqlite.org/sqlite-wasm`) + OPFS + FTS5**, bridged to **Lit + RxJS** on the client and **GitHub GraphQL + REST APIs** on the backend.
+> **Scope:** Production-grade, local-first architecture for `catch` — modeling the **Local System (SQLite Official WASM + OPFS + FTS5)**, the **Synchronization Module (Outbox, 3-Way Conflict Merge, Offline Queue, Streaming & Delta Pagination)**, the **Remote Backend (GitHub GraphQL + REST APIs)**, the **RxJS ↔ Lit Reactivity Bridge**, **Multi-Word `#` Inline Popover Completion**, and **Decluttered Zero-Dependency Multimedia Uploads**.
 >
-> **Environment Verified Against:** Dev Project `#9` (`Kanban [DEV]`, `PVT_kwHOABzrec4BviOr`) & `chuanqisun/paper-db-dev` (`R_kgDOWQMwxw`), which now mirror Production `#7` / `paper-db` metadata 1:1 (14 labels, 20 fields, private repo, linked project).
+> **Empirically Verified Live Against:** GitHub GraphQL & REST APIs (`chuanqisun/paper-db-dev` + Dev Project `#9` for mutations; read-only verification on Prod Project `#7` for `orderBy`, `query: "updated:>=YYYY-MM-DD"`, and rate-limit costs).
 
 ---
 
-## 1. Architectural Principles
+## 1. Three-Layer Local-First Architecture
 
-1. **Dual-Purpose First-Class UX (Drop + Retrieve):** Capturing a new item and searching/retrieving existing knowledge share one local SQLite database. Search runs locally via **FTS5** in `<5 ms` — faster than GitHub's remote search, works offline, and indexes fields GitHub Search ignores (`Link`, `DOI`, `Domains`, `Status`).
-2. **Instant Cold Start, Minimal Network Chatter:** All taxonomy metadata (`labels`, `project_fields`, `project_views`) and all `items` live in local **OPFS-backed SQLite**. On app launch:
-   - **T = 0 ms:** UI boots immediately from SQLite (cached labels, fields, items, FTS5 index ready).
-   - **T = startup (background):** Single GraphQL metadata prefetch + paginated item reconciliation updates SQLite in one transaction. No repeated tag/field fetches during the session.
-3. **Simplest Possible Reactive Bridge:** No ORM, no CRDT engine, no heavy sync framework. A thin SQLite Web Worker emits `{ tables: string[] }` notifications on commits; a ~25-line RxJS `liveQuery$` helper re-queries affected observables and feeds Lit components via `observe(...)`.
-4. **Optimistic Local Writes + Durable Outbox:** Confirming a new item writes to SQLite + an `outbox` table in `<2 ms`, immediately making it searchable and linkable. An RxJS outbox worker pushes mutations to GitHub GraphQL (and uploads pasted media via GitHub REST Contents API), then reconciles the real `issue_number` and `fullDatabaseId`.
-5. **Native GitHub Interoperability:** Linking items via `#123` in the description triggers **real GitHub `CrossReferencedEvent` timeline links** (live-verified on `paper-db-dev`) *and* populates a local `item_links` table for instant Obsidian-style bidirectional backlinks.
-
----
-
-## 2. System Topology
+The system is strictly decoupled into three layers so the UI **never waits on GitHub** and GitHub quirks **never leak into UI components**:
 
 ```mermaid
-flowchart LR
-    subgraph UI["Main Thread (Lit + RxJS)"]
-        CMP["Lit Components<br/>(observe / withEffect)"]
-        ED["Description Editor<br/>(CodeMirror 6: #ref + paste)"]
-        LQ["liveQuery$()<br/>(RxJS Reactivity Bridge)"]
-        SYNC["Sync & Outbox Engine<br/>(RxJS Effects)"]
+flowchart TB
+    subgraph LOCAL["1. Local System (Browser — 0 ms UX)"]
+        UI["Lit Components<br/>(Master-Detail Table, Omnibox Popover, Editor)"]
+        RX["RxJS Query & Telemetry Layer<br/>liveQuery$() · syncStatus$"]
+        DB["SQLite WASM Worker<br/>(@sqlite.org/sqlite-wasm · opfs-sahpool · FTS5)"]
+        OPFS["Browser OPFS<br/>/catch-db/catch.sqlite3 · /catch-media/*"]
     end
 
-    subgraph WORKER["Dedicated Module Web Worker"]
-        SQL["@sqlite.org/sqlite-wasm<br/>(opfs-sahpool VFS)"]
-        FTS["FTS5 Virtual Table<br/>(BM25 + prefix + snippets)"]
-        BUS["Table Invalidation Bus<br/>(postMessage)"]
+    subgraph SYNC["2. Synchronization Module (Middle Layer)"]
+        SCHED["Sync Scheduler<br/>Startup · Write Debounce · Visibility · Online · Manual"]
+        PULL["Pull Engine<br/>Cold Streaming (POSITION DESC) · Warm Delta (updated:>=YYYY-MM-DD)"]
+        MERGE["3-Way Field Merge & Conflict Resolver<br/>base_snapshot vs local dirty_fields vs remote"]
+        OUTBOX["Checkpointed Outbox Drainer<br/>Topological Order · Coalescing · Idempotent Retries"]
     end
 
-    subgraph OPFS["Browser OPFS"]
-        DBFILE["/catch-db/catch.sqlite3"]
-        MEDIA["/catch-media/&lt;hash&gt;.&lt;ext&gt;"]
+    subgraph REMOTE["3. Remote Backend (GitHub APIs — CORS *)"]
+        GQL["GitHub GraphQL API<br/>api.github.com/graphql"]
+        REST["GitHub REST Contents API<br/>PUT/GET /repos/.../contents/assets/..."]
     end
 
-    subgraph GH["GitHub APIs (CORS *)"]
-        GQL["GraphQL API<br/>api.github.com/graphql"]
-        REST["REST Contents API<br/>PUT/GET /repos/.../contents/assets/..."]
-    end
+    UI <--> RX
+    RX <--> DB
+    DB <--> OPFS
 
-    CMP --> LQ
-    ED --> LQ
-    LQ <--> SQL
-    SQL <--> FTS
-    SQL --> BUS --> LQ
-    SQL <--> DBFILE
-    ED --> MEDIA
-    SYNC <--> SQL
-    SYNC <--> MEDIA
-    SYNC <--> GQL
-    SYNC <--> REST
+    SCHED --> PULL
+    SCHED --> OUTBOX
+    PULL <--> MERGE
+    OUTBOX <--> MERGE
+    MERGE <--> DB
+    OUTBOX <--> OPFS
+    PULL <--> GQL
+    OUTBOX <--> GQL
+    OUTBOX <--> REST
 ```
+
+### Core Guarantees
+1. **Optimal UX (Optimistic-First):** Every user create, edit, link, or screenshot paste commits to local OPFS SQLite in `<2 ms`. The UI assumes success immediately; remote failures never destroy user work and surface gracefully with **Retry** or **Revert to Server State**.
+2. **Real-Time Illusion Without Waste:** Cold boot reads OPFS in `0 ms`. Metadata (`labels`, `project_fields`, `project_views`) is prefetched once on startup. Subsequent refreshes cost **1 GraphQL point (~300 ms)** via live-verified `updated:>=YYYY-MM-DD` delta queries.
+3. **Zero Silent Data Loss:** GitHub's GraphQL API is last-write-wins (no optimistic concurrency). Our Sync Module guards every update with a **base-snapshot 3-way field merge**, auto-merging disjoint edits silently and surfacing true same-field conflicts non-destructively.
+4. **Offline-First & Transparent:** Offline edits and pasted images accumulate durably in SQLite + OPFS. Quantitative feedback (`↑ outgoing`, `↓ incoming`, `⚠ conflicts`) keeps the user informed and in control at all times.
 
 ---
 
-## 3. SQLite Official WASM + Vite Integration
+## 2. Local System: SQLite Official WASM + OPFS Performance
 
-### 3.1 Why `opfs-sahpool` VFS
-`@sqlite.org/sqlite-wasm` ships two OPFS VFS drivers:
-- `opfs` (default): Requires `SharedArrayBuffer`, which forces `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` HTTP headers (hard to guarantee on static hosts like GitHub Pages and can break third-party image loads).
-- **`opfs-sahpool` (Recommended):** Uses OPFS `FileSystemSyncAccessHandle` inside a Web Worker. **Requires ZERO COOP/COEP headers**, delivers the fastest batch write throughput, and includes **FTS5 compiled into the official WASM binary**.
+### 2.1 High-Performance OPFS Configuration (`opfs-sahpool`)
 
-> **Single-connection caveat & mitigation:** `opfs-sahpool` takes an exclusive lock per database file (one active tab at a time). On worker startup, acquire a Web Lock (`navigator.locks.request('catch-sqlite-lock', { ifAvailable: true })`). If another tab already holds the lock, either surface a calm `"Another catch tab is active — click to take over"` banner or fall back to a read-only in-memory clone until focused.
+`@sqlite.org/sqlite-wasm` provides two OPFS virtual filesystems:
+- `opfs`: Supports multi-tab access but requires `SharedArrayBuffer`, forcing strict `COOP`/`COEP` response headers (fragile on static hosts and incompatible with some third-party embeds).
+- **`opfs-sahpool` (Selected):** Pre-allocates synchronous OPFS file handles (`FileSystemSyncAccessHandle`) inside a dedicated Web Worker.
+  - **Highest write/read performance** of all browser SQLite VFS options.
+  - **Zero `COOP`/`COEP` headers required.**
+  - **FTS5 compiled natively** into the official WASM binary.
 
-### 3.2 Vite Configuration (`vite.config.ts`)
-
+#### Multi-Tab Lock Guard
+Because `opfs-sahpool` holds an exclusive lock per database file, the worker acquires a Web Lock on boot:
 ```ts
-import { defineConfig } from "vite";
+// Inside src/db/sqlite.worker.ts
+navigator.locks.request("catch-sqlite-opfs-lock", { ifAvailable: true }, async (lock) => {
+  if (!lock) {
+    postMessage({ type: "lock-unavailable" });
+    return;
+  }
+  await initSqlitePool();
+  // Hold lock for the lifetime of this worker tab
+  await new Promise(() => {});
+});
+```
+If a second tab opens, it displays a calm banner (`"catch is open in another tab"`) with a `"Take Over Here"` action (via `BroadcastChannel` asking the older tab to close its handle cleanly).
 
+#### Vite 8 Config & Performance PRAGMAs
+```ts
+// vite.config.ts
 export default defineConfig({
-  optimizeDeps: {
-    // Prevent Vite esbuild pre-bundler from mangling SQLite's WASM asset URL resolution
-    exclude: ["@sqlite.org/sqlite-wasm"],
-  },
-  worker: {
-    format: "es",
-  },
+  optimizeDeps: { exclude: ["@sqlite.org/sqlite-wasm"] },
+  worker: { format: "es" },
 });
 ```
 
-### 3.3 Worker Bootstrap (`src/db/sqlite.worker.ts`)
-
 ```ts
-import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
-
-async function openDb() {
-  const sqlite3 = await sqlite3InitModule();
-  const poolUtil = await sqlite3.installOpfsSAHPoolVfs({
-    directory: "/catch-db",
-    clearOnInit: false,
-  });
-  // Path MUST begin with a leading slash
-  const db = new poolUtil.OpfsSAHPoolDb("/catch.sqlite3");
-  db.exec("PRAGMA foreign_keys = ON;");
-  db.exec("PRAGMA temp_store = MEMORY;");
-  return db;
-}
+// Inside sqlite.worker.ts after opening poolUtil.OpfsSAHPoolDb('/catch.sqlite3')
+db.exec(`
+  PRAGMA foreign_keys = ON;
+  PRAGMA temp_store = MEMORY;
+  PRAGMA cache_size = -16000;      -- 16 MB page cache in WASM heap
+  PRAGMA synchronous = NORMAL;     -- Fast durable commits on OPFS SAH handles
+  PRAGMA busy_timeout = 3000;
+`);
 ```
+**Performance Rules:**
+- Wrap multi-row sync imports in a single `BEGIN IMMEDIATE ... COMMIT` transaction (upserting 100 items + FTS5 triggers takes `<5 ms`).
+- Reuse prepared statements (`db.prepare(...)`) for bulk upserts and FTS5 autocomplete queries.
+- Never transfer entire SQLite tables across `postMessage` — send only the queried slice (`LIMIT 60`) or compact row projections.
 
 ---
 
-## 4. SQLite Schema & FTS5 Search Engine
-
-### 4.1 Relational Tables
+### 2.2 Complete Local Schema (With Conflict Base Snapshots & Checkpointed Outbox)
 
 ```sql
--- 1. Key-value sync & connection state
+-- 1. Key-value state & sync watermarks
 CREATE TABLE IF NOT EXISTS sync_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 -- Keys: owner, repo, project_number, repo_id, project_id, default_branch,
---       last_schema_sync_at, last_items_sync_at, schema_version
+--       last_schema_sync_at, last_items_sync_at, remote_total_count, auto_sync_paused
 
--- 2. Prefetched repository labels (synced on startup)
+-- 2. Prefetched GitHub metadata (synced once on startup)
 CREATE TABLE IF NOT EXISTS labels (
-  id          TEXT PRIMARY KEY,  -- GraphQL Node ID (LA_...)
+  id          TEXT PRIMARY KEY,  -- LA_... (or 'local:label:<uuid>' while pending)
   name        TEXT NOT NULL UNIQUE,
-  color       TEXT NOT NULL,     -- 6-char hex without '#'
+  color       TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT ''
 );
 
--- 3. Prefetched ProjectV2 fields & option definitions (synced on startup)
 CREATE TABLE IF NOT EXISTS project_fields (
-  id           TEXT PRIMARY KEY, -- PVTF_ / PVTSSF_ / PVTMSF_
+  id           TEXT PRIMARY KEY,
   name         TEXT NOT NULL UNIQUE,
   data_type    TEXT NOT NULL,    -- SINGLE_SELECT | MULTI_SELECT | TEXT | NUMBER | ...
-  options_json TEXT NOT NULL DEFAULT '[]' -- [{ id, name, color, description }]
+  options_json TEXT NOT NULL DEFAULT '[]'
 );
 
--- 4. Prefetched ProjectV2 views (for deep-link view resolution)
 CREATE TABLE IF NOT EXISTS project_views (
   id     TEXT PRIMARY KEY,
   number INTEGER NOT NULL,
-  name   TEXT NOT NULL,          -- trimmed dynamically in app
-  layout TEXT NOT NULL,          -- BOARD_LAYOUT | TABLE_LAYOUT
+  name   TEXT NOT NULL,
+  layout TEXT NOT NULL,
   filter TEXT NOT NULL DEFAULT ''
 );
 
--- 5. Core knowledge items (1 row per ProjectV2Item / Issue)
+-- 3. Core knowledge items (source of truth for UI)
 CREATE TABLE IF NOT EXISTS items (
-  local_id         TEXT PRIMARY KEY, -- UUID for pending local rows, or project_item_id once synced
-  project_item_id  TEXT UNIQUE,      -- PVTI_... (null until synced)
-  full_database_id TEXT,             -- numeric string for GitHub deep-link ?itemId=...
-  issue_id         TEXT UNIQUE,      -- I_...
-  issue_number     INTEGER UNIQUE,   -- #418 (null while pending_create)
-  item_type        TEXT NOT NULL DEFAULT 'ISSUE', -- ISSUE | DRAFT_ISSUE | PULL_REQUEST
-  state            TEXT NOT NULL DEFAULT 'OPEN',  -- OPEN | CLOSED
-  is_archived      INTEGER NOT NULL DEFAULT 0,
+  local_id            TEXT PRIMARY KEY, -- UUID for new items; equals project_item_id for remote-origin items
+  project_item_id     TEXT UNIQUE,      -- PVTI_... (null until attached)
+  full_database_id    TEXT,             -- Numeric string for deep-link ?itemId=...
+  issue_id            TEXT UNIQUE,      -- I_...
+  issue_number        INTEGER UNIQUE,   -- #418 (null while offline pending_create)
+  item_type           TEXT NOT NULL DEFAULT 'ISSUE',
+  state               TEXT NOT NULL DEFAULT 'OPEN',
+  is_archived         INTEGER NOT NULL DEFAULT 0,
 
-  -- Content
-  title            TEXT NOT NULL,
-  body             TEXT NOT NULL DEFAULT '',
-  url              TEXT NOT NULL DEFAULT '',      -- Issue html URL
+  -- Editable content & ProjectV2 fields
+  title               TEXT NOT NULL,
+  body                TEXT NOT NULL DEFAULT '',
+  url                 TEXT NOT NULL DEFAULT '',
+  status              TEXT NOT NULL DEFAULT 'Reference',
+  size                TEXT NOT NULL DEFAULT '',
+  domains_json        TEXT NOT NULL DEFAULT '[]',
+  domains_text        TEXT NOT NULL DEFAULT '',
+  mission             INTEGER,
+  creative            INTEGER,
+  doi                 TEXT NOT NULL DEFAULT '',
+  published_on        TEXT NOT NULL DEFAULT '',
+  link                TEXT NOT NULL DEFAULT '',
+  labels_json         TEXT NOT NULL DEFAULT '[]',
+  labels_text         TEXT NOT NULL DEFAULT '',
 
-  -- ProjectV2 custom fields (flattened for fast SQL filtering & FTS5)
-  status           TEXT NOT NULL DEFAULT 'Reference',
-  size             TEXT NOT NULL DEFAULT '',      -- S | M | L
-  domains_json     TEXT NOT NULL DEFAULT '[]',    -- JSON array of domain names
-  domains_text     TEXT NOT NULL DEFAULT '',      -- space-joined for FTS5
-  mission          INTEGER,                       -- 1..5 (or legacy 99)
-  creative         INTEGER,                       -- 1..5 (or legacy 99)
-  doi              TEXT NOT NULL DEFAULT '',
-  published_on     TEXT NOT NULL DEFAULT '',
-  link             TEXT NOT NULL DEFAULT '',
-
-  -- Labels denormalized for FTS5 + display
-  labels_json      TEXT NOT NULL DEFAULT '[]',
-  labels_text      TEXT NOT NULL DEFAULT '',      -- space-joined for FTS5
-
-  -- Sync metadata
-  remote_updated_at TEXT NOT NULL DEFAULT '',     -- max(item.updatedAt, content.updatedAt)
-  local_updated_at  TEXT NOT NULL,
-  sync_status       TEXT NOT NULL DEFAULT 'synced', -- synced | pending_create | pending_update | error
-  sync_error        TEXT NOT NULL DEFAULT ''
+  -- 3-Way Merge & Sync State
+  remote_updated_at   TEXT NOT NULL DEFAULT '', -- max(item.updatedAt, content.updatedAt)
+  local_updated_at    TEXT NOT NULL,
+  base_snapshot_json  TEXT,             -- Last confirmed GitHub state (for 3-way merge & graceful revert!)
+  dirty_fields_json   TEXT NOT NULL DEFAULT '[]', -- e.g. ["title","body","status"]
+  conflict_remote_json TEXT,            -- Populated ONLY when sync_status = 'conflict'
+  sync_status         TEXT NOT NULL DEFAULT 'synced',
+  -- Enum: 'synced' | 'pending_create' | 'pending_update' | 'conflict' | 'error'
+  sync_error          TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
+CREATE INDEX IF NOT EXISTS idx_items_sync ON items(sync_status) WHERE sync_status != 'synced';
 CREATE INDEX IF NOT EXISTS idx_items_link ON items(link) WHERE link != '';
 CREATE INDEX IF NOT EXISTS idx_items_doi ON items(doi) WHERE doi != '';
-CREATE INDEX IF NOT EXISTS idx_items_updated ON items(remote_updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_items_updated ON items(remote_updated_at DESC, local_updated_at DESC);
 
--- 6. Normalized item <-> label join table (instant category & tag filtering)
+-- 4. Normalized joins for instant facet filtering & bidirectional Obsidian backlinks
 CREATE TABLE IF NOT EXISTS item_labels (
   item_local_id TEXT NOT NULL REFERENCES items(local_id) ON DELETE CASCADE,
   label_name    TEXT NOT NULL,
@@ -195,41 +193,51 @@ CREATE TABLE IF NOT EXISTS item_labels (
 );
 CREATE INDEX IF NOT EXISTS idx_item_labels_name ON item_labels(label_name);
 
--- 7. Extracted #issue cross-references (instant bidirectional Obsidian-style backlinks)
 CREATE TABLE IF NOT EXISTS item_links (
   source_local_id     TEXT NOT NULL REFERENCES items(local_id) ON DELETE CASCADE,
-  target_issue_number INTEGER NOT NULL,
-  PRIMARY KEY (source_local_id, target_issue_number)
+  target_issue_number INTEGER,          -- Resolved GitHub issue number (#417)
+  target_local_id     TEXT,             -- Temporary link to an offline pending_create item!
+  PRIMARY KEY (source_local_id, target_issue_number, target_local_id)
 );
-CREATE INDEX IF NOT EXISTS idx_item_links_target ON item_links(target_issue_number);
+CREATE INDEX IF NOT EXISTS idx_item_links_target_num ON item_links(target_issue_number);
 
--- 8. Durable mutation outbox (offline-safe optimistic writes)
+-- 5. Checkpointed, crash-safe mutation outbox
 CREATE TABLE IF NOT EXISTS outbox (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  op_type      TEXT NOT NULL,      -- CREATE_ITEM | UPDATE_ITEM | CREATE_LABEL | UPLOAD_MEDIA
-  local_id     TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  attempts     INTEGER NOT NULL DEFAULT 0,
-  last_error   TEXT NOT NULL DEFAULT '',
-  created_at   TEXT NOT NULL
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  op_type         TEXT NOT NULL,        -- 'CREATE_LABEL' | 'UPLOAD_MEDIA' | 'CREATE_ITEM' | 'UPDATE_ITEM'
+  entity_local_id TEXT NOT NULL,        -- References items.local_id, labels.id, or media_assets.asset_id
+  depends_on_id   INTEGER REFERENCES outbox(id) ON DELETE SET NULL, -- Topological dependency
+  step            TEXT NOT NULL DEFAULT 'INIT',
+  -- CREATE_ITEM steps: INIT -> MEDIA_READY -> ISSUE_CREATED -> ITEM_ATTACHED -> DONE
+  -- UPDATE_ITEM steps: INIT -> MEDIA_READY -> PRECHECK_OK -> DONE
+  checkpoint_json TEXT NOT NULL DEFAULT '{}', -- Persists partial remote IDs across crashes/reloads!
+  payload_json    TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'queued', -- 'queued' | 'in_flight' | 'blocked_conflict' | 'failed'
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  next_retry_at   TEXT,
+  last_error      TEXT NOT NULL DEFAULT '',
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
 );
 
--- 9. Local media asset registry (OPFS blobs <-> GitHub repo assets/)
+CREATE INDEX IF NOT EXISTS idx_outbox_ready ON outbox(status, id);
+
+-- 6. Local OPFS media registry
 CREATE TABLE IF NOT EXISTS media_assets (
-  asset_id    TEXT PRIMARY KEY,    -- sha256 prefix
-  repo_path   TEXT NOT NULL UNIQUE,-- e.g. assets/2026/12/a1b2c3d4.png
-  mime_type   TEXT NOT NULL,
-  opfs_path   TEXT NOT NULL,       -- /catch-media/a1b2c3d4.png
-  remote_url  TEXT NOT NULL DEFAULT '',
-  uploaded    INTEGER NOT NULL DEFAULT 0,
-  created_at  TEXT NOT NULL
+  asset_id     TEXT PRIMARY KEY,        -- sha256 first 12 hex chars (content-addressed dedup)
+  filename     TEXT NOT NULL,           -- e.g. a1b2c3d4e5f6.png
+  repo_path    TEXT NOT NULL UNIQUE,    -- e.g. assets/2026/12/a1b2c3d4e5f6.png
+  mime_type    TEXT NOT NULL,
+  byte_size    INTEGER NOT NULL,
+  opfs_path    TEXT NOT NULL,           -- /catch-media/a1b2c3d4e5f6.png
+  remote_url   TEXT NOT NULL DEFAULT '',-- https://github.com/{o}/{r}/blob/{branch}/assets/...?raw=true
+  upload_state TEXT NOT NULL DEFAULT 'local_only', -- 'local_only' | 'uploading' | 'uploaded' | 'error'
+  created_at   TEXT NOT NULL
 );
 ```
 
-### 4.2 FTS5 Virtual Table & Triggers (Instant Full-Text Search)
-
+### 2.3 FTS5 Virtual Table & Triggers
 ```sql
--- External-content FTS5 table: zero duplicate text storage, Porter stemming + 2/3-char prefix index
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
   title,
   body,
@@ -261,436 +269,354 @@ CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE ON items BEGIN
 END;
 ```
 
-### 4.3 Search, `#` Autocomplete, Dedup & Backlinks Queries
-
-1. **Weighted Full-Text Retrieval (with BM25 & Snippets):**
-   ```sql
-   SELECT
-     i.local_id, i.issue_number, i.title, i.status, i.labels_json, i.link, i.doi, i.sync_status,
-     snippet(items_fts, 1, '<mark>', '</mark>', '…', 18) AS body_snippet,
-     bm25(items_fts, 10.0, 2.0, 8.0, 8.0, 5.0, 3.0) AS rank
-   FROM items_fts
-   JOIN items i ON i.rowid = items_fts.rowid
-   WHERE items_fts MATCH ?   -- e.g. 'sketch* OR drawing*' (sanitized query builder)
-   ORDER BY rank
-   LIMIT 50;
-   ```
-   *(Columns weighted: `title: 10`, `link: 8`, `doi: 8`, `labels: 5`, `domains: 3`, `body: 2`.)*
-
-2. **Instant `#` Issue Autocomplete (when user types `#` in description):**
-   - If query is numeric (`#41`): `WHERE CAST(issue_number AS TEXT) LIKE '41%' ORDER BY issue_number DESC LIMIT 10`.
-   - If query is text (`#sket`): `items_fts MATCH 'sket*'` ordered by `bm25(...)` `LIMIT 10`.
-   - Latency: **`<2 ms`** for 500–10,000 items.
-
-3. **Exact URL / DOI Deduplication (runs on paste):**
-   Normalize URLs (lowercase host, strip trailing `/`, strip `utm_*` params, extract canonical `10.xxxx/...` DOI substring) and check:
-   ```sql
-   SELECT local_id, issue_number, title, status, link, doi
-   FROM items
-   WHERE link LIKE ? OR doi LIKE ? OR body LIKE ?
-   LIMIT 5;
-   ```
-
-4. **Obsidian-Style Bidirectional Backlinks:**
-   - **Outgoing links** from item `X`:
-     ```sql
-     SELECT target.*
-     FROM item_links l
-     JOIN items target ON target.issue_number = l.target_issue_number
-     WHERE l.source_local_id = ?;
-     ```
-   - **Incoming backlinks** pointing to item `X` (`#issue_number`):
-     ```sql
-     SELECT source.*
-     FROM item_links l
-     JOIN items source ON source.local_id = l.source_local_id
-     WHERE l.target_issue_number = ?;
-     ```
-
-5. **Future Semantic Search Extension Path:**
-   Add a single companion table `item_embeddings(item_local_id TEXT PRIMARY KEY, model TEXT, vector BLOB)` (Float32Array of 768 dims = 3 KB/item → ~1.2 MB for 418 items). Cosine similarity over 418 vectors in JS/WASM takes `<1 ms` and can be blended with FTS5 BM25 via Reciprocal Rank Fusion (RRF) without changing the UI or reactivity layer!
-
 ---
 
-## 5. SQLite Reactivity Bridge (SQLite WASM ↔ RxJS ↔ Lit)
+## 3. SQLite ↔ RxJS ↔ Lit Reactivity Bridge
 
-To honor `docs/agent-instructions/component.instructions.md` (granular `observe()` bindings, no full-subtree re-renders, pure functional style), we use a **Table-Level Invalidation Bus** — the simplest possible reactive SQLite architecture (~60 lines of TypeScript total, zero ORM overhead):
+Following `docs/agent-instructions/component.instructions.md`, components stay granular (`observe(stream$)` right at the affected binding) and never observe whole-page templates.
 
-```mermaid
-sequenceDiagram
-    participant UI as Lit Component (observe)
-    participant RX as liveQuery$(tables, sql, params$)
-    participant BUS as tableChanges$ (Subject)
-    participant W as SQLite Worker (OPFS)
-
-    UI->>RX: subscribe()
-    RX->>W: RPC query(sql, params)
-    W-->>RX: rows[]
-    RX-->>UI: emit rows[]
-
-    Note over W: Any write (local optimistic insert OR GitHub startup sync)
-    W->>W: BEGIN; ...writes...; COMMIT;
-    W-->>BUS: postMessage({ type: 'changed', tables: ['items', 'item_labels'] })
-    BUS->>RX: filter(changed => intersects(changed, tables))
-    RX->>W: switchMap(() => query(sql, latestParams))
-    W-->>RX: updated rows[]
-    RX-->>UI: emit updated rows[] (only bound components re-render)
-```
-
-### 5.1 Core Reactive Primitive (`src/db/live-query.ts`)
+### 3.1 Table-Invalidation Bus (`liveQuery$`)
+Every SQLite write inside the Web Worker goes through a single transaction helper `runWrite(tables, fn)` which, on `COMMIT`, sends `{ type: 'tables-changed', tables: ['items', 'outbox'] }` to the main thread.
 
 ```ts
+// src/db/live-query.ts
 import { combineLatest, filter, from, Observable, shareReplay, startWith, switchMap } from "rxjs";
 import { dbClient, type TableName } from "./db-client";
 
-/**
- * Turns any parameterized SQLite SELECT into a hot, reactive RxJS Observable.
- * Automatically re-runs whenever `params$` emits OR any listed table mutates.
- */
 export function liveQuery$<T>(
   tables: readonly TableName[],
   sql: string,
   params$: Observable<readonly unknown[]> = from([[] as const]),
 ): Observable<T[]> {
-  const tableSet = new Set(tables);
-
-  const invalidations$ = dbClient.tableChanges$.pipe(
-    filter((changed) => changed.some((t) => tableSet.has(t))),
+  const watched = new Set(tables);
+  const tick$ = dbClient.tableChanges$.pipe(
+    filter((changed) => changed.some((t) => watched.has(t))),
     startWith(null),
   );
 
-  return combineLatest([params$, invalidations$]).pipe(
+  return combineLatest([params$, tick$]).pipe(
     switchMap(([params]) => from(dbClient.query<T>(sql, params))),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 }
 ```
 
-### 5.2 Usage Inside a Granular Lit Component
+### 3.2 Bridging SQLite + Sync Module into One Clean Observable Surface
 
 ```ts
-// Reactive search results stream — automatically updates on typing AND on background sync!
-const searchParams$ = combineLatest([query$, activeCategory$]).pipe(
-  debounceTime(16),
-  map(([q, cat]) => [buildFtsQuery(q), cat]),
-);
+// Examples of reactive streams consumed directly by Lit components via observe():
+export const labels$ = liveQuery$<LabelRow>(["labels"], "SELECT * FROM labels ORDER BY name ASC");
+export const fields$ = liveQuery$<FieldRow>(["project_fields"], "SELECT * FROM project_fields");
+export const outgoingCount$ = liveQuery$<{ c: number }>(
+  ["outbox"],
+  "SELECT COUNT(*) AS c FROM outbox WHERE status IN ('queued','in_flight')",
+).pipe(map((rows) => rows[0]?.c ?? 0));
 
-const results$ = liveQuery$<ItemRow>(
-  ["items", "item_labels"],
-  SEARCH_ITEMS_SQL,
-  searchParams$,
-);
-
-// Prefetched labels stream — instant from SQLite at T=0, silently updates if startup sync finds new labels
-const labels$ = liveQuery$<LabelRow>(["labels"], "SELECT * FROM labels ORDER BY name ASC");
+export const conflictCount$ = liveQuery$<{ c: number }>(
+  ["items"],
+  "SELECT COUNT(*) AS c FROM items WHERE sync_status = 'conflict'",
+).pipe(map((rows) => rows[0]?.c ?? 0));
 ```
 
-**Why this bridge is ideal for `catch`:**
-- **Zero manual cache invalidation bugs:** Whether an item arrives from startup sync, an optimistic local create, or an outbox reconciliation (`issue_number` assigned), committing to SQLite emits `['items']` and every dependent view (`SearchResults`, `ItemInspector`, `Backlinks`, `DuplicateCheck`, `SyncBadge`) updates automatically.
-- **Granular Lit reactivity:** `labels$`, `syncStatus$`, `searchResults$`, and `backlinks$` are independent observables — typing in Search never re-renders the Label Picker or Sync Status badge.
+Because **both** local user writes AND remote sync pulls write into SQLite and emit `tableChanges$`, the UI has a **single unidirectional data flow**:
+- **Reads:** `SQLite -> liveQuery$() -> Lit observe()`
+- **Writes:** `Lit Action Subject -> Local SQLite Transaction (item + outbox) -> Sync Module Push -> SQLite Reconcile -> liveQuery$()`
 
 ---
 
-## 6. Startup Prefetch & Sync Protocol (SQLite ↔ GitHub GraphQL)
+## 4. Bulletproof Outbox Design (Zero Data Fall-Through)
 
-### 6.1 Startup Prefetch Strategy (Tags, Labels, Schema & Items)
+A naive outbox fails when a tab closes mid-request, when a user edits an unsynced item twice, or when an offline item references another offline item. Here is the exact state machine preventing every failure class:
 
-The user asked: *"Can we prefetch all the tags and labels and only sync with server on app startup?"*
-
-**Yes — and with SQLite OPFS it becomes even faster:**
-
-| Phase | Timing | GraphQL Calls | Cost (of 5,000/hr) | Behavior |
-| --- | --- | --- | ---: | --- |
-| **0. Cold Boot** | `0 ms` | `0` | `0` | Open OPFS SQLite. Render UI immediately from cached `labels`, `project_fields`, `project_views`, and `items`. |
-| **1. Metadata Prefetch** | Startup (once) | `1` (`BootstrapMetadata`) | `1` | Fetches `viewer`, `repository.id`, `defaultBranchRef`, **all repo `labels`**, `projectV2.id`, **all `fields` + `options`**, and **`views`**. Upserts into SQLite in 1 transaction. Not fetched again until next startup or manual Refresh. |
-| **2. Items Sync** | Startup (once, background) | `ceil(N / 100)` (`ProjectItemsPage`) | `~10` (for 418 items) | Paginates `projectV2.items(first: 100)` (~250 ms/page, ~1.2 s total for 418 items). Reconciles all rows, `item_labels`, `item_links`, and FTS5 inside **one atomic SQLite transaction** (`<5 ms`). |
-| **3. Outbox Replay** | Startup + on write | `3` per pending item | `3` | Flushes any `pending_create` / `pending_update` entries in `outbox`. |
-| **4. Manual Sync** | User clicks `Sync` | Same as 1 + 2 | `~11` | Optional on-demand refresh if user edited items directly on GitHub.com in another tab. |
-
-> **Why startup full-reconcile beats complex delta cursors here:**
-> Editing a ProjectV2 field (`Status`, `Size`, `Domains`, `Mission`, `Creative`) updates `ProjectV2Item.updatedAt`, **not** `Issue.updatedAt`, and GitHub's `projectV2.items` connection does not support an `updatedSince` filter. At ~418 items (even up to ~2,000 items), paginating 100 items/page takes ~1 second and ~10 rate-limit points (0.2% of the hourly quota), handles remote edits, deletions, and archive changes cleanly, and keeps the sync engine under 120 lines of code!
-
-### 6.2 Reconciliation Rules (Protecting Pending Local Writes)
-During a startup sync transaction:
-1. Collect all remote `project_item_id`s from the fetched pages.
-2. For each remote item:
-   - Skip overwriting if local row has `sync_status IN ('pending_create', 'pending_update')` (local pending edit wins until outbox flushes).
-   - Otherwise `INSERT ... ON CONFLICT(project_item_id) DO UPDATE ...` if `remote_updated_at` changed.
-   - Rebuild `item_labels` and extract `#(\d+)` regex matches from `body` into `item_links`.
-3. Delete any local row with `sync_status = 'synced'` whose `project_item_id` is no longer present in the remote set (handles remote removals cleanly).
-4. Commit transaction → emit `tableChanges$(['items', 'item_labels', 'item_links'])` **once** (no UI flicker during pagination!).
-
-### 6.3 Write Path (Optimistic Local Insert → Outbox → Reconcile)
+### 4.1 Step-Checkpointed `CREATE_ITEM` State Machine
+Creating an item on GitHub spans up to 4 network steps. After **every** sub-step succeeds, the Sync Module immediately persists the remote ID into `outbox.checkpoint_json` (and `items`) inside SQLite:
 
 ```mermaid
-sequenceDiagram
-    actor User
-    participant DB as SQLite (OPFS)
-    participant OB as RxJS Outbox Worker
-    participant GH as GitHub GraphQL / REST
-
-    User->>DB: Confirm new item (local_id = uuid)
-    Note over DB: Immediate (<2ms):<br/>INSERT items (sync_status='pending_create')<br/>INSERT item_labels, item_links, outbox
-    DB-->>User: Item immediately searchable & visible ("Syncing...")
-
-    OB->>DB: Dequeue next outbox job (concatMap)
-    opt Local pasted images exist in body
-        OB->>GH: PUT /repos/{o}/{r}/contents/assets/... (base64)
-        GH-->>OB: content.html_url / raw path
-        OB->>OB: Rewrite local://media/... -> GitHub blob URL
-    end
-    opt Ad-hoc new label(s)
-        OB->>GH: mutation CreateLabel
-        GH-->>OB: label { id, name, color }
-    end
-    OB->>GH: mutation CreateIssue(repoId, title, body, labelIds)
-    GH-->>OB: issue { id, number, url }
-    OB->>GH: mutation AddProjectV2ItemById(projectId, issue.id)
-    GH-->>OB: item { id, fullDatabaseId }
-    OB->>GH: mutation BatchUpdateFields (single aliased request)
-    GH-->>OB: updated projectV2Item
-    OB->>DB: UPDATE items SET project_item_id, full_database_id, issue_number, sync_status='synced'; DELETE outbox row
-    DB-->>User: Toast/Badge updates -> "Synced · Open #419 in Kanban ↗"
+stateDiagram-v2
+    [*] --> INIT: User confirms create (local SQLite row written in <2ms)
+    INIT --> MEDIA_READY: Upload referenced local media_assets (if any) & rewrite opfs:// URLs
+    MEDIA_READY --> ISSUE_CREATED: createIssue() -> save { issueId, issueNumber, url } in checkpoint_json
+    ISSUE_CREATED --> ITEM_ATTACHED: addProjectV2ItemById() -> save { projectItemId, fullDatabaseId } in checkpoint_json
+    ITEM_ATTACHED --> DONE: BatchUpdateFields() (single aliased GraphQL call)
+    DONE --> [*]: Reconcile items.sync_status='synced', save base_snapshot_json, delete outbox row
 ```
 
-**Important Verified API Rules (carried forward from live testing on Dev `#9` & `paper-db-dev`):**
-- Always use explicit `createIssue` → `addProjectV2ItemById` (do **not** pass `projectV2Ids` into `CreateIssueInput`, as GitHub attaches asynchronously).
-- Batch all custom field mutations (`Status`, `Size`, `Domains`, `Mission`, `Creative`, `DOI`, `Published on`, `Link`) into a **single aliased GraphQL mutation request** (~750 ms total, avoids secondary rate limits).
-- **`Domains` (`MULTI_SELECT`)** uses `value: { multiSelectOptionIds: [...] }` natively (live-verified).
-- **Deep-link URL:** `${project.url}/views/${viewNumber}?pane=issue&itemId=${item.fullDatabaseId}` (`ProjectV2Item` uses `fullDatabaseId`, not `databaseId`).
-- **Eventual Consistency Avoidance:** Because we reconcile directly into SQLite after the write (instead of immediately re-fetching `projectV2.items`), the user never sees GitHub's 1–2 s `projectV2.items` lag.
+- **Crash Recovery:** If the browser crashes after `ISSUE_CREATED` (e.g., issue `#419` was created on GitHub, but not yet added to Project `#9`), on next boot the Outbox resumes at `ISSUE_CREATED` using `checkpoint_json.issueId` and runs `addProjectV2ItemById` — **never creating a duplicate issue!**
+- **Network Timeout During `createIssue`:** Embed a tiny invisible HTML comment fingerprint `<!-- catch-id:<local_id> -->` (optional, or title+timestamp check) OR on retry after an ambiguous network drop at `INIT`, check the latest 5 repo issues for a matching `local_id` before issuing a second `createIssue`.
+
+### 4.2 Operation Coalescing (Preventing Queue Bloat & Races)
+When the user edits an item locally inside a single SQLite transaction:
+1. **Editing a `pending_create` item:** Update the `items` row AND update the existing queued `CREATE_ITEM` outbox row's `payload_json` in place. Never enqueue a separate `UPDATE_ITEM` behind a `CREATE_ITEM`!
+2. **Editing a `pending_update` item:** Merge newly modified field names into `items.dirty_fields_json` (set union) and update the single queued `UPDATE_ITEM` row in place. 10 rapid keystrokes/edits offline produce **1 single push**, not 10!
+3. **Editing while an outbox job is `in_flight`:** Leave the `in_flight` job untouched and insert a new `queued` `UPDATE_ITEM` with `depends_on_id = in_flight.id` so the newer edit pushes cleanly right after the current HTTP request completes.
+
+### 4.3 Offline Cross-References Between Two Unsynced Items
+Suppose offline the user creates Item A (`local_id = "u1"`, no `#number` yet) and immediately creates Item B (`local_id = "u2"`) linking to Item A via `#`:
+- Locally, Item B stores `[[local:u1]]` (or `#local:u1`, displayed in the editor as a clean pill `@Draft: <title>`) and sets `outbox(u2).depends_on_id = outbox(u1).id`.
+- When connectivity returns, the Outbox drains in `id` / dependency order:
+  1. `u1` pushes first and receives real `issue_number = 419`.
+  2. Before `u2` runs `createIssue`, the Outbox rewrites all `#local:u1` tokens in `u2.body` to real `#419` (and updates SQLite `items.body` + `item_links.target_issue_number = 419`).
+  3. `u2` pushes with `#419`, so GitHub natively links `#420 → #419`!
+
+### 4.4 Optimistic Revert & Permanent Error Surfacing
+- **Transient Errors** (`TypeError: Failed to fetch`, HTTP `429`, `502`, `503`, `504`): Keep job `queued`, set `next_retry_at` using jittered exponential backoff (`2s → 5s → 15s → 45s`, respecting GitHub's `Retry-After` header). UI stays calm (`Offline` or `Retrying in 15s`).
+- **Permanent Errors** (`401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `422 Unprocessable Entity`, GraphQL `FORBIDDEN`): Mark outbox row `status = 'failed'`, mark `items.sync_status = 'error'`, store exact message in `items.sync_error`.
+- **Graceful Recovery Actions in UI:**
+  - **Retry:** Re-queues the outbox row (e.g., after user refreshes PAT in Settings).
+  - **Revert to Server State:** Atomically restores `items` from `base_snapshot_json` (or removes the local row if it was a failed `pending_create` after confirming), deletes the failed outbox row, and clears the error!
 
 ---
 
-## 7. Core GraphQL & REST Operations Reference
+## 5. Conflict Modeling: Field-Level 3-Way Merge
 
-### 7.1 Startup Metadata Prefetch (`BootstrapMetadata`)
-Single query on startup (and "Test Permissions" in Settings):
+### 5.1 Does GitHub's API Prevent Conflicts?
+**No.** GitHub's GraphQL `updateIssue` and `updateProjectV2ItemFieldValue` are **unconditional last-write-wins (LWW)** — they accept no `expectedUpdatedAt` or ETag precondition. Pushing blindly would silently clobber edits made on GitHub.com (e.g., changing a ticket's `Status` on your phone while offline on your laptop).
 
-```graphql
-query BootstrapMetadata($owner: String!, $repo: String!, $projectNumber: Int!) {
-  viewer { login }
-  repository(owner: $owner, name: $repo) {
-    id
-    nameWithOwner
-    isPrivate
-    hasIssuesEnabled
-    viewerPermission
-    defaultBranchRef { name }
-    labels(first: 100) {
-      nodes { id name color description }
-    }
-  }
-  user(login: $owner) {
-    projectV2(number: $projectNumber) {
-      id
-      number
-      title
-      url
-      viewerCanUpdate
-      items { totalCount }
-      fields(first: 50) {
-        nodes {
-          __typename
-          ... on ProjectV2FieldCommon { id name dataType }
-          ... on ProjectV2SingleSelectField {
-            options { id name color description }
-          }
-          ... on ProjectV2MultiSelectField {
-            multiSelectOptions { id name color description }
-          }
-        }
-      }
-      views(first: 30) {
-        nodes { id number name layout filter }
-      }
-    }
-  }
-}
-```
+### 5.2 Field-Level 3-Way Merge Algorithm
+Every synced item stores `base_snapshot_json` (last confirmed GitHub state) and `dirty_fields_json` (exact set of fields the user modified locally).
 
-### 7.2 Paginated Project Items Sync (`ProjectItemsPage`)
-Cost: `2` points/page (`100` items/page):
+Tracked independent fields (11 discrete mergeable units):
+`title`, `body`, `state`, `labels`, `status`, `size`, `domains`, `mission`, `creative`, `doi`, `published_on`, `link`.
 
-```graphql
-query ProjectItemsPage($owner: String!, $projectNumber: Int!, $after: String) {
-  user(login: $owner) {
-    projectV2(number: $projectNumber) {
-      items(first: 100, after: $after) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id
-          fullDatabaseId
-          type
-          isArchived
-          updatedAt
-          content {
-            __typename
-            ... on Issue {
-              id number title body state url updatedAt
-              labels(first: 20) { nodes { name } }
-            }
-            ... on DraftIssue { id title body updatedAt }
-            ... on PullRequest {
-              id number title body state url updatedAt
-              labels(first: 20) { nodes { name } }
-            }
-          }
-          fieldValues(first: 20) {
-            nodes {
-              __typename
-              ... on ProjectV2ItemFieldSingleSelectValue {
-                name
-                field { ... on ProjectV2FieldCommon { name } }
-              }
-              ... on ProjectV2ItemFieldMultiSelectValue {
-                options { name }
-                field { ... on ProjectV2FieldCommon { name } }
-              }
-              ... on ProjectV2ItemFieldTextValue {
-                text
-                field { ... on ProjectV2FieldCommon { name } }
-              }
-              ... on ProjectV2ItemFieldNumberValue {
-                number
-                field { ... on ProjectV2FieldCommon { name } }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-```
+Before executing any `UPDATE_ITEM` push (and whenever a Pull receives a newer `remote_updated_at` for an item with `dirty_fields.length > 0`):
 
-### 7.3 Write Mutations (Create Issue + Attach + Aliased Batch Fields)
+1. **Fetch Fresh Remote State:** Query `node(id: $projectItemId)` (cost: `1`, immediately consistent — no `projectV2.items` lag!).
+2. **Compare `base` vs `remote` vs `local` per field `f`:**
+   - **Not dirty locally (`f ∉ dirty_fields`):** Take `remote[f]` (silently pull remote update!).
+   - **Dirty locally, unchanged remotely (`remote[f] == base[f]`):** Safe to push `local[f]`!
+   - **Both changed to identical value (`local[f] == remote[f]`):** Auto-resolved (no push needed for `f`)!
+   - **True Conflict (`local[f] != base[f] && remote[f] != base[f] && local[f] != remote[f]`):**
+     - **Exception for set-valued fields (`labels`, `domains`):** Compute a **3-way set merge** (`(remote \ (base \ local)) ∪ (local \ base)`): if user added `MAS.S61` while server added `Research`, **both additions survive with zero conflict!**
+     - **True scalar/text conflict** (e.g., both edited `body` or `title` differently):
+       1. Auto-apply all non-conflicting remote fields to SQLite immediately.
+       2. Pause *only* this item: set `items.sync_status = 'conflict'`, store `conflict_remote_json = JSON.stringify(remote)`, set `outbox.status = 'blocked_conflict'` (**other items in the outbox continue draining unblocked!**).
+       3. Surface a calm inline indicator (`⚠ 1 conflict`) in the Sync bar and on that row's Detail Pane with 3 clear choices:
+          - **Keep Mine** (pushes `local` over `remote`, updates `base_snapshot_json`)
+          - **Take GitHub's** (applies `remote`, clears `dirty_fields` & outbox)
+          - **Manual Merge** (shows side-by-side field diff for the conflicting field(s), saves merged result & pushes)
 
-1. **`CreateIssue`:** `createIssue(input: { repositoryId, title, body, labelIds }) { issue { id number url updatedAt } }`
-2. **`AddProjectItem`:** `addProjectV2ItemById(input: { projectId, contentId }) { item { id fullDatabaseId updatedAt } }`
-3. **`BatchUpdateFields`** (dynamically build only populated aliases in one HTTP call):
-   ```graphql
-   mutation BatchUpdateFields(
-     $projectId: ID!
-     $itemId: ID!
-     $statusFieldId: ID!, $statusOptionId: String!
-     $domainsFieldId: ID!, $domainOptionIds: [String!]!
-     $missionFieldId: ID!, $mission: Float!
-     $linkFieldId: ID!, $link: String!
-   ) {
-     f_status: updateProjectV2ItemFieldValue(input: {
-       projectId: $projectId, itemId: $itemId, fieldId: $statusFieldId,
-       value: { singleSelectOptionId: $statusOptionId }
-     }) { projectV2Item { id } }
-
-     f_domains: updateProjectV2ItemFieldValue(input: {
-       projectId: $projectId, itemId: $itemId, fieldId: $domainsFieldId,
-       value: { multiSelectOptionIds: $domainOptionIds }
-     }) { projectV2Item { id } }
-
-     f_mission: updateProjectV2ItemFieldValue(input: {
-       projectId: $projectId, itemId: $itemId, fieldId: $missionFieldId,
-       value: { number: $mission }
-     }) { projectV2Item { id } }
-
-     f_link: updateProjectV2ItemFieldValue(input: {
-       projectId: $projectId, itemId: $itemId, fieldId: $linkFieldId,
-       value: { text: $link }
-     }) { projectV2Item { id } }
-   }
-   ```
-4. **Update Existing Item:** `updateIssue(input: { id, title, body, labelIds, state })` + `BatchUpdateFields` (or `clearProjectV2ItemFieldValue` when clearing a field).
+**Result:** In ~95%+ of concurrent-edit scenarios (changing status/labels on GitHub while editing description/domains in `catch`), the user **never experiences a conflict**; in the rare true text collision, **zero data is ever silently overwritten**.
 
 ---
 
-## 8. Editor Architecture & `#` Issue Cross-Reference Linking
+## 6. Real-Time Illusion, Offline Resume & Quantitative Sync Telemetry
 
-### 8.1 GitHub Backend Cross-Reference Verification (Live-Tested)
-Live-tested on `chuanqisun/paper-db-dev`:
-- Creating an issue with body `"See related work in #4 for details."` via `createIssue` automatically:
-  1. Renders `<a class="issue-link" href=".../issues/4">#4</a>` in GitHub's `bodyHTML`.
-  2. Emits a **`CrossReferencedEvent`** on Issue `#4`'s timeline (`timelineItems(itemTypes: [CROSS_REFERENCED_EVENT])`) within ~1.5 s.
-- **Takeaway:** Simply inserting plain GitHub Markdown `#<number>` (e.g., `#380`) guarantees native GitHub backend linking — no extra mutation needed! Locally, our sync/write layer parses `/(?:^|[^\w/])#(\d+)\b/g` into `item_links` so both outgoing links and incoming backlinks work instantaneously.
+### 6.1 Unobtrusive Sync Triggers (Real-Time Feel, Minimal Data)
 
-### 8.2 Editor Library Evaluation: CodeMirror 6 vs. Wordgard vs. Meta Lexical
+| Trigger | Action | Network Cost | Why |
+| --- | --- | ---: | --- |
+| **App Startup (`T = 0 ms`)** | Boot UI immediately from OPFS SQLite | `0` | Instant load even offline |
+| **Startup Background Sync** | 1× `BootstrapMetadata` + 1× Warm Delta Pull (or Cold Streaming Pull) + Outbox Drain | `2 pts` (warm) | Keeps tags, fields & items fresh with ~0.04% quota |
+| **Local Write (Online)** | Immediate OPFS write + `300 ms` debounced Outbox Drain | `3 pts` / item | Feels instantaneous; reconciles `#number` in ~1.5 s |
+| **Tab Regains Focus (`visibilitychange`)** | If `> 60 s` since last pull & online → 1× Warm Delta Pull | `1 pt` | Picks up edits made on GitHub.com automatically |
+| **Network Reconnect (`window.online`)** | Pull Delta → 3-Way Merge → Drain Outbox sequentially | `1 + 3N pts` | Smooth offline → online reconciliation |
+| **Manual User Control** | `Sync Now` button (forces full reconcile) + `Pause Auto-Sync` toggle | User-triggered | Full transparency & user agency |
 
-| Criterion | **CodeMirror 6** *(Recommended V1)* | **Wordgard (`wordgard.net`)** | **Meta Lexical** |
+### 6.2 Offline Flow & Smooth Reconnection Protocol
+- **Detection:** Combine `navigator.onLine` with actual `fetch` network failures (`TypeError` / `AbortError`). Never mark an item `error` on a network disconnect — transition the Sync Module into `connection = 'offline'` (`phase = 'paused_offline'`).
+- **Offline UX:**
+  - All reading, FTS5 search, `#` autocomplete, creating, editing, and pasting images into OPFS continue with zero interruption.
+  - Topbar displays a calm monochrome status: `Offline · ↑ 4 queued` (never a blocking modal!).
+- **Reconnection Sequence:**
+  1. `online` event fires (or periodic 30 s lightweight probe succeeds).
+  2. Status shifts smoothly: `Reconnecting…` → `Pulling changes (↓ …)` → `Syncing ↑ 4 → ↑ 3 → ↑ 2 → ↑ 1` → `Synced · ↑ 4 pushed, ↓ 2 updated`.
+  3. **Pull ALWAYS runs before Push** on reconnect so remote changes are merged via 3-way merge before local offline edits overwrite anything.
+  4. If connection drops mid-drain (e.g., after 2 of 4 items), items 1 & 2 are already reconciled (`synced`), item 3's checkpoint is saved in SQLite, and items 3 & 4 calmly wait (`Offline · ↑ 2 queued`).
+
+### 6.3 Quantitative Visual Feedback (`syncStatus$`)
+
+```ts
+export interface SyncStatus {
+  connection: "online" | "offline";
+  phase: "idle" | "pulling_meta" | "pulling_items" | "pushing" | "paused_offline" | "error";
+  autoSyncPaused: boolean;
+  outgoing: {
+    total: number;        // Total pending outbox items (creates + updates + media)
+    creates: number;
+    updates: number;
+    mediaUploads: number;
+    conflicts: number;
+    failed: number;
+  };
+  incoming: {
+    active: boolean;
+    fetchedCount: number; // Live streaming counter e.g. 200
+    totalCount: number;   // Remote total e.g. 418
+    lastAdded: number;    // Quantitative summary from last pull
+    lastUpdated: number;
+    lastRemoved: number;
+  };
+  lastSyncedAt: string | null;
+  rateLimitRemaining: number | null;
+  recentEvents: Array<{ at: string; summary: string; kind: "pull" | "push" | "merge" | "conflict" | "error" }>;
+}
+```
+
+**Compact Topbar Indicator States (Zero Visual Clutter):**
+- Idle & clean: `SQLite · 418 items · Synced 2m ago`
+- Pulling cold stream: `↓ 200 / 418 pulling…`
+- Pushing outbox: `↑ 3 syncing…`
+- Offline with queued work: `Offline · ↑ 4 outgoing`
+- Conflict or error: `⚠ 1 conflict · ↑ 2 outgoing` (clicking opens a clean `<dialog>` or `popover` Sync Inspector showing exact outgoing queue, incoming diff log, and per-item actions!).
+
+---
+
+## 7. Smooth Two-Layer Pagination (Remote GraphQL + Local Table)
+
+### 7.1 Layer 1 — Remote GraphQL Sync Pagination (Live-Verified!)
+
+Live prototyping against Production Project `#7` (`418` items) uncovered two critical GitHub GraphQL capabilities (and one subtle gotcha):
+
+1. **Reverse Order (`orderBy: { field: POSITION, direction: DESC }`) — Verified!**
+   - `ProjectV2.items` orders newest items at the tail (`#418, #417, #416...`).
+   - Querying `items(first: 100, orderBy: { field: POSITION, direction: DESC })` fetches the **100 most recent items on Page 1** (~300–500 ms, cost `1–2` points).
+   - **Cold First-Ever Sync UX:** Commit Page 1 to SQLite immediately (`BEGIN ... COMMIT` → `tableChanges$(['items'])`). Within `~400 ms` of first login, the user's Master-Detail table is populated with their 100 latest items while Pages 2..N stream silently in the background (`↓ 100/418` → `↓ 200/418` → `↓ 418/418`). Even for a 3,000-item project, the user starts working in `<0.5 s`!
+
+2. **Warm Incremental Delta Query (`query: "updated:>=YYYY-MM-DD"`) — Verified!**
+   - **Why `projectV2.items(query: ...)` beats `repository.issues(filterBy: { since })`:**
+     Live testing proved that `repository.issues(since)` **misses** items where only a ProjectV2 field (`Status`, `Domains`, `Mission`) changed (e.g., `#314 Amazonia Logo` had `item.updatedAt = 2026-12-12` while `issue.updatedAt = 2026-05-09`). By contrast, `projectV2.items(query: "updated:>=2026-12-11")` **caught `#314` AND all 7 edited issues in 1 call (cost `1`)!**
+   - **CRITICAL LIVE GOTCHA:** `query: "updated:>=2026-12-11T17:00:00Z"` (full ISO-8601 timestamp) returned **`0` results** — GitHub's ProjectV2 filter syntax **only accepts `YYYY-MM-DD` date strings!**
+   - **Safe Watermark Rule:** Compute `sinceDate = formatUTCDate(lastItemsSyncAt - 24h)` (1-day overlap absorbs UTC boundary edge cases) and send **one** GraphQL query:
+     ```graphql
+     query WarmDeltaSync($owner: String!, $projectNumber: Int!, $deltaQuery: String!) {
+       rateLimit { cost remaining resetAt }
+       user(login: $owner) {
+         projectV2(number: $projectNumber) {
+           all: items(first: 1) { totalCount }
+           delta: items(first: 100, query: $deltaQuery) {
+             totalCount
+             pageInfo { hasNextPage endCursor }
+             nodes {
+               id fullDatabaseId type isArchived updatedAt
+               content {
+                 __typename
+                 ... on Issue { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
+                 ... on DraftIssue { id title body updatedAt }
+                 ... on PullRequest { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
+               }
+               fieldValues(first: 20) {
+                 nodes {
+                   __typename
+                   ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+                   ... on ProjectV2ItemFieldMultiSelectValue { options { name } field { ... on ProjectV2FieldCommon { name } } }
+                   ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
+                   ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+                 }
+               }
+             }
+           }
+         }
+       }
+     }
+     ```
+   - **Deletion / Archive Sweep (Only When Needed):** Compare `all.totalCount` with `localSyncedCount` after applying `delta`. Only if `all.totalCount < localSyncedCount` (meaning an item was removed or archived on GitHub) run a lightweight ID-only sweep (`items(first: 100) { nodes { id } }`, cost `1`/page, `~500 ms`/100 items) to prune deleted `project_item_id`s from SQLite!
+
+### 7.2 Layer 2 — Smooth Local Table Pagination (Zero Bottom-of-Page Wait)
+Because the entire dataset sits in local OPFS SQLite, the Master Table never triggers network requests on scroll:
+- **Prefetch Windowing (`LIMIT 60` + `IntersectionObserver` Sentinel):**
+  - Render an initial slice of `60` rows from SQLite (`<1 ms`).
+  - Place an invisible sentinel row at **~70% scroll depth** (18 rows before the bottom).
+  - When the sentinel enters the viewport, expand the SQLite window (`LIMIT 120`, `LIMIT 180`, … or keyset cursor `WHERE (remote_updated_at, local_id) < (?, ?)`). Because SQLite OPFS serves the next 60 rows in `<1 ms`, the user **never reaches the bottom or sees a loading spinner**, even with 5,000+ items!
+- For ultra-large views (`>1,000` visible rows), fixed row height (`36px`) allows trivial virtualized padding (`topSpacer` + visible 40 rows + `bottomSpacer`) with zero external virtual-list dependency.
+
+---
+
+## 8. Editor & Multi-Word `#` Inline Popover Completion
+
+### 8.1 Editor Choice: CodeMirror 6 (With Thin Abstraction Boundary)
+- **CodeMirror 6** remains the recommended V1 editor because GitHub Issues *are* Markdown: 100% lossless GFM round-trip, native fenced code block syntax highlighting (`@codemirror/lang-markdown` + `@codemirror/language-data`), custom inline widgets (`Decoration.replace`) for decluttered image previews, and direct DOM event control (`paste`, `drop`).
+- Keep the editor behind a clean `<description-editor>` component contract so **Wordgard (`wordgard.net`)** can be evaluated later if rich WYSIWYG editing ever outweighs raw Markdown fidelity.
+
+### 8.2 Space-Tolerant Modal `#` Inline Popover Completion
+Standard autocomplete plugins eject as soon as the user presses `Space`, breaking title searches like `#fictional device` or `#neural sketch`.
+
+**Solution: Dedicated CodeMirror 6 `StateField` + `showTooltip` Facet (Modal Completion Session):**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Active: User types '#' (at start of line or after whitespace/punctuation)
+    Active --> Active: User types letters, numbers, OR SPACES ("#fictional device") -> FTS5 query (<2ms)
+    Active --> Active: ArrowUp / ArrowDown moves highlight in anchored tooltip
+    Active --> Closed: Enter / Tab / Click -> replaces range [from..to] with "#417 "
+    Active --> Closed: Manual Escape -> dismisses tooltip, preserves typed text
+    Active --> Closed: Backspace deletes triggering '#' OR cursor leaves [from..to] OR editor blur
+```
+
+#### Implementation Contract in CodeMirror 6
+1. **`hashSessionField` (`StateField<{ from: number; query: string; activeIdx: number } | null>`):**
+   - Activates when a transaction inserts `#` preceded by BOL or whitespace/opening punctuation (`(`, `[`).
+   - While active, **stays active across any character including `Space`** — only deactivates on:
+     - Explicit `closeHashSession` effect (`Escape` keymap with `Prec.highest`),
+     - Explicit `commitHashSelection` effect (`Enter` / `Tab` / click),
+     - Selection moving `< from` or `> currentEnd`, or inserting a newline (`\n`),
+     - Deleting the `#` character at `from`,
+     - Editor losing focus (`blur`).
+2. **Anchored Inline Popover (`showTooltip` facet):**
+   - Renders a monochrome completion menu anchored directly at `view.coordsAtPos(session.from)` (flipped above if near bottom of viewport).
+   - Queries local SQLite FTS5 on every query update:
+     - Empty (`#`): 8 most recently updated items.
+     - Pure digits (`#41`): prefix match on `issue_number` (`418, 417, 415...`).
+     - Multi-word text (`#fictional device`): tokenizes on whitespace into FTS5 `fictional* device*` (`AND` prefix match across `title`, `labels_text`, `domains_text`, `body`) ranked by `bm25`.
+   - Selecting `#417` replaces `[from..cursor]` with `#417 ` (or `#local:<uuid> ` if referencing an offline unsynced item, rendered cleanly via a `Decoration.replace` pill!).
+3. **GitHub Backend Verification:** Live-tested on `paper-db-dev` — plain `#417` in `createIssue` / `updateIssue` body automatically creates native GitHub clickable issue links AND emits a `CrossReferencedEvent` on `#417`'s timeline.
+
+---
+
+## 9. Deep Research: GitHub Attachment API & Decluttered Media UX
+
+### 9.1 Full 2026 Research Findings on Programmatic GitHub Issue Attachments
+
+| Mechanism | Official Support? | Usable Directly From Browser SPA? | Notes |
 | --- | --- | --- | --- |
-| **Editing Model** | Plain-text / Markdown-native with rich decorations & inline widgets | Schema-based WYSIWYG rich-text (Marijn Haverbeke's 2026 ProseMirror successor with CM6-style facets) | ContentEditable rich-text node tree (React-centric ecosystem) |
-| **GitHub Markdown Fidelity** | **100% lossless** — the buffer *is* GitHub Flavored Markdown | Requires Markdown ↔ Wordgard schema parser & serializer (risk of reformatting diffs on edits) | Lossy GFM round-trip for tables, nested lists, HTML comments, code fences |
-| **Markdown + Code Block Highlighting** | **Native first-class** (`@codemirror/lang-markdown` + `@codemirror/language-data` dynamic syntax highlighting for JS/TS/Python/SQL/etc.) | Requires custom code-block syntax plugin | Requires `@lexical/code` + Prism/Shiki wiring |
-| **`#` Issue Autocomplete** | **Built-in** (`@codemirror/autocomplete`) + async SQLite FTS5 source (`<2 ms`) + optional inline `#380` pill decoration | Possible via custom completion plugin + inline mention node | Possible via custom Typeahead plugin + custom `IssueMentionNode` |
-| **Image Paste & Inline Preview** | `EditorView.domEventHandlers({ paste, drop })` + `Decoration.widget` for inline thumbnail previews below `![alt](...)` | Native schema image node | Custom `ImageNode` decorator |
-| **Lit + RxJS Fit** | **Ideal** — framework-agnostic imperative view mounted once in a thin Lit component, zero React runtime | Framework-agnostic (also great Lit fit), newer ecosystem (mid-2026) | Best DX assumes React; vanilla setup is verbose |
+| **`gh --attach` CLI (Sept 2026, `gh v2.99.0+`)** | **Yes** (official GitHub release) | **No** (CLI binary only; requires local shell/daemon) | Uploads PNG/JPEG/GIF/WebP/SVG/MP4/MOV/WebM to `github.com/user-attachments/assets/...` and rewrites local paths in Markdown. |
+| **GitHub REST / GraphQL Issue Attachment API** | **No** (does not exist) | **No** | Live GraphQL Mutation introspection confirmed **zero** `upload`/`attach` mutations; official REST Issues API accepts Markdown text only. |
+| **`uploads.github.com/user-attachments/assets`** | **No** (undocumented internal route) | **Unsupported / fragile** | Unversioned internal endpoint used by web/CLI; unsupported for custom browser apps and subject to breaking changes or CORS restrictions. |
+| **Repo `assets/` via Official REST Contents API / `createCommitOnBranch`** *(Selected)* | **Yes** (100% official & documented) | **Yes** (live-verified `OPTIONS 204`, `Access-Control-Allow-Origin: *`) | Zero external dependencies; works with existing `repo` PAT; files stay git-portable inside `paper-db` / `paper-db-dev`. |
+| **GitHub Releases Assets API** | **Yes** (official) | Partial (private asset downloads need PAT) | Avoids git repo history growth, but requires maintaining a dedicated dummy release. |
 
-**Recommendation:** Adopt **CodeMirror 6** behind a narrow `<description-editor>` component boundary (`value$`, `onChange`, `onPasteImage`, `searchIssues(query)`). It gives lossless GitHub Markdown round-tripping, best-in-class fenced code highlighting, trivial `#` autocomplete backed by SQLite FTS5, and clean inline image preview widgets — while keeping the door open to evaluate **Wordgard** if WYSIWYG editing ever becomes a priority over raw Markdown.
+> **Verdict:** Because `catch` is a pure browser SPA with zero backend server and zero external storage dependencies, storing pasted media inside `assets/YYYY/MM/<sha256-12>.<ext>` via the **official GitHub REST Contents API** (or GraphQL `createCommitOnBranch` when batching multiple images into 1 commit!) + **OPFS local blob cache** is the cleanest, 100% sanctioned, zero-dependency architecture. *(If a local helper companion CLI is ever added later, `gh --attach` can be plugged in behind the same `MediaUploader` interface.)*
 
-### 8.3 `#` Trigger Interaction Contract
-1. User types `#` in the description editor (either at start of line or after whitespace/punctuation).
-2. CodeMirror `@codemirror/autocomplete` invokes `searchIssues(query)` against SQLite FTS5 (`<2 ms`):
-   - Empty query (`#`): returns the 8 most recently updated items.
-   - Numeric (`#41`): matches issue numbers starting with `41`.
-   - Text (`#sket`): runs FTS5 prefix search across `title`, `labels`, `domains`.
-3. Selecting an item inserts `#380` (or optionally `#380` with a non-intrusive hover/chip title widget in the editor while keeping the underlying Markdown pure `#380`).
-4. Below the editor, a live `Linked: #380, #415` strip confirms detected references before committing.
+### 9.2 Decluttered Media UX — ZERO Base64 Ever Shown to the User
 
----
+Base64 strings are huge and unreadable; **base64 must NEVER touch the Markdown buffer, SQLite text columns, or GitHub issue bodies.**
 
-## 9. Multimedia & Image Paste Research
-
-### 9.1 Can We Use GitHub's Native `user-attachments` Upload?
-**No official public API exists.** When you paste a screenshot on `github.com`, the web UI uploads to internal session-authenticated endpoints (`github.com/user-attachments/assets/...`). Because there is no documented, officially supported REST or GraphQL API for `user-attachments` (and undocumented endpoints can fail browser CORS or break without notice), `catch` should rely on **documented, sanctioned GitHub APIs**.
-
-### 9.2 Recommended Sanctioned Architecture: Repo `assets/` via Official REST Contents API + OPFS Cache
-
-Live-verified CORS preflight (`OPTIONS https://api.github.com/repos/chuanqisun/paper-db-dev/contents/assets/test.png`):
-- Status: **`204 No Content`**
-- `Access-Control-Allow-Origin: *`
-- `Access-Control-Allow-Methods: GET, POST, PATCH, PUT, DELETE`
-- `Access-Control-Allow-Headers: Authorization, Content-Type, ...`
-
-#### End-to-End Paste Flow
-1. **Paste / Drop (`0 ms`):** User pastes a screenshot (`ClipboardEvent.clipboardData.items`) or drops an image into the editor.
-2. **Client Compression & Hashing:** Optionally convert oversized PNGs / photos via `OffscreenCanvas` (or keep original PNG for crisp screenshots), compute `sha256` prefix (`a1b2c3d4e5f6`) for automatic content-addressed deduplication.
-3. **Instant Local Save (OPFS):** Write blob to `/catch-media/a1b2c3d4e5f6.png`, insert row into `media_assets(uploaded = 0)`, and immediately insert Markdown placeholder `![screenshot](local://media/a1b2c3d4e5f6.png)` with an instant `URL.createObjectURL` preview widget in the editor!
-4. **Upload via Official GitHub REST Contents API** (either immediately in background or upon item Commit via the Outbox):
-   ```http
-   PUT https://api.github.com/repos/{owner}/{repo}/contents/assets/2026/12/a1b2c3d4e5f6.png
-   Authorization: Bearer <PAT>
-   Accept: application/vnd.github+json
-   Content-Type: application/json
-
-   {
-     "message": "catch: add media asset a1b2c3d4e5f6.png",
-     "content": "<base64-encoded-bytes>"
-   }
-   ```
-   *(Note: If the target repo is completely empty like a brand-new dev repo, this first `PUT` automatically initializes the default branch! Check `defaultBranchRef?.name ?? 'main'`.)*
-5. **Embed Canonical GitHub URL in Issue Markdown:**
-   Replace `local://media/a1b2c3d4e5f6.png` with:
-   ```markdown
-   ![screenshot](https://github.com/{owner}/{repo}/blob/{defaultBranch}/assets/2026/12/a1b2c3d4e5f6.png?raw=true)
-   ```
-6. **Rendering Private-Repo Images in Both Worlds:**
-   - **On GitHub.com UI:** Works natively! Because the user is signed into GitHub in their browser, GitHub renders `github.com/{owner}/{repo}/blob/{branch}/assets/...?raw=true` inline inside private-repo issues.
-   - **Inside `catch` (Browser SPA):** Raw `<img src="https://github.com/...">` cannot send an `Authorization` header for private repos. Instead, `catch`'s image resolver intercepts `assets/...` URLs:
-     1. Checks OPFS `/catch-media/<filename>` first (`0 ms` cache hit!).
-     2. On cache miss, fetches `GET https://api.github.com/repos/{owner}/{repo}/contents/assets/...` with `Authorization: Bearer <PAT>` and `Accept: application/vnd.github.raw`, saves the blob to OPFS, and renders via `URL.createObjectURL(blob)`.
-
-### 9.3 Alternative Multimedia Options (Comparison)
-
-| Approach | Official API? | Browser CORS? | Private Repo Safe? | Trade-off |
-| --- | --- | --- | --- | --- |
-| **Repo `assets/` via Contents API + OPFS** *(Recommended)* | **Yes** | **Yes** (verified `204`) | **Yes** (GitHub web + PAT fetch in app) | Adds commits/size to git repo (totally fine for personal knowledge base; git-portable!) |
-| **GitHub Release Assets** (single `media-vault` draft release) | **Yes** | Needs verification on `uploads.github.com` | Private release assets require PAT download | Avoids git history bloat, slightly more setup (create release first) |
-| **External Object Storage** (Cloudflare R2 / S3) | Yes | Configurable | Signed URLs | Requires separate account/credentials — violates "zero extra setup" simplicity |
-| **GitHub `user-attachments` (web UI internal)** | **No** | Fragile / unsupported | Yes | Undocumented internal endpoint; do not depend on it |
+#### How Paste Works End-to-End
+1. **Paste / Drop (`0 ms`):** CodeMirror's `domEventHandlers({ paste, drop })` intercepts `image/*` blobs (compressing photos optionally via `OffscreenCanvas` WebP/PNG if `> 2 MB`).
+2. **Content-Addressed OPFS Save:** Compute `sha256` prefix (`a1b2c3d4e5f6`), write binary bytes to `/catch-media/a1b2c3d4e5f6.png` in OPFS, insert a row into `media_assets` (`upload_state = 'local_only'`), and enqueue `UPLOAD_MEDIA` in `outbox`.
+3. **Clean Short Markdown Token (Zero Base64):** Insert only a short, clean link into the editor text:
+   - While offline / uploading: `![screenshot](opfs://a1b2c3d4e5f6.png)`
+   - After upload completes (rewritten automatically before `createIssue` / `updateIssue`):
+     `![screenshot](https://github.com/{owner}/{repo}/blob/{defaultBranch}/assets/2026/12/a1b2c3d4e5f6.png?raw=true)`
+4. **Obsidian-Style Decluttered Inline Widget in CodeMirror 6:**
+   - A `ViewPlugin` scans visible lines for `![alt](opfs://...)` or `![alt](https://github.com/.../assets/...)`.
+   - Whenever the cursor is **not** inside that Markdown range, `Decoration.replace` renders a sleek, compact monochrome **inline thumbnail card** (`[🖼 thumbnail] a1b2c3.png · 48 KB · OPFS/Uploaded [×]`) instead of the raw URL string!
+   - Moving the cursor onto that line reveals the clean short Markdown link (`![screenshot](...)`) for editing alt text — **never base64**.
+5. **Ephemeral Base64 Encoding Only Inside Outbox Worker:**
+   - When the Sync Module processes `UPLOAD_MEDIA`, it reads the raw binary from OPFS inside the worker, encodes base64 transiently in memory, calls:
+     ```http
+     PUT https://api.github.com/repos/{owner}/{repo}/contents/assets/2026/12/a1b2c3d4e5f6.png
+     Authorization: Bearer <PAT>
+     Accept: application/vnd.github+json
+     Content-Type: application/json
+     ```
+     (or GraphQL `createCommitOnBranch` if uploading multiple pasted images for the same issue in 1 atomic commit!), then discards the base64 buffer immediately.
+6. **Private-Repo Image Rendering (Both GitHub.com and `catch`):**
+   - **On GitHub.com:** `https://github.com/{owner}/{repo}/blob/{defaultBranch}/assets/...?raw=true` renders inline natively for authenticated GitHub web sessions even on private repos.
+   - **Inside `catch`:** Our `resolveMediaBlobUrl(url)` helper checks OPFS `/catch-media/<filename>` first (`0 ms`), and on cache miss (e.g., an image pasted from another device) fetches `GET https://api.github.com/repos/{owner}/{repo}/contents/assets/...` with `Authorization: Bearer <PAT>` and `Accept: application/vnd.github.raw`, caches it into OPFS, and returns a local `URL.createObjectURL(blob)`.
 
 ---
 
-## 10. Browser Security & Operational Notes
+## 10. GraphQL & REST Quick Reference (Verified Contracts)
 
-- **Token Storage:** Store GitHub PAT (classic PAT with `project, repo` scopes) and Gemini API key in `localStorage` as specified in `03-experience-vision.md`. Never store tokens inside SQLite exports or issue bodies.
-- **Browser `fetch()` Headers:** Never set `User-Agent` (forbidden browser header). Only send `Authorization: Bearer <token>`, `Content-Type: application/json`, and `Accept: application/vnd.github+json` (or `application/vnd.github.raw` for binary asset downloads).
-- **Rate Limits:** GitHub GraphQL allows `5,000` points/hour. Startup metadata (`1 pt`) + full 418-item sync (`~10 pts`) + creating an item (`3 pts`) consumes `<0.3%` of hourly quota per startup. Read `X-RateLimit-Remaining` and `X-RateLimit-Reset` directly from exposed CORS headers.
-- **Defending Against View Drift:** Match views dynamically by normalized `filter` (`label:<category>` case-insensitive) or `view.name.trim().toLowerCase()` so dev/prod view number differences and leading whitespace (`" Research"`) never break deep links.
+1. **Startup Metadata Prefetch (1 call, cost `1`):** `BootstrapMetadata` → fetches `viewer`, `repository` (`id`, `isPrivate`, `hasIssuesEnabled`, `viewerPermission`, `defaultBranchRef`, `labels(first: 100)`), and `user.projectV2` (`id`, `url`, `viewerCanUpdate`, `fields(first: 50)` including `ProjectV2SingleSelectField.options` & `ProjectV2MultiSelectField.multiSelectOptions`, `views(first: 30)`).
+2. **Cold Streaming Sync (`100`/page, cost `2`/page):** `projectV2.items(first: 100, orderBy: { field: POSITION, direction: DESC }, after: $cursor)` → commits each page to SQLite immediately.
+3. **Warm Delta Sync (1 call, cost `1`):** `projectV2.items(first: 100, query: "updated:>=YYYY-MM-DD")` + `all: items(first: 1) { totalCount }`.
+4. **Pre-Push Freshness Check (1 call, cost `1`):** `node(id: $projectItemId) { ... on ProjectV2Item { updatedAt content { ... } fieldValues(first: 20) { ... } } }` → feeds 3-way field merge.
+5. **Create Pipeline (3 calls, checkpointed):**
+   - `createIssue(input: { repositoryId, title, body, labelIds })`
+   - `addProjectV2ItemById(input: { projectId, contentId })` → returns `id` + `fullDatabaseId`
+   - Single aliased batch `updateProjectV2ItemFieldValue` (`singleSelectOptionId`, `multiSelectOptionIds`, `text`, `number`)
+6. **Update Pipeline (1–2 calls):** `updateIssue` (only if `title`/`body`/`state`/`labels` dirty) + single aliased batch `updateProjectV2ItemFieldValue` / `clearProjectV2ItemFieldValue` (only for dirty ProjectV2 fields).
+7. **Media Upload (1 call / asset or 1 batch commit):** `PUT /repos/{owner}/{repo}/contents/assets/YYYY/MM/<hash>.<ext>` (or GraphQL `createCommitOnBranch`).
+8. **Deep-Link URL:** `${project.url}/views/${resolvedViewNumber}?pane=issue&itemId=${fullDatabaseId}` (matching views dynamically by normalized `filter` / trimmed name).
