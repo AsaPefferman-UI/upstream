@@ -3,15 +3,29 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
-  padding: var(--s2) var(--s4);
-  border-bottom: 1px solid var(--line-strong);
-  background: var(--bg-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--xs);
-  color: var(--fg);
+  padding: 6px var(--s4);
+  border-bottom: 1px solid var(--borderColor-attention-emphasis);
+  background: var(--bgColor-attention-muted);
+  font-size: var(--text-sm);
+
+  &[data-tone="danger"] {
+    border-bottom-color: var(--borderColor-danger-emphasis);
+    background: var(--bgColor-danger-muted);
+
+    & .octicon {
+      color: var(--fgColor-danger);
+    }
+  }
 
   & .msg {
-    color: var(--fg-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fgColor-default);
+
+    & .octicon {
+      color: var(--fgColor-attention);
+    }
   }
 
   & .actions {

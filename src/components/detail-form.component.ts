@@ -15,7 +15,7 @@ import {
 } from "../domain/item";
 import type { MarkdownEditorHandle } from "../editor/markdown-editor";
 import type { MediaUrlResolver } from "../media/resolver";
-import { component, observe, withEffect } from "../ui-kit";
+import { component, icon, labelColorCss, observe, optionColorCss, withEffect } from "../ui-kit";
 import "./detail-form.component.css";
 
 export interface DetailFormSession {
@@ -78,21 +78,25 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   }
 
   function renderFieldInput(field: ProjectFieldRecord, val: FieldValue | undefined): TemplateResult | typeof nothing {
-    if (field.dataType === "MULTI_SELECT") {
-      const current = Array.isArray(val) ? val : [];
+    if (field.dataType === "MULTI_SELECT" || (field.dataType === "SINGLE_SELECT" && field.options.length > 0 && field.options.length <= 6)) {
+      const multi = field.dataType === "MULTI_SELECT";
+      const current = multi ? (Array.isArray(val) ? val : []) : typeof val === "string" ? [val] : [];
       return html`
-        <div class="field">
+        <div class="form-field">
           <label>${field.name}</label>
-          <div class="seg">
+          <div class="pill-picker">
             ${field.options.map((opt) => {
               const active = current.includes(opt.name);
+              const next = multi ? (active ? current.filter((x) => x !== opt.name) : [...current, opt.name]) : active ? null : opt.name;
               return html`
                 <button
                   type="button"
+                  class="gh-label"
+                  style=${`--c:${optionColorCss(field, opt.name)}`}
                   aria-pressed=${String(active)}
-                  @click=${() => setFieldValue(field.id, active ? current.filter((x) => x !== opt.name) : [...current, opt.name])}
+                  @click=${() => setFieldValue(field.id, next)}
                 >
-                  ${opt.name}
+                  <span class="lbl">${opt.name}</span>
                 </button>
               `;
             })}
@@ -101,32 +105,10 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
       `;
     }
 
-    if (field.dataType === "SINGLE_SELECT" && field.options.length > 0 && field.options.length <= 6) {
-      const current = typeof val === "string" ? val : "";
-      return html`
-        <div class="field">
-          <label>${field.name}</label>
-          <div class="seg">
-            ${field.options.map(
-              (opt) => html`
-                <button
-                  type="button"
-                  aria-pressed=${String(current === opt.name)}
-                  @click=${() => setFieldValue(field.id, current === opt.name ? null : opt.name)}
-                >
-                  ${opt.name}
-                </button>
-              `,
-            )}
-          </div>
-        </div>
-      `;
-    }
-
     if (field.dataType === "SINGLE_SELECT" || field.dataType === "ITERATION") {
       const current = typeof val === "string" ? val : "";
       return html`
-        <div class="field">
+        <div class="form-field">
           <label for=${`f-${field.id}`}>${field.name}</label>
           <select id=${`f-${field.id}`} @change=${(e: Event) => setFieldValue(field.id, (e.currentTarget as HTMLSelectElement).value || null)}>
             <option value="" ?selected=${!current}>—</option>
@@ -145,7 +127,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
       const type = field.dataType === "NUMBER" ? "number" : field.dataType === "DATE" ? "date" : "text";
       const strVal = typeof val === "number" ? String(val) : typeof val === "string" ? val : "";
       return html`
-        <div class="field">
+        <div class="form-field">
           <label for=${`f-${field.id}`}>${field.name}</label>
           <input
             id=${`f-${field.id}`}
@@ -179,25 +161,26 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
     map((res) => {
       if (res.exact.length === 0 && res.similar.length === 0) return nothing;
       return html`
-        <div class="dedup-banner" role="status">
-          <div class="dedup-h">${res.exact.length > 0 ? `Exact URL/DOI Match (${res.exact.length})` : `Similar Existing Items (${res.similar.length})`}</div>
-          ${res.exact.map(
-            (it) => html`
-              <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
-                <span class="badge">EXACT</span>
-                <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "Draft"}</span>
-                <span class="lbl">${it.title}</span>
-              </button>
-            `,
-          )}
-          ${res.similar.slice(0, 3).map(
-            (it) => html`
-              <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
-                <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "Draft"}</span>
-                <span class="lbl">${it.title}</span>
-              </button>
-            `,
-          )}
+        <div class="flash" role="status">
+          <div class="flash-head">${icon("alert")} ${res.exact.length > 0 ? `Exact match (${res.exact.length})` : `Similar (${res.similar.length})`}</div>
+          <div class="dedup-list">
+            ${res.exact.map(
+              (it) => html`
+                <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
+                  <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "draft"}</span>
+                  <span class="lbl">${it.title}</span>
+                </button>
+              `,
+            )}
+            ${res.similar.slice(0, 3).map(
+              (it) => html`
+                <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
+                  <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "draft"}</span>
+                  <span class="lbl">${it.title}</span>
+                </button>
+              `,
+            )}
+          </div>
         </div>
       `;
     }),
@@ -205,12 +188,25 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
 
   const labelsView$ = combineLatest([props.labels$, props.session$]).pipe(
     map(([repoLabels, session]) => {
+      const labelMap = new Map(repoLabels.map((l) => [l.name.toLowerCase(), l]));
       const names = [...new Set([...repoLabels.map((l) => l.name), ...session.draft.labels])];
       if (names.length === 0) return nothing;
       const active = new Set(session.draft.labels.map((l) => l.toLowerCase()));
       return html`
-        <div class="seg">
-          ${names.map((label) => html`<button type="button" aria-pressed=${String(active.has(label.toLowerCase()))} @click=${() => toggleLabel(label)}>${label}</button>`)}
+        <div class="pill-picker">
+          ${names.map(
+            (label) => html`
+              <button
+                type="button"
+                class="gh-label"
+                style=${`--c:${labelColorCss(labelMap.get(label.toLowerCase())?.color)}`}
+                aria-pressed=${String(active.has(label.toLowerCase()))}
+                @click=${() => toggleLabel(label)}
+              >
+                <span class="dot"></span><span class="lbl">${label}</span>
+              </button>
+            `,
+          )}
         </div>
       `;
     }),
@@ -275,7 +271,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
       if (seq !== mountSeq || editorMountEl !== htmlEl) return;
       editorHandle = mountMarkdownEditor(htmlEl, {
         initialValue: currentDraft?.body ?? "",
-        placeholderText: "Description (Markdown, # to link items, paste screenshot)...",
+        placeholderText: "Description...",
         searchItems: props.searchFts,
         mediaResolver: props.mediaResolver,
         onAttachImage: async (file) => (await props.onAttachImage(file)).filename,
@@ -305,27 +301,25 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   const template = html`
     <div class="detail-form-component">
       <div class="d-head">
-        <span
+        <strong
           >${observe(
             props.session$.pipe(
               map((s) => (s.mode === "create" ? "New Item" : "Edit Item")),
               distinctUntilChanged(),
             ),
-          )}</span
+          )}</strong
         >
-        <div class="d-head-actions">
-          <button type="button" class="btn-link" @click=${props.onCancel}>Cancel (Esc)</button>
-        </div>
+        <button type="button" class="btn btn-invisible btn-sm" @click=${props.onCancel}>Cancel</button>
       </div>
 
       ${observe(dedupView$)}
 
-      <div class="field">
+      <div class="form-field">
         <label for="d-title">Title</label>
         <input
           id="d-title"
           type="text"
-          placeholder="Item title..."
+          placeholder="Title..."
           .value=${observe(
             props.session$.pipe(
               map((s) => s.draft.title),
@@ -341,11 +335,11 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
 
       <div class="cm-editor-wrap">
         <div class="cm-bar">
-          <span>Markdown · type <code>#</code> to link titles (spaces allowed) · paste image</span>
+          <span>Markdown · <code>#</code> link · paste image</span>
           <input
             type="file"
             accept="image/*"
-            class="hidden"
+            hidden
             ${ref((el) => {
               fileInputEl = (el as HTMLInputElement) || null;
             })}
@@ -355,18 +349,18 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
               (e.currentTarget as HTMLInputElement).value = "";
             }}
           />
-          <button type="button" class="btn-link" @click=${() => fileInputEl?.click()}>Attach image</button>
+          <button type="button" class="btn btn-invisible btn-sm" @click=${() => fileInputEl?.click()}>Attach image</button>
         </div>
         <div ${ref(mountEditorIfNeeded)}></div>
       </div>
 
-      <div class="field">
+      <div class="form-field">
         <label>Labels</label>
         ${observe(labelsView$)}
         <div class="add-label-row">
           <input
             type="text"
-            placeholder="+ New label..."
+            placeholder="New label..."
             .value=${observe(newLabelText$)}
             @input=${(e: InputEvent) => newLabelText$.next((e.currentTarget as HTMLInputElement).value)}
             @keydown=${(e: KeyboardEvent) => {
@@ -376,18 +370,18 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
               }
             }}
           />
-          <button type="button" class="btn-link" @click=${() => void handleAddNewLabel()}>Add</button>
+          <button type="button" class="btn btn-sm" @click=${() => void handleAddNewLabel()}>Add</button>
         </div>
       </div>
 
       ${observe(dynamicFieldsView$)}
 
       <div class="d-foot">
-        <button type="button" class="btn-ghost" @click=${props.onOpenPreview}>Preview</button>
-        <button type="button" class="btn-primary" @click=${props.onSubmit}>
+        <button type="button" class="btn" @click=${props.onOpenPreview}>Preview</button>
+        <button type="button" class="btn btn-primary" @click=${props.onSubmit}>
           ${observe(
             props.session$.pipe(
-              map((s) => (s.mode === "create" ? "Confirm & Sync" : "Save Changes")),
+              map((s) => (s.mode === "create" ? "Create & Sync" : "Save")),
               distinctUntilChanged(),
             ),
           )}

@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { combineLatest, map, type Observable } from "rxjs";
 import type { ProjectFieldRecord, ProjectViewRecord } from "../domain/item";
-import { component, observe } from "../ui-kit";
+import { component, icon, observe } from "../ui-kit";
 import "./facetbar.component.css";
 
 export interface FacetbarProps {
@@ -17,11 +17,18 @@ export interface FacetbarProps {
 export const FacetbarComponent = component((props: FacetbarProps) => {
   const tabsView$ = combineLatest([props.activeViewId$, props.views$, props.viewCounts$]).pipe(
     map(([active, views, counts]) => {
-      const tabs = [{ id: "ALL", label: "All" }, ...views.map((v) => ({ id: v.id, label: v.name.trim() || `View ${v.number}` }))];
+      const tabs = [
+        { id: "ALL", label: "All", isBoard: false },
+        ...views.map((v) => ({ id: v.id, label: v.name.trim() || `View ${v.number}`, isBoard: v.layout === "BOARD_LAYOUT" })),
+      ];
       return tabs.map(
         (t) => html`
           <button type="button" aria-pressed=${String(active === t.id)} @click=${() => props.onSelectView(t.id)}>
-            ${t.label}<span class="cnt">${counts[t.id] ?? 0}</span>
+            <span class="tab-inner">
+              ${icon(t.isBoard ? "project" : "table")}
+              <span>${t.label}</span>
+              <span class="counter">${counts[t.id] ?? 0}</span>
+            </span>
           </button>
         `,
       );
@@ -43,7 +50,7 @@ export const FacetbarComponent = component((props: FacetbarProps) => {
   return html`
     <nav class="facetbar-component" aria-label="Views">
       <div class="views">${observe(tabsView$)}</div>
-      ${observe(primaryFilterView$)}
+      <div class="facet-right">${observe(primaryFilterView$)}</div>
     </nav>
   `;
 });

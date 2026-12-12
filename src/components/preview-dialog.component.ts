@@ -3,7 +3,7 @@ import { combineLatest, map, type Observable } from "rxjs";
 import type { ProjectFieldRecord } from "../domain/item";
 import { extractIssueRefs, extractLocalRefs, extractOpfsMediaFilenames } from "../domain/text";
 import type { GitHubConfig } from "../github/types";
-import { closeModalDialog, component, observe, supportsCommandFor } from "../ui-kit";
+import { closeModalDialog, component, icon, observe, supportsCommandFor } from "../ui-kit";
 import type { DetailFormSession } from "./detail-form.component";
 import "./preview-dialog.component.css";
 
@@ -22,9 +22,7 @@ export const PreviewDialogComponent = component((props: PreviewDialogProps) => {
       const nameById = new Map(projectFields.map((f) => [f.id, f.name]));
       const namedFields: Record<string, unknown> = {};
       for (const [id, val] of Object.entries(d.fields)) {
-        if (val != null && (!Array.isArray(val) || val.length > 0)) {
-          namedFields[nameById.get(id) ?? id] = val;
-        }
+        if (val != null && (!Array.isArray(val) || val.length > 0)) namedFields[nameById.get(id) ?? id] = val;
       }
 
       const refs = [...extractIssueRefs(d.body).map((n) => `#${n}`), ...extractLocalRefs(d.body).map((id) => `#local:${id.slice(0, 6)}`)];
@@ -50,13 +48,29 @@ export const PreviewDialogComponent = component((props: PreviewDialogProps) => {
   );
 
   return html`
-    <dialog id="preview-dlg" class="preview-dialog-component">
-      <h2>Confirm Write</h2>
-      <pre>${observe(jsonView$)}</pre>
+    <dialog id="preview-dlg" class="preview-dialog-component" closedby="any">
+      <div class="dlg-head">
+        <h2>Confirm Write</h2>
+        <button
+          type="button"
+          class="btn btn-invisible btn-icon"
+          aria-label="Close"
+          commandfor="preview-dlg"
+          command="close"
+          @click=${() => {
+            if (!supportsCommandFor) closeModalDialog("preview-dlg");
+          }}
+        >
+          ${icon("x")}
+        </button>
+      </div>
+      <div class="dlg-body">
+        <pre>${observe(jsonView$)}</pre>
+      </div>
       <div class="dlg-foot">
         <button
           type="button"
-          class="btn-ghost"
+          class="btn"
           commandfor="preview-dlg"
           command="close"
           @click=${() => {
@@ -67,7 +81,7 @@ export const PreviewDialogComponent = component((props: PreviewDialogProps) => {
         </button>
         <button
           type="button"
-          class="btn-primary"
+          class="btn btn-primary"
           @click=${() => {
             closeModalDialog("preview-dlg");
             props.onConfirm();

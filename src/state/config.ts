@@ -2,6 +2,9 @@ import type { GitHubConfig } from "../github/types";
 
 const CONFIG_STORAGE_KEY = "github.config.v1";
 const SPLIT_STORAGE_KEY = "ui.splitPct.v1";
+const COLOR_MODE_STORAGE_KEY = "ui.colorMode.v1";
+
+export type ColorMode = "dark" | "light";
 
 export const DEFAULT_CONFIG: GitHubConfig = {
   token: "",
@@ -60,6 +63,26 @@ export function loadSplitPct(): number {
 export function saveSplitPct(pct: number): void {
   try {
     localStorage.setItem(SPLIT_STORAGE_KEY, String(Math.round(pct * 10) / 10));
+  } catch {
+    // Ignore storage write failure
+  }
+}
+
+export function loadColorMode(): ColorMode {
+  try {
+    const saved = localStorage.getItem(COLOR_MODE_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") return saved;
+  } catch {
+    // Ignore storage read failure
+  }
+  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) return "dark";
+  return "light";
+}
+
+export function saveColorMode(mode: ColorMode): void {
+  document.documentElement.dataset.colorMode = mode;
+  try {
+    localStorage.setItem(COLOR_MODE_STORAGE_KEY, mode);
   } catch {
     // Ignore storage write failure
   }

@@ -1,21 +1,22 @@
 .cm-editor {
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--line-strong);
-  font-family: var(--font-mono);
-  font-size: var(--xs);
+  background: var(--bgColor-inset);
+  color: var(--fgColor-default);
+  border: 1px solid var(--borderColor-default);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  font-family: var(--fontStack-monospace);
+  font-size: var(--text-sm);
   line-height: 1.55;
   min-height: 148px;
   display: flex;
   flex-direction: column;
 
   &.cm-focused {
-    outline: none;
-    border-color: var(--fg);
+    border-color: var(--fgColor-accent);
+    outline: 1px solid var(--fgColor-accent);
   }
 
   & .cm-scroller {
-    font-family: var(--font-mono);
+    font-family: var(--fontStack-monospace);
     flex: 1 1 auto;
     min-height: 148px;
     max-height: 360px;
@@ -26,7 +27,7 @@
   & .cm-content {
     min-height: 148px;
     padding: 8px 10px;
-    caret-color: var(--fg);
+    caret-color: var(--fgColor-default);
   }
 
   & .cm-line {
@@ -34,59 +35,59 @@
   }
 
   & .cm-cursor {
-    border-left-color: var(--fg);
+    border-left-color: var(--fgColor-default);
   }
 
   & .cm-selectionBackground,
   & ::selection {
-    background: #262626 !important;
+    background: var(--bgColor-accent-muted) !important;
   }
 
   & .cm-placeholder {
-    color: var(--fg-dim);
+    color: var(--fgColor-subtle);
   }
 
   & .cm-tooltip {
-    background: var(--bg);
-    border: 1px solid var(--fg);
-    color: var(--fg);
+    background: var(--bgColor-default);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--radius-md);
+    color: var(--fgColor-default);
     z-index: 40;
+    overflow: hidden;
   }
 
   & .cm-hash-tooltip {
     width: min(330px, calc(100vw - 32px));
     max-height: 200px;
     overflow-y: auto;
-    font-family: var(--font-sans);
+    font-family: var(--fontStack-sansSerif);
 
     & .cm-hash-head {
       display: flex;
       justify-content: space-between;
       padding: 4px 8px;
-      border-bottom: 1px solid var(--line);
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--fg-muted);
-      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--borderColor-subtle);
+      font-size: var(--text-xs);
+      color: var(--fgColor-muted);
+      background: var(--bgColor-muted);
     }
 
     & .cm-hash-item {
       width: 100%;
       border: none;
-      border-bottom: 1px solid var(--line);
-      padding: 6px 8px;
+      padding: 5px 8px;
       text-align: left;
-      font-size: var(--xs);
+      font-size: var(--text-sm);
       cursor: pointer;
       display: flex;
       justify-content: space-between;
       gap: 8px;
       background: transparent;
-      color: var(--fg);
+      color: var(--fgColor-default);
 
       &:hover,
       &[data-active="true"] {
-        background: var(--bg-hover);
+        background: var(--bgColor-accent-muted);
       }
 
       & .cm-hash-title {
@@ -96,10 +97,16 @@
         min-width: 0;
       }
 
-      & .cm-hash-num,
+      & .cm-hash-num {
+        font-family: var(--fontStack-monospace);
+        color: var(--fgColor-accent);
+        flex-shrink: 0;
+      }
+
       & .cm-hash-tag {
-        font-family: var(--font-mono);
-        color: var(--fg-muted);
+        font-family: var(--fontStack-monospace);
+        font-size: var(--text-xs);
+        color: var(--fgColor-muted);
         flex-shrink: 0;
       }
     }
@@ -108,42 +115,45 @@
   & .cm-media-chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    border: 1px solid var(--line-strong);
-    background: var(--bg-subtle);
+    gap: 5px;
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--radius-sm);
+    background: var(--bgColor-muted);
     padding: 1px 6px 1px 2px;
     vertical-align: middle;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--fg-muted);
+    font-family: var(--fontStack-monospace);
+    font-size: var(--text-xs);
+    color: var(--fgColor-muted);
     cursor: pointer;
 
     & .cm-media-thumb {
       width: 24px;
       height: 16px;
       object-fit: cover;
-      background: var(--bg);
+      border-radius: 2px;
+      background: var(--bgColor-inset);
     }
 
     & .cm-media-rm {
       border: none;
       padding: 0 2px;
       cursor: pointer;
-      color: var(--fg-muted);
+      color: var(--fgColor-muted);
 
       &:hover {
-        color: var(--fg);
+        color: var(--fgColor-default);
       }
     }
   }
 
   & .cm-local-ref-pill {
     display: inline-block;
-    border: 1px solid var(--line-strong);
-    padding: 0 4px;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--fg);
-    background: var(--bg-subtle);
+    border: 1px solid var(--borderColor-default);
+    border-radius: var(--radius-pill);
+    padding: 0 6px;
+    font-family: var(--fontStack-monospace);
+    font-size: var(--text-xs);
+    color: var(--fgColor-accent);
+    background: var(--bgColor-muted);
   }
 }

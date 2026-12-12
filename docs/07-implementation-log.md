@@ -95,3 +95,13 @@
 - [x] **Ruthless Refactoring & Verification**:
   - Reduced non-test TypeScript LOC from ~8,521 → **7,686 lines** (total TS `9,441` → **8,803**, main bundle `172.89 kB` → `165.47 kB`) while adding full dynamic schema support, filter parser, `item_urls` index, and schema recovery.
   - Verified `19/19` unit tests passing, live integration test on `chuanqisun/paper-db-dev` Project `#9` passing with full cleanup, and headless Chromium screenshot audit across desktop + mobile 390px viewports.
+
+## Phase 10 — Sortable Columns, Upstream Rename & GitHub Primer Overhaul
+
+- [x] **Sortable Columns**: Added pure 3-state `nextSortState` + O(N) Schwartzian `sortItems` (`Intl.Collator`, GitHub option-order sorting for `SINGLE_SELECT`/`ITERATION`, empty values pinned last) in `src/domain/view-filter.ts` + unit tests (`src/domain/view-filter.test.ts`).
+- [x] **Project Rename (`catch` → `Upstream`)**: Renamed package, HTML title, scripts, and docs to `Upstream`; neutralized all storage, broadcast, lock, and export identifiers in `src/` with zero app-name hardcoding.
+- [x] **GitHub Primer Design System (from scratch, zero `@primer/*` packages)**:
+  - **Light & Dark Themes**: Full Primer semantic token sheet in `src/styles/tokens.css` (`color-scheme: light dark`, `Mona Sans` + monospace stacks, zero shadows, zero transitions/animations, source-of-truth links to `https://primer.style/product/`). Synchronous `<head>` script in `index.html` defaults to `prefers-color-scheme` and persists manual toggle in `localStorage` (`ui.colorMode.v1`) with zero FOUC.
+  - **Minimal Official Octicons**: Implemented only the 16 actively used 16×16 official Octicons in `src/ui-kit/icon.ts` (rendered at native `16px` for pixel-grid clarity, `12px` sort arrows, source-of-truth link to `https://primer.style/octicons/`).
+  - **Presentation Rewrite**: Rebuilt `controls.css`, `reset.css`, `ui-kit/pills.ts`, `TopbarComponent`, `FacetbarComponent` (UnderlineNav), `MasterTableComponent` (perceptual OKLCH contrast-clamped `.gh-label` pills + `+N` overflow + responsive container breakpoints), `DetailReaderComponent`, `DetailFormComponent` (sticky action footer + live CSS-var CodeMirror 6 Dark/Light re-theming without remount), `LockBannerComponent`, and unified Primer `<dialog>` chrome across Settings, Sync, and Preview dialogs.
+  - **Fit & Finish + Refactor**: Verified across 11 headless Chromium 2× screenshots (fresh Light/Dark browser defaults, manual toggle persistence across reload, Desktop Dark/Light, sorted columns, omnibox popover, Edit form + CodeMirror Dark/Light, Settings & Sync dialogs, Mobile 390×844 list & reader) with 0 console errors; cleaned unused tokens/classes and unified pill-picker rendering.

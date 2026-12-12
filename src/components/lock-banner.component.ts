@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { combineLatest, map, type Observable } from "rxjs";
 import type { DbLockState } from "../db/port";
-import { component, observe } from "../ui-kit";
+import { component, icon, observe } from "../ui-kit";
 import "./lock-banner.component.css";
 
 export interface LockBannerProps {
@@ -17,19 +17,19 @@ export const LockBannerComponent = component((props: LockBannerProps) => {
     map(([state, schemaError]) => {
       if (state === "locked-by-other-tab") {
         return html`
-          <div class="lock-banner-component" role="status">
-            <span class="msg">Another tab is currently open (OPFS SQLite exclusive lock).</span>
-            <button type="button" class="btn-ghost" @click=${props.onTakeOver}>Take Over Here</button>
+          <div class="lock-banner-component" data-tone="attention" role="status">
+            <span class="msg">${icon("alert")} Active in another tab (OPFS SQLite lock).</span>
+            <button type="button" class="btn btn-sm" @click=${props.onTakeOver}>Take Over</button>
           </div>
         `;
       }
       if (state === "schema-error" || state === "error") {
         return html`
-          <div class="lock-banner-component" role="alert">
-            <span class="msg">${schemaError || "Local database schema is incompatible or unreadable."}</span>
+          <div class="lock-banner-component" data-tone="danger" role="alert">
+            <span class="msg">${icon("alert")} ${schemaError || "Local DB schema mismatch."}</span>
             <div class="actions">
-              <button type="button" class="btn-ghost" @click=${props.onOpenSettings}>Open Settings</button>
-              <button type="button" class="btn-primary" @click=${props.onForceReset}>Reset &amp; Re-sync</button>
+              <button type="button" class="btn btn-sm" @click=${props.onOpenSettings}>Settings</button>
+              <button type="button" class="btn btn-sm btn-danger" @click=${props.onForceReset}>Reset &amp; Re-sync</button>
             </div>
           </div>
         `;

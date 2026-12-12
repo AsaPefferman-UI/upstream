@@ -2,7 +2,7 @@ import { html, nothing } from "lit";
 import { BehaviorSubject, combineLatest, map, type Observable } from "rxjs";
 import type { StorageBackend } from "../db/port";
 import type { GitHubConfig, PermissionCheckResult } from "../github/types";
-import { closeModalDialog, component, observe } from "../ui-kit";
+import { closeModalDialog, component, icon, observe } from "../ui-kit";
 import "./settings-dialog.component.css";
 
 export interface DbStats {
@@ -74,7 +74,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
   function handleDisconnect(): void {
     props.onDisconnectToken();
     patchDraft({ token: "" });
-    permStatus$.next({ ok: false, summary: "Token cleared from localStorage.", details: [] });
+    permStatus$.next({ ok: false, summary: "Token cleared.", details: [] });
   }
 
   async function runDevAction(work: () => Promise<string>): Promise<void> {
@@ -107,13 +107,13 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     runDevAction(async () => {
       await props.onCleanDb();
       await refreshDbStats();
-      return dbStats$.value ? `Cleaned & vacuumed (${formatBytes(dbStats$.value.byteSize)})` : "Database cleaned";
+      return dbStats$.value ? `Vacuumed (${formatBytes(dbStats$.value.byteSize)})` : "Cleaned";
     });
 
   const handleForceReset = () => {
     confirmReset$.next(false);
     return runDevAction(async () => {
-      devMsg$.next("Wiping local DB & re-syncing…");
+      devMsg$.next("Resetting & re-syncing…");
       await props.onForceResetDb();
       await refreshDbStats();
       return dbStats$.value ? `Reset complete · ${dbStats$.value.itemCount} items (${formatBytes(dbStats$.value.byteSize)})` : "Reset complete";
@@ -124,8 +124,8 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     map((res) =>
       res
         ? html`
-            <div class="perm-out">
-              <div class=${res.ok ? "perm-ok" : ""}>${res.ok ? "✓" : "×"} ${res.summary}</div>
+            <div class="perm-out mono">
+              <div class=${res.ok ? "perm-ok" : "perm-err"}>${res.ok ? "✓" : "×"} ${res.summary}</div>
               ${res.details.map((d) => html`<div>${d}</div>`)}
             </div>
           `
@@ -145,13 +145,13 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     map(([busy, confirming]) =>
       confirming
         ? html`
-            <button type="button" class="btn-primary" ?disabled=${busy} @click=${() => void handleForceReset()}>Confirm Wipe &amp; Re-sync</button>
-            <button type="button" class="btn-ghost" ?disabled=${busy} @click=${() => confirmReset$.next(false)}>Cancel</button>
+            <button type="button" class="btn btn-danger" ?disabled=${busy} @click=${() => void handleForceReset()}>Confirm Reset</button>
+            <button type="button" class="btn" ?disabled=${busy} @click=${() => confirmReset$.next(false)}>Cancel</button>
           `
         : html`
-            <button type="button" class="btn-ghost" ?disabled=${busy} @click=${() => void handleExport()}>Export .sqlite3</button>
-            <button type="button" class="btn-ghost" ?disabled=${busy} @click=${() => void handleClean()}>Clean (VACUUM)</button>
-            <button type="button" class="btn-ghost" ?disabled=${busy} @click=${() => confirmReset$.next(true)}>Reset &amp; Re-sync</button>
+            <button type="button" class="btn" ?disabled=${busy} @click=${() => void handleExport()}>Export .sqlite3</button>
+            <button type="button" class="btn" ?disabled=${busy} @click=${() => void handleClean()}>Vacuum</button>
+            <button type="button" class="btn btn-danger" ?disabled=${busy} @click=${() => confirmReset$.next(true)}>Reset &amp; Re-sync</button>
           `,
     ),
   );
@@ -160,6 +160,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     <dialog
       id="settings-dlg"
       class="settings-dialog-component"
+      closedby="any"
       @toggle=${() => {
         draft$.next(props.getConfig());
         confirmReset$.next(false);
@@ -167,80 +168,90 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
         void refreshDbStats();
       }}
     >
-      <h2>Settings</h2>
+      <div class="dlg-head">
+        <h2>Settings</h2>
+        <button type="button" class="btn btn-invisible btn-icon" aria-label="Close" @click=${() => closeModalDialog("settings-dlg")}>${icon("x")}</button>
+      </div>
+
       <form @submit=${handleSave}>
-        <label>
-          GitHub PAT (stored only in localStorage)
-          <input
-            type="password"
-            autocomplete="off"
-            placeholder="ghp_..."
-            .value=${observe(draft$.pipe(map((c) => c.token)))}
-            @input=${(e: InputEvent) => patchDraft({ token: (e.currentTarget as HTMLInputElement).value })}
-          />
-        </label>
+        <div class="dlg-body">
+          <div class="form-field">
+            <label for="s-token">GitHub PAT <span class="scope-hint">(Classic: repo, project)</span></label>
+            <input
+              id="s-token"
+              type="password"
+              autocomplete="off"
+              placeholder="ghp_..."
+              .value=${observe(draft$.pipe(map((c) => c.token)))}
+              @input=${(e: InputEvent) => patchDraft({ token: (e.currentTarget as HTMLInputElement).value })}
+            />
+          </div>
 
-        <label>
-          Owner
-          <input
-            type="text"
-            required
-            placeholder="octocat"
-            .value=${observe(draft$.pipe(map((c) => c.owner)))}
-            @input=${(e: InputEvent) => patchDraft({ owner: (e.currentTarget as HTMLInputElement).value })}
-          />
-        </label>
+          <div class="repo-grid">
+            <div class="form-field">
+              <label for="s-owner">Owner</label>
+              <input
+                id="s-owner"
+                type="text"
+                required
+                placeholder="octocat"
+                .value=${observe(draft$.pipe(map((c) => c.owner)))}
+                @input=${(e: InputEvent) => patchDraft({ owner: (e.currentTarget as HTMLInputElement).value })}
+              />
+            </div>
 
-        <label>
-          Repository
-          <input
-            type="text"
-            required
-            placeholder="my-repo"
-            .value=${observe(draft$.pipe(map((c) => c.repo)))}
-            @input=${(e: InputEvent) => patchDraft({ repo: (e.currentTarget as HTMLInputElement).value })}
-          />
-        </label>
+            <div class="form-field">
+              <label for="s-repo">Repository</label>
+              <input
+                id="s-repo"
+                type="text"
+                required
+                placeholder="my-repo"
+                .value=${observe(draft$.pipe(map((c) => c.repo)))}
+                @input=${(e: InputEvent) => patchDraft({ repo: (e.currentTarget as HTMLInputElement).value })}
+              />
+            </div>
 
-        <label>
-          Project Number
-          <input
-            type="number"
-            min="1"
-            required
-            placeholder="1"
-            .value=${observe(draft$.pipe(map((c) => (c.projectNumber > 0 ? String(c.projectNumber) : ""))))}
-            @input=${(e: InputEvent) => patchDraft({ projectNumber: Number((e.currentTarget as HTMLInputElement).value) || 0 })}
-          />
-        </label>
+            <div class="form-field">
+              <label for="s-proj">Project #</label>
+              <input
+                id="s-proj"
+                type="number"
+                min="1"
+                required
+                placeholder="1"
+                .value=${observe(draft$.pipe(map((c) => (c.projectNumber > 0 ? String(c.projectNumber) : ""))))}
+                @input=${(e: InputEvent) => patchDraft({ projectNumber: Number((e.currentTarget as HTMLInputElement).value) || 0 })}
+              />
+            </div>
+          </div>
 
-        <div class="scope-hint">Requires a Classic PAT with <code>repo</code> and <code>project</code> scopes.</div>
+          ${observe(permView$)}
 
-        ${observe(permView$)}
+          <div class="danger-box">
+            <div class="dev-head">
+              <strong>Local Database</strong>
+              <span class="mono tabular">${observe(dbMetaView$)}</span>
+            </div>
+            ${observe(props.schemaError$.pipe(map((err) => (err ? html`<div class="dev-msg err">${err}</div>` : nothing))))}
+            <div class="dlg-actions">${observe(devActionsView$)}</div>
+            ${observe(devMsg$.pipe(map((m) => (m ? html`<div class="dev-msg mono">${m}</div>` : nothing))))}
+          </div>
+        </div>
 
         <div class="dlg-foot">
           <div class="dlg-actions">
-            <button type="button" class="btn-ghost" ?disabled=${observe(testing$)} @click=${() => void runPermissionTest()}>
-              ${observe(testing$.pipe(map((t) => (t ? "Testing…" : "Test Permissions"))))}
+            <button type="button" class="btn" ?disabled=${observe(testing$)} @click=${() => void runPermissionTest()}>
+              ${observe(testing$.pipe(map((t) => (t ? "Testing…" : "Test"))))}
             </button>
-            <button type="button" class="btn-link" @click=${handleDisconnect}>Clear Token</button>
+            <button type="button" class="btn btn-invisible" @click=${handleDisconnect}>Clear Token</button>
           </div>
           <div class="dlg-actions">
-            <button type="button" class="btn-ghost" @click=${() => closeModalDialog("settings-dlg")}>Cancel</button>
-            <button type="submit" class="btn-primary">Save</button>
+            <button type="button" class="btn" @click=${() => closeModalDialog("settings-dlg")}>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
           </div>
         </div>
       </form>
-
-      <div class="dev-section">
-        <div class="dev-head">
-          <span class="dev-title">Local Database</span>
-          <span>${observe(dbMetaView$)}</span>
-        </div>
-        ${observe(props.schemaError$.pipe(map((err) => (err ? html`<div class="dev-msg">${err}</div>` : nothing))))}
-        <div class="dlg-actions">${observe(devActionsView$)}</div>
-        ${observe(devMsg$.pipe(map((m) => (m ? html`<div class="dev-msg">${m}</div>` : nothing))))}
-      </div>
     </dialog>
   `;
 });

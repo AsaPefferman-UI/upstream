@@ -3,6 +3,7 @@
   grid-template-rows: auto var(--topbar-h) var(--facetbar-h) 1fr;
   height: 100dvh;
   overflow: hidden;
+  background: var(--bgColor-default);
 
   & .split {
     display: flex;
@@ -33,7 +34,7 @@
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    background: var(--bg-subtle);
+    background: var(--bgColor-default);
     container-type: inline-size;
     container-name: detail;
   }

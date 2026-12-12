@@ -1,18 +1,19 @@
 .facetbar-component {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: var(--s3);
   padding: 0 var(--s4);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-subtle);
-  font-size: var(--xs);
+  background: var(--bgColor-inset);
+  border-bottom: 1px solid var(--borderColor-default);
+  min-width: 0;
   overflow: hidden;
 
   & .views {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 2px;
+    margin-left: -8px;
     min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
@@ -22,47 +23,79 @@
     }
 
     & button {
-      border: none;
-      border-bottom: 2px solid transparent;
-      padding: 4px 9px;
-      color: var(--fg-muted);
-      cursor: pointer;
+      position: relative;
       display: inline-flex;
-      align-items: baseline;
-      gap: 5px;
+      align-items: center;
+      border: none;
+      padding: 0;
+      color: var(--fgColor-muted);
+      font-size: var(--text-sm);
+      font-weight: 500;
       white-space: nowrap;
+      cursor: pointer;
 
-      &:hover {
-        color: var(--fg);
-        background: var(--bg-hover);
+      & .tab-inner {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 8px;
+        border-radius: var(--radius-md);
+
+        & > span:not(.counter) {
+          text-box: trim-both cap alphabetic;
+        }
+      }
+
+      &:hover .tab-inner {
+        background: var(--bgColor-neutral-hover);
+        color: var(--fgColor-default);
       }
 
       &[aria-pressed="true"] {
-        color: var(--fg);
+        color: var(--fgColor-default);
         font-weight: 600;
-        border-bottom-color: var(--fg);
-      }
 
-      & .cnt {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        color: var(--fg-dim);
+        &::after {
+          content: "";
+          position: absolute;
+          left: 6px;
+          right: 6px;
+          bottom: 0;
+          height: 2px;
+          border-radius: 2px;
+          background: var(--underlineNav-borderColor-active);
+        }
+
+        & .counter {
+          color: var(--fgColor-default);
+        }
       }
     }
   }
 
-  & select {
-    border: none;
-    background: var(--bg-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--xs);
-    color: var(--fg-muted);
-    outline: none;
-    cursor: pointer;
+  & .facet-right {
+    display: flex;
+    align-items: center;
     flex-shrink: 0;
+    padding-left: var(--s3);
+    border-left: 1px solid var(--borderColor-default);
+    margin: 6px 0;
 
-    &:hover {
-      color: var(--fg);
+    & select {
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--radius-md);
+      background: var(--control-bgColor-rest);
+      color: var(--fgColor-default);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+
+      &:hover {
+        background: var(--control-bgColor-hover);
+      }
     }
   }
 }

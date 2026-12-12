@@ -1,14 +1,15 @@
 import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { combineLatest, map, Observable } from "rxjs";
-import { fieldKey, formatFieldValue, type KnowledgeItemSummary, type ProjectFieldRecord } from "../domain/item";
+import { fieldKey, formatFieldValue, type KnowledgeItemSummary, type LabelRecord, type ProjectFieldRecord } from "../domain/item";
 import type { SortDir, SortKey, SortState } from "../domain/view-filter";
-import { component, observe, withEffect } from "../ui-kit";
+import { component, icon, observe, renderItemStateIcon, renderLabelPill, renderOptionPill, withEffect } from "../ui-kit";
 import "./master-table.component.css";
 
 export interface MasterTableProps {
   list$: Observable<{ items: KnowledgeItemSummary[]; totalCount: number }>;
   columns$: Observable<ProjectFieldRecord[]>;
+  labels$: Observable<LabelRecord[]>;
   sort$: Observable<SortState | null>;
   selectedLocalId$: Observable<string | null>;
   isDetailReadMode$: Observable<boolean>;
@@ -37,30 +38,47 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
           }}
         >
           <span class="th-lbl">${label}</span>
-          ${active ? html`<span class="sort-dir" aria-hidden="true">${sort.dir === "asc" ? "↑" : "↓"}</span>` : nothing}
+          ${active ? html`<span class="sort-dir">${icon(sort.dir === "asc" ? "arrow-up" : "arrow-down", 12)}</span>` : nothing}
         </button>
       </th>
     `;
   }
 
-  const rowsView$ = combineLatest([props.list$, props.columns$, props.sort$, props.selectedLocalId$, props.isDetailReadMode$, props.isConfigured$]).pipe(
-    map(([{ items, totalCount }, columns, sort, selectedId, isReadMode, isConfigured]) => {
+  function renderFieldCell(it: KnowledgeItemSummary, col: ProjectFieldRecord) {
+    const raw = it.fields[col.id];
+    const formatted = formatFieldValue(raw);
+    if (!formatted) return html`<span class="empty-val">—</span>`;
+    if (col.dataType === "SINGLE_SELECT" && typeof raw === "string") return renderOptionPill(col, raw);
+    if (col.dataType === "MULTI_SELECT" && Array.isArray(raw)) {
+      return html`
+        <div class="pill-row">
+          ${raw.slice(0, 2).map((v) => renderOptionPill(col, v))} ${raw.length > 2 ? html`<span class="counter">+${raw.length - 2}</span>` : nothing}
+        </div>
+      `;
+    }
+    return formatted;
+  }
+
+  const rowsView$ = combineLatest([
+    props.list$,
+    props.columns$,
+    props.labels$,
+    props.sort$,
+    props.selectedLocalId$,
+    props.isDetailReadMode$,
+    props.isConfigured$,
+  ]).pipe(
+    map(([{ items, totalCount }, columns, labels, sort, selectedId, isReadMode, isConfigured]) => {
       if (items.length === 0) {
         return html`
           <div class="empty-state">
-            <div>No items in this view.</div>
-            <div class="empty-sub">
-              ${
-                isConfigured
-                  ? "Use the search bar above (Ctrl+P / ⌘P) to capture a URL, DOI, or note."
-                  : "Use the search bar above (Ctrl+P / ⌘P) to capture locally, or connect your GitHub PAT in Settings."
-              }
-            </div>
-            ${!isConfigured ? html`<button type="button" class="btn-ghost" @click=${props.onOpenSettings}>Open Settings</button>` : nothing}
+            <span>No items.</span>
+            ${!isConfigured ? html`<button type="button" class="btn" @click=${props.onOpenSettings}>Settings</button>` : nothing}
           </div>
         `;
       }
 
+      const labelMap = new Map(labels.map((l) => [l.name.toLowerCase(), l]));
       const hasMore = items.length < totalCount;
       const sentinelIdx = hasMore ? Math.max(0, items.length - 18) : -1;
 
@@ -95,22 +113,35 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
                   aria-selected=${String(isReadMode && it.localId === selectedId)}
                   @click=${() => props.onSelect(it)}
                 >
-                  <td class="col-num">${formatNumCell(it)}</td>
+                  <td class="col-num">
+                    <span class="num-cell">${renderItemStateIcon(it)}<span class="tabular">${formatNumCell(it)}</span></span>
+                  </td>
                   <td class="col-title">
                     <span class="title-text">${it.title}</span>
                     <span class="compact-meta">${compactMeta}</span>
                   </td>
-                  <td class="col-labels">${it.labels.join(", ") || "—"}</td>
-                  ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${formatFieldValue(it.fields[col.id]) || "—"}</td>`)}
-                  <td class="col-links">${it.outgoingCount}↗ ${it.incomingCount}↙</td>
+                  <td class="col-labels">
+                    ${
+                      it.labels.length
+                        ? html`
+                            <div class="pill-row">
+                              ${it.labels.slice(0, 2).map((l) => renderLabelPill(l, labelMap))}
+                              ${it.labels.length > 2 ? html`<span class="counter">+${it.labels.length - 2}</span>` : nothing}
+                            </div>
+                          `
+                        : html`<span class="empty-val">—</span>`
+                    }
+                  </td>
+                  ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${renderFieldCell(it, col)}</td>`)}
+                  <td class="col-links tabular">${it.outgoingCount}↗ ${it.incomingCount}↙</td>
                 </tr>
               `;
             })}
           </tbody>
         </table>
-        <div class="table-foot">
-          <span>Showing ${items.length} of ${totalCount}</span>
-          ${hasMore ? html`<button type="button" class="btn-link" @click=${props.onLoadMore}>Load more</button>` : nothing}
+        <div class="table-foot tabular">
+          <span>${items.length} / ${totalCount}</span>
+          ${hasMore ? html`<button type="button" class="btn btn-invisible btn-sm" @click=${props.onLoadMore}>Load more</button>` : nothing}
         </div>
       `;
     }),
@@ -156,7 +187,7 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
 });
 
 function formatNumCell(it: KnowledgeItemSummary): string {
-  const base = it.issueNumber != null ? `#${it.issueNumber}` : "new";
+  const base = it.issueNumber != null ? `#${it.issueNumber}` : "draft";
   if (it.syncStatus === "conflict") return `${base}!`;
   if (it.syncStatus === "error") return `${base}×`;
   if (it.syncStatus === "pending_create" || it.syncStatus === "pending_update") return `${base}*`;

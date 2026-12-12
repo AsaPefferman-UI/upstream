@@ -2,10 +2,10 @@
   & pre {
     margin: 0;
     padding: var(--s3);
-    background: var(--bg-subtle);
-    border: 1px solid var(--line);
-    font-family: var(--font-mono);
-    font-size: var(--xs);
+    background: var(--bgColor-inset);
+    border: 1px solid var(--borderColor-subtle);
+    border-radius: var(--radius-md);
+    font-size: var(--text-xs);
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 55dvh;

@@ -30,7 +30,7 @@ import {
   sortItems,
   type SortState,
 } from "./domain/view-filter";
-import { isConfigReady } from "./state/config";
+import { isConfigReady, loadColorMode, saveColorMode, type ColorMode } from "./state/config";
 import { getAppRuntime } from "./state/runtime";
 import "./style.css";
 import { component, observe, openModalDialog, withEffect } from "./ui-kit";
@@ -40,6 +40,10 @@ const PAGE_INCREMENT = 60;
 
 const AppComponent = component(() => {
   const runtime = getAppRuntime();
+
+  const initialMode = loadColorMode();
+  document.documentElement.dataset.colorMode = initialMode;
+  const colorMode$ = new BehaviorSubject<ColorMode>(initialMode);
 
   const activeViewId$ = new BehaviorSubject<string>("ALL");
   const primaryFilterValue$ = new BehaviorSubject<string>("ALL");
@@ -116,6 +120,12 @@ const AppComponent = component(() => {
   const backlinks$ = runtime.watchBacklinks$(selectedItem$);
   const activeFormSession$ = formSession$.pipe(filter((s): s is DetailFormSession => s !== null));
 
+  function toggleColorMode(): void {
+    const next: ColorMode = colorMode$.value === "dark" ? "light" : "dark";
+    saveColorMode(next);
+    colorMode$.next(next);
+  }
+
   function selectItem(localId: string, resetFilters = false): void {
     if (resetFilters) {
       activeViewId$.next("ALL");
@@ -141,11 +151,7 @@ const AppComponent = component(() => {
   }
 
   function startEdit(item: KnowledgeItem): void {
-    formSession$.next({
-      mode: "edit",
-      editingLocalId: item.localId,
-      draft: extractSnapshot(item),
-    });
+    formSession$.next({ mode: "edit", editingLocalId: item.localId, draft: extractSnapshot(item) });
   }
 
   function updateDraft(updater: (prev: ItemDraft) => ItemDraft): void {
@@ -156,7 +162,6 @@ const AppComponent = component(() => {
   async function commitForm(): Promise<void> {
     const session = formSession$.value;
     if (!session) return;
-
     if (session.mode === "create") {
       const created = await runtime.createItem(session.draft);
       selectItem(created.localId);
@@ -172,6 +177,7 @@ const AppComponent = component(() => {
         ? DetailReaderComponent({
             item$: selectedItem$,
             backlinks$,
+            labels$: runtime.labels$,
             fields$: runtime.fields$,
             views$: runtime.views$,
             activeView$,
@@ -229,9 +235,7 @@ const AppComponent = component(() => {
         map((f) => f?.id ?? ""),
         distinctUntilChanged(),
       )
-      .subscribe(() => {
-        primaryFilterValue$.next("ALL");
-      });
+      .subscribe(() => primaryFilterValue$.next("ALL"));
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
@@ -239,7 +243,6 @@ const AppComponent = component(() => {
         focusOmnibox$.next();
         return;
       }
-
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && formSession$.value) {
         e.preventDefault();
         void commitForm();
@@ -257,7 +260,6 @@ const AppComponent = component(() => {
       }
 
       if (inField || !visibleRows.length) return;
-
       if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
         const cur = visibleRows.findIndex((r) => r.localId === selectedLocalId$.value);
@@ -288,12 +290,15 @@ const AppComponent = component(() => {
       </div>
 
       ${TopbarComponent({
+        config$: runtime.config$,
         syncStatus$: runtime.syncStatus$,
         isConfigured$,
+        colorMode$: colorMode$.asObservable(),
         focusOmnibox$: focusOmnibox$.asObservable(),
         searchFts: runtime.searchFts,
         onSelectItem: (item) => selectItem(item.localId, true),
         onStartCreate: startCreate,
+        onToggleColorMode: toggleColorMode,
         onOpenSyncDialog: () => openModalDialog("sync-dlg"),
         onOpenSettingsDialog: () => openModalDialog("settings-dlg"),
       })}
@@ -318,6 +323,7 @@ const AppComponent = component(() => {
         ${MasterTableComponent({
           list$,
           columns$: tableColumns$,
+          labels$: runtime.labels$,
           sort$: activeSort$,
           selectedLocalId$: selectedLocalId$.asObservable(),
           isDetailReadMode$,

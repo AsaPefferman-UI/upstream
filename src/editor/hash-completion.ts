@@ -165,7 +165,7 @@ function el(tag: string, className: string, text?: string): HTMLElement {
 function renderTooltipDom(view: EditorView, session: HashSessionState): HTMLElement {
   const box = el("div", "cm-hash-tooltip");
   const head = el("div", "cm-hash-head");
-  head.append(el("span", "", session.results.length ? "Link issue (spaces supported)" : `No matches for "#${session.query}"`), el("span", "", "↑↓ ↵ Esc"));
+  head.append(el("span", "", session.results.length ? "Link issue" : `No matches for "#${session.query}"`), el("span", "", "↑↓ ↵ Esc"));
   box.appendChild(head);
 
   session.results.forEach((item, idx) => {

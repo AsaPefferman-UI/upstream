@@ -1,35 +1,139 @@
+/*
+ * GitHub Primer semantic tokens (Dark & Light) + Typography scale.
+ * Source of truth: https://primer.style/product/primitives/
+ * Typography:      https://primer.style/product/foundations/typography/
+ * Keep zero shadows, zero transitions, and high information density.
+ */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --bg: #000000;
-  --bg-subtle: #0a0a0a;
-  --bg-hover: #151515;
+  --fontStack-sansSerif: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --fontStack-monospace: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --fg: #f5f5f5;
-  --fg-muted: #8a8a8a;
-  --fg-dim: #525252;
+  --text-title: 18px;
+  --text-subtitle: 15px;
+  --text-body: 13px;
+  --text-sm: 12px;
+  --text-xs: 11px;
 
-  --line: #1f1f1f;
-  --line-strong: #383838;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 9999px;
 
-  /* Single accent reserved strictly for primary workflow CTA & active sync */
-  --accent: #3b82f6;
-  --accent-fg: #ffffff;
-
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-  --s1: 4px;
   --s2: 8px;
   --s3: 12px;
   --s4: 16px;
-  --s5: 24px;
-
-  --xs: 11px;
-  --sm: 13px;
-  --base: 14px;
+  --s5: 20px;
 
   --topbar-h: 44px;
-  --facetbar-h: 34px;
+  --facetbar-h: 36px;
   --master-basis: 56%;
+}
+
+:root[data-color-mode="dark"] {
+  color-scheme: dark;
+
+  --bgColor-inset: #010409;
+  --bgColor-default: #0d1117;
+  --bgColor-muted: #151b23;
+  --bgColor-neutral-muted: rgba(101, 108, 118, 0.2);
+  --bgColor-neutral-hover: rgba(101, 108, 118, 0.12);
+  --bgColor-accent-muted: rgba(56, 139, 253, 0.12);
+  --bgColor-success-muted: rgba(46, 160, 67, 0.15);
+  --bgColor-attention-muted: rgba(187, 128, 9, 0.15);
+  --bgColor-danger-muted: rgba(248, 81, 73, 0.12);
+  --bgColor-done-muted: rgba(163, 113, 247, 0.15);
+
+  --fgColor-default: #f0f6fc;
+  --fgColor-muted: #9198a1;
+  --fgColor-subtle: #6e7681;
+  --fgColor-onEmphasis: #ffffff;
+  --fgColor-accent: #4493f8;
+  --fgColor-open: #3fb950;
+  --fgColor-done: #ab7df8;
+  --fgColor-attention: #d29922;
+  --fgColor-danger: #f85149;
+
+  --borderColor-default: #3d444d;
+  --borderColor-subtle: #262c36;
+  --borderColor-attention-emphasis: #9e6a03;
+  --borderColor-danger-emphasis: #da3633;
+  --underlineNav-borderColor-active: #f78166;
+
+  --control-bgColor-rest: #212830;
+  --control-bgColor-hover: #262c36;
+  --control-bgColor-active: #2a313c;
+  --button-primary-bgColor-rest: #238636;
+  --button-primary-bgColor-hover: #2ea043;
+  --button-primary-borderColor: rgba(240, 246, 252, 0.1);
+  --button-danger-bgColor-hover: #b62324;
+
+  --opt-gray: #9198a1;
+  --opt-blue: #4493f8;
+  --opt-green: #3fb950;
+  --opt-yellow: #d29922;
+  --opt-orange: #f0883e;
+  --opt-red: #f85149;
+  --opt-pink: #db61a2;
+  --opt-purple: #ab7df8;
+
+  --syn-heading: #79c0ff;
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-comment: #8b949e;
+  --syn-code-bg: rgba(110, 118, 129, 0.22);
+}
+
+:root[data-color-mode="light"] {
+  color-scheme: light;
+
+  --bgColor-inset: #f6f8fa;
+  --bgColor-default: #ffffff;
+  --bgColor-muted: #f6f8fa;
+  --bgColor-neutral-muted: rgba(129, 139, 152, 0.14);
+  --bgColor-neutral-hover: rgba(129, 139, 152, 0.1);
+  --bgColor-accent-muted: #ddf4ff;
+  --bgColor-success-muted: #dafbe1;
+  --bgColor-attention-muted: #fff8c5;
+  --bgColor-danger-muted: #ffebe9;
+  --bgColor-done-muted: #fbefff;
+
+  --fgColor-default: #1f2328;
+  --fgColor-muted: #59636e;
+  --fgColor-subtle: #6e7781;
+  --fgColor-onEmphasis: #ffffff;
+  --fgColor-accent: #0969da;
+  --fgColor-open: #1a7f37;
+  --fgColor-done: #8250df;
+  --fgColor-attention: #9a6700;
+  --fgColor-danger: #d1242f;
+
+  --borderColor-default: #d1d9e0;
+  --borderColor-subtle: #e5ebf1;
+  --borderColor-attention-emphasis: #bf8700;
+  --borderColor-danger-emphasis: #cf222e;
+  --underlineNav-borderColor-active: #fd8c73;
+
+  --control-bgColor-rest: #f6f8fa;
+  --control-bgColor-hover: #eff2f5;
+  --control-bgColor-active: #e6eaef;
+  --button-primary-bgColor-rest: #1f883d;
+  --button-primary-bgColor-hover: #1c8139;
+  --button-primary-borderColor: rgba(31, 35, 40, 0.15);
+  --button-danger-bgColor-hover: #a40e26;
+
+  --opt-gray: #59636e;
+  --opt-blue: #0969da;
+  --opt-green: #1a7f37;
+  --opt-yellow: #9a6700;
+  --opt-orange: #bc4c00;
+  --opt-red: #cf222e;
+  --opt-pink: #bf3989;
+  --opt-purple: #8250df;
+
+  --syn-heading: #0550ae;
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-comment: #59636e;
+  --syn-code-bg: rgba(175, 184, 193, 0.2);
 }
