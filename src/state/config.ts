@@ -1,7 +1,7 @@
 import type { GitHubConfig } from "../github/types";
 
-const CONFIG_STORAGE_KEY = "catch.github.config.v1";
-const SPLIT_STORAGE_KEY = "catch.ui.splitPct.v1";
+const CONFIG_STORAGE_KEY = "github.config.v1";
+const SPLIT_STORAGE_KEY = "ui.splitPct.v1";
 
 export const DEFAULT_CONFIG: GitHubConfig = {
   token: "",

@@ -10,23 +10,9 @@
  *   that target IDs differ from production IDs.
  */
 
-const {
-  GITHUB_API_KEY,
-  GITHUB_OWNER,
-  GITHUB_REPO,
-  GITHUB_PROJECT_ID,
-  GITHUB_READONLY_PROD_REPO,
-  GITHUB_READONLY_PROD_PROJECT_ID,
-} = process.env;
+const { GITHUB_API_KEY, GITHUB_OWNER, GITHUB_REPO, GITHUB_PROJECT_ID, GITHUB_READONLY_PROD_REPO, GITHUB_READONLY_PROD_PROJECT_ID } = process.env;
 
-if (
-  !GITHUB_API_KEY ||
-  !GITHUB_OWNER ||
-  !GITHUB_REPO ||
-  !GITHUB_PROJECT_ID ||
-  !GITHUB_READONLY_PROD_REPO ||
-  !GITHUB_READONLY_PROD_PROJECT_ID
-) {
+if (!GITHUB_API_KEY || !GITHUB_OWNER || !GITHUB_REPO || !GITHUB_PROJECT_ID || !GITHUB_READONLY_PROD_REPO || !GITHUB_READONLY_PROD_PROJECT_ID) {
   console.error("Missing required env vars in .env");
   process.exit(1);
 }
@@ -168,12 +154,8 @@ async function main() {
   }
 
   // 1. Sync labels into DEV repo
-  const prodLabelsByName = new Map(
-    prodRepo.labels.nodes.map((l) => [l.name.toLowerCase(), l]),
-  );
-  const devLabelsByName = new Map(
-    devRepo.labels.nodes.map((l) => [l.name.toLowerCase(), l]),
-  );
+  const prodLabelsByName = new Map(prodRepo.labels.nodes.map((l) => [l.name.toLowerCase(), l]));
+  const devLabelsByName = new Map(devRepo.labels.nodes.map((l) => [l.name.toLowerCase(), l]));
 
   // Remove labels in DEV that are not in PROD (e.g. default GitHub labels)
   for (const devLabel of devRepo.labels.nodes) {
@@ -195,10 +177,7 @@ async function main() {
         description: desc,
       });
       console.log(`  + Created label in DEV: ${prodLabel.name} (#${prodLabel.color})`);
-    } else if (
-      existing.color.toLowerCase() !== prodLabel.color.toLowerCase() ||
-      (existing.description ?? "") !== desc
-    ) {
+    } else if (existing.color.toLowerCase() !== prodLabel.color.toLowerCase() || (existing.description ?? "") !== desc) {
       await graphql(UPDATE_LABEL_MUTATION, {
         id: existing.id,
         color: prodLabel.color,
@@ -231,18 +210,15 @@ async function main() {
 
   // 4. Match repository privacy (private: true) on DEV repo via REST
   if (devRepo.isPrivate !== prodRepo.isPrivate) {
-    const restRes = await fetch(
-      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`,
-      {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${GITHUB_API_KEY}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ private: prodRepo.isPrivate }),
+    const restRes = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${GITHUB_API_KEY}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
       },
-    );
+      body: JSON.stringify({ private: prodRepo.isPrivate }),
+    });
     if (!restRes.ok) {
       throw new Error(`Failed to update DEV repo visibility: HTTP ${restRes.status} ${await restRes.text()}`);
     }
@@ -262,7 +238,12 @@ async function main() {
   console.log(`  DEV repo: ${verify.devRepo.name} (private=${verify.devRepo.isPrivate}, labels=${verify.devRepo.labels.nodes.length})`);
   console.log(`  PROD repo: ${verify.prodRepo.name} (private=${verify.prodRepo.isPrivate}, labels=${verify.prodRepo.labels.nodes.length})`);
   console.log(`  DEV project #${devProjectNumber} linked repos: ${verify.user.devProj.repositories.nodes.map((r) => r.nameWithOwner).join(", ")}`);
-  console.log(`  DEV labels: ${verify.devRepo.labels.nodes.map((l) => l.name).sort().join(", ")}`);
+  console.log(
+    `  DEV labels: ${verify.devRepo.labels.nodes
+      .map((l) => l.name)
+      .sort()
+      .join(", ")}`,
+  );
 }
 
 main().catch((err) => {

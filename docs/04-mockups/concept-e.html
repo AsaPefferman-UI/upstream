@@ -1,1013 +1,1457 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <title>Concept E — Minimal Flexible Master-Detail</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #000000;
-      --bg-subtle: #0a0a0a;
-      --bg-hover: #151515;
-      --fg: #f5f5f5;
-      --fg-muted: #8a8a8a;
-      --fg-dim: #525252;
-      --line: #1f1f1f;
-      --line-strong: #383838;
-      --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
-      --accent-fg: #ffffff;
-      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
-      --xs: 11px; --sm: 13px; --base: 14px;
-      --master-basis: 56%;
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0; height: 100dvh; overflow: hidden;
-      background: var(--bg); color: var(--fg);
-      font-family: var(--font-sans); font-size: var(--base); line-height: 1.42;
-      -webkit-font-smoothing: antialiased;
-    }
-    button, input, textarea, select { font: inherit; color: inherit; background: transparent; }
-    mark { background: #262626; color: #ffffff; padding: 0 2px; }
-    kbd {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--fg-muted);
-      border: 1px solid var(--line-strong);
-      padding: 0 4px;
-    }
-
-    /* =========================================================
-       Ultra-Minimal Developer Shell (Zero App Title / Zero Bloat)
-       ========================================================= */
-    .shell {
-      display: grid;
-      grid-template-rows: 44px 34px 1fr;
-      height: 100dvh;
-
-      & .topbar {
-        display: flex;
-        align-items: center;
-        gap: var(--s4);
-        padding: 0 var(--s4);
-        border-bottom: 1px solid var(--line);
-
-        & .omnibox {
-          anchor-name: --omnibox-anchor;
-          flex: 1;
-          display: flex;
-          align-items: center;
-          gap: var(--s2);
-          padding: 4px 0;
-
-          & .glyph {
-            font-family: var(--font-mono);
-            font-size: var(--xs);
-            color: var(--fg-dim);
-          }
-
-          & input {
-            flex: 1;
-            min-width: 0;
-            border: none;
-            outline: none;
-            font-size: var(--base);
-            &::placeholder { color: var(--fg-dim); }
-          }
-
-          & .shortcut {
-            flex-shrink: 0;
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-          }
-        }
-
-        & .topbar-right {
-          display: flex;
-          align-items: center;
-          gap: var(--s3);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-          white-space: nowrap;
-
-          & .sync-trigger {
-            border: none;
-            padding: 3px 6px;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
-            &:hover { color: var(--fg); background: var(--bg-hover); }
-            & .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
-            &[data-state="synced"] .dot { background: var(--fg); }
-            &[data-state="syncing"] .dot { background: var(--accent); }
-            &[data-state="offline"] .dot { background: var(--fg-dim); }
-          }
-        }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Concept E — Minimal Flexible Master-Detail</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg-subtle: #0a0a0a;
+        --bg-hover: #151515;
+        --fg: #f5f5f5;
+        --fg-muted: #8a8a8a;
+        --fg-dim: #525252;
+        --line: #1f1f1f;
+        --line-strong: #383838;
+        --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
+        --accent-fg: #ffffff;
+        --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --s1: 4px;
+        --s2: 8px;
+        --s3: 12px;
+        --s4: 16px;
+        --s5: 24px;
+        --xs: 11px;
+        --sm: 13px;
+        --base: 14px;
+        --master-basis: 56%;
       }
 
-      /* Slim View & Status Facet Strip */
-      & .facetbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--s3);
-        padding: 0 var(--s4);
-        border-bottom: 1px solid var(--line);
-        background: var(--bg-subtle);
-        font-size: var(--xs);
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100dvh;
         overflow: hidden;
-
-        & .views {
-          display: flex;
-          align-items: center;
-          gap: 2px;
-          min-width: 0;
-          overflow-x: auto;
-          scrollbar-width: none;
-
-          & button {
-            border: none;
-            padding: 4px 9px;
-            color: var(--fg-muted);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: baseline;
-            gap: 5px;
-            white-space: nowrap;
-
-            &:hover { color: var(--fg); background: var(--bg-hover); }
-            &[aria-pressed="true"] {
-              color: var(--fg);
-              font-weight: 600;
-              border-bottom: 2px solid var(--fg);
-            }
-            & .cnt { font-family: var(--font-mono); font-size: 10px; color: var(--fg-dim); }
-          }
-        }
-
-        & select {
-          border: none;
-          background: var(--bg-subtle);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-          outline: none;
-          cursor: pointer;
-          flex-shrink: 0;
-          &:hover { color: var(--fg); }
-        }
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: var(--base);
+        line-height: 1.42;
+        -webkit-font-smoothing: antialiased;
       }
-
-      /* Flexible Resizable Master-Detail Split */
-      & .split {
-        display: flex;
-        min-height: 0;
-        min-width: 0;
-        overflow: hidden;
-
-        &.is-dragging {
-          user-select: none;
-          cursor: col-resize;
-        }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
       }
-    }
-
-    /* =========================================================
-       Draggable Divider (Mouse / Touch / Keyboard Accessible)
-       ========================================================= */
-    .divider {
-      flex: 0 0 5px;
-      position: relative;
-      cursor: col-resize;
-      background: transparent;
-      outline: none;
-
-      &::after {
-        content: "";
-        position: absolute;
-        inset: 0 2px;
-        background: var(--line);
-        transition: background 120ms ease;
+      mark {
+        background: #262626;
+        color: #ffffff;
+        padding: 0 2px;
       }
-
-      &:hover::after,
-      &:focus-visible::after,
-      &.active::after {
-        background: var(--fg-muted);
-      }
-    }
-
-    /* =========================================================
-       Anchored Popover: Dual-Function Quick Search & Create Menu
-       ========================================================= */
-    [popover].quick-menu {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--fg);
-      border: 1px solid var(--line-strong);
-      position: fixed;
-      position-anchor: --omnibox-anchor;
-      top: anchor(bottom);
-      left: anchor(left);
-      width: anchor-size(width);
-      max-height: 400px;
-      overflow-y: auto;
-
-      & .qm-head {
-        display: flex;
-        justify-content: space-between;
-        padding: 5px var(--s3);
-        border-bottom: 1px solid var(--line);
-        background: var(--bg-subtle);
+      kbd {
         font-family: var(--font-mono);
         font-size: 10px;
         color: var(--fg-muted);
+        border: 1px solid var(--line-strong);
+        padding: 0 4px;
       }
 
-      & .qm-list {
-        list-style: none;
+      /* =========================================================
+       Ultra-Minimal Developer Shell (Zero App Title / Zero Bloat)
+       ========================================================= */
+      .shell {
+        display: grid;
+        grid-template-rows: 44px 34px 1fr;
+        height: 100dvh;
+
+        & .topbar {
+          display: flex;
+          align-items: center;
+          gap: var(--s4);
+          padding: 0 var(--s4);
+          border-bottom: 1px solid var(--line);
+
+          & .omnibox {
+            anchor-name: --omnibox-anchor;
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: var(--s2);
+            padding: 4px 0;
+
+            & .glyph {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-dim);
+            }
+
+            & input {
+              flex: 1;
+              min-width: 0;
+              border: none;
+              outline: none;
+              font-size: var(--base);
+              &::placeholder {
+                color: var(--fg-dim);
+              }
+            }
+
+            & .shortcut {
+              flex-shrink: 0;
+              display: inline-flex;
+              align-items: center;
+              gap: 4px;
+            }
+          }
+
+          & .topbar-right {
+            display: flex;
+            align-items: center;
+            gap: var(--s3);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+            white-space: nowrap;
+
+            & .sync-trigger {
+              border: none;
+              padding: 3px 6px;
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              cursor: pointer;
+              &:hover {
+                color: var(--fg);
+                background: var(--bg-hover);
+              }
+              & .dot {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--fg-muted);
+              }
+              &[data-state="synced"] .dot {
+                background: var(--fg);
+              }
+              &[data-state="syncing"] .dot {
+                background: var(--accent);
+              }
+              &[data-state="offline"] .dot {
+                background: var(--fg-dim);
+              }
+            }
+          }
+        }
+
+        /* Slim View & Status Facet Strip */
+        & .facetbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: var(--s3);
+          padding: 0 var(--s4);
+          border-bottom: 1px solid var(--line);
+          background: var(--bg-subtle);
+          font-size: var(--xs);
+          overflow: hidden;
+
+          & .views {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            min-width: 0;
+            overflow-x: auto;
+            scrollbar-width: none;
+
+            & button {
+              border: none;
+              padding: 4px 9px;
+              color: var(--fg-muted);
+              cursor: pointer;
+              display: inline-flex;
+              align-items: baseline;
+              gap: 5px;
+              white-space: nowrap;
+
+              &:hover {
+                color: var(--fg);
+                background: var(--bg-hover);
+              }
+              &[aria-pressed="true"] {
+                color: var(--fg);
+                font-weight: 600;
+                border-bottom: 2px solid var(--fg);
+              }
+              & .cnt {
+                font-family: var(--font-mono);
+                font-size: 10px;
+                color: var(--fg-dim);
+              }
+            }
+          }
+
+          & select {
+            border: none;
+            background: var(--bg-subtle);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+            outline: none;
+            cursor: pointer;
+            flex-shrink: 0;
+            &:hover {
+              color: var(--fg);
+            }
+          }
+        }
+
+        /* Flexible Resizable Master-Detail Split */
+        & .split {
+          display: flex;
+          min-height: 0;
+          min-width: 0;
+          overflow: hidden;
+
+          &.is-dragging {
+            user-select: none;
+            cursor: col-resize;
+          }
+        }
+      }
+
+      /* =========================================================
+       Draggable Divider (Mouse / Touch / Keyboard Accessible)
+       ========================================================= */
+      .divider {
+        flex: 0 0 5px;
+        position: relative;
+        cursor: col-resize;
+        background: transparent;
+        outline: none;
+
+        &::after {
+          content: "";
+          position: absolute;
+          inset: 0 2px;
+          background: var(--line);
+          transition: background 120ms ease;
+        }
+
+        &:hover::after,
+        &:focus-visible::after,
+        &.active::after {
+          background: var(--fg-muted);
+        }
+      }
+
+      /* =========================================================
+       Anchored Popover: Dual-Function Quick Search & Create Menu
+       ========================================================= */
+      [popover].quick-menu {
         margin: 0;
         padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        position: fixed;
+        position-anchor: --omnibox-anchor;
+        top: anchor(bottom);
+        left: anchor(left);
+        width: anchor-size(width);
+        max-height: 400px;
+        overflow-y: auto;
 
-        & .qm-opt {
-          padding: 8px var(--s3);
-          border-bottom: 1px solid var(--line);
-          cursor: pointer;
+        & .qm-head {
           display: flex;
           justify-content: space-between;
-          align-items: baseline;
-          gap: var(--s3);
+          padding: 5px var(--s3);
+          border-bottom: 1px solid var(--line);
+          background: var(--bg-subtle);
+          font-family: var(--font-mono);
+          font-size: 10px;
+          color: var(--fg-muted);
+        }
 
-          &:hover, &[aria-selected="true"] { background: var(--bg-hover); }
-          &[aria-selected="true"] {
-            border-left: 2px solid var(--fg);
-            padding-left: calc(var(--s3) - 2px);
-          }
+        & .qm-list {
+          list-style: none;
+          margin: 0;
+          padding: 0;
 
-          &.is-create {
-            border-left: 2px solid transparent;
-            &[aria-selected="true"] { border-left-color: var(--accent); }
-            & .create-tag {
+          & .qm-opt {
+            padding: 8px var(--s3);
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: var(--s3);
+
+            &:hover,
+            &[aria-selected="true"] {
+              background: var(--bg-hover);
+            }
+            &[aria-selected="true"] {
+              border-left: 2px solid var(--fg);
+              padding-left: calc(var(--s3) - 2px);
+            }
+
+            &.is-create {
+              border-left: 2px solid transparent;
+              &[aria-selected="true"] {
+                border-left-color: var(--accent);
+              }
+              & .create-tag {
+                font-family: var(--font-mono);
+                font-size: 10px;
+                color: var(--accent);
+                font-weight: 600;
+                margin-right: 6px;
+              }
+            }
+
+            & .qm-main {
+              min-width: 0;
+              flex: 1;
+              & .qm-title {
+                font-size: var(--sm);
+                font-weight: 500;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+              & .qm-sub {
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                margin-top: 2px;
+              }
+            }
+
+            & .qm-meta {
               font-family: var(--font-mono);
               font-size: 10px;
-              color: var(--accent);
-              font-weight: 600;
-              margin-right: 6px;
-            }
-          }
-
-          & .qm-main {
-            min-width: 0;
-            flex: 1;
-            & .qm-title {
-              font-size: var(--sm);
-              font-weight: 500;
-              white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
-            }
-            & .qm-sub {
-              font-size: var(--xs);
               color: var(--fg-muted);
               white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
-              margin-top: 2px;
+              flex-shrink: 0;
             }
-          }
-
-          & .qm-meta {
-            font-family: var(--font-mono);
-            font-size: 10px;
-            color: var(--fg-muted);
-            white-space: nowrap;
-            flex-shrink: 0;
           }
         }
       }
-    }
 
-    /* =========================================================
+      /* =========================================================
        Master Pane: Container-Query Adaptive Table (Zero Horiz Scroll)
        ========================================================= */
-    .master-pane {
-      flex: 0 0 var(--master-basis);
-      min-width: 240px;
-      max-width: calc(100% - 280px);
-      overflow-y: auto;
-      overflow-x: hidden;
-      container-type: inline-size;
-      container-name: master;
+      .master-pane {
+        flex: 0 0 var(--master-basis);
+        min-width: 240px;
+        max-width: calc(100% - 280px);
+        overflow-y: auto;
+        overflow-x: hidden;
+        container-type: inline-size;
+        container-name: master;
 
-      & table {
-        width: 100%;
-        table-layout: fixed;
-        border-collapse: collapse;
-        font-size: var(--sm);
+        & table {
+          width: 100%;
+          table-layout: fixed;
+          border-collapse: collapse;
+          font-size: var(--sm);
 
-        & thead th {
-          position: sticky;
-          top: 0;
-          z-index: 2;
-          background: var(--bg);
-          border-bottom: 1px solid var(--line);
-          padding: 7px var(--s2);
-          text-align: left;
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          font-weight: 500;
-          color: var(--fg-muted);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          & thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: var(--bg);
+            border-bottom: 1px solid var(--line);
+            padding: 7px var(--s2);
+            text-align: left;
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            font-weight: 500;
+            color: var(--fg-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
 
-          &.col-num { padding-left: var(--s4); width: 56px; }
-          &.col-title { width: auto; }
-          &.col-labels { width: 132px; }
-          &.col-status { width: 92px; }
-          &.col-url { width: 170px; }
-          &.col-links { padding-right: var(--s4); width: 66px; text-align: right; }
-        }
-
-        & tbody tr {
-          border-bottom: 1px solid var(--line);
-          cursor: pointer;
-
-          &:hover { background: var(--bg-hover); }
-          &[aria-selected="true"] {
-            background: var(--bg-subtle);
-            & td.col-num {
-              border-left: 2px solid var(--fg);
-              padding-left: calc(var(--s4) - 2px);
-              color: var(--fg);
-              font-weight: 600;
+            &.col-num {
+              padding-left: var(--s4);
+              width: 56px;
+            }
+            &.col-title {
+              width: auto;
+            }
+            &.col-labels {
+              width: 132px;
+            }
+            &.col-status {
+              width: 92px;
+            }
+            &.col-url {
+              width: 170px;
+            }
+            &.col-links {
+              padding-right: var(--s4);
+              width: 66px;
+              text-align: right;
             }
           }
 
-          & td {
-            padding: 8px var(--s2);
-            vertical-align: middle;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+          & tbody tr {
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
 
-            &.col-num { padding-left: var(--s4); font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-            &.col-labels, &.col-status, &.col-links { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-            &.col-url { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-dim); }
-            &.col-links { padding-right: var(--s4); text-align: right; }
-          }
+            &:hover {
+              background: var(--bg-hover);
+            }
+            &[aria-selected="true"] {
+              background: var(--bg-subtle);
+              & td.col-num {
+                border-left: 2px solid var(--fg);
+                padding-left: calc(var(--s4) - 2px);
+                color: var(--fg);
+                font-weight: 600;
+              }
+            }
 
-          & .title-text {
-            display: block;
-            font-weight: 500;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            & td {
+              padding: 8px var(--s2);
+              vertical-align: middle;
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+
+              &.col-num {
+                padding-left: var(--s4);
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+              &.col-labels,
+              &.col-status,
+              &.col-links {
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+              &.col-url {
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-dim);
+              }
+              &.col-links {
+                padding-right: var(--s4);
+                text-align: right;
+              }
+            }
+
+            & .title-text {
+              display: block;
+              font-weight: 500;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            & .compact-meta {
+              display: none;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              color: var(--fg-muted);
+              margin-top: 2px;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
           }
-          & .compact-meta {
+        }
+
+        /* Container queries adapt columns smoothly — zero horizontal scrollbar */
+        @container master (max-width: 720px) {
+          & .col-url {
             display: none;
+          }
+        }
+        @container master (max-width: 540px) {
+          & .col-links {
+            display: none;
+          }
+          & .col-status {
+            display: none;
+          }
+        }
+        @container master (max-width: 400px) {
+          & .col-labels {
+            display: none;
+          }
+          & tbody tr .compact-meta {
+            display: block;
+          }
+          & thead th.col-title {
+            padding-right: var(--s4);
+          }
+          & tbody td.col-title {
+            padding-right: var(--s4);
+          }
+        }
+      }
+
+      /* =========================================================
+       Detail Pane: Container-Query Adaptive Reader / Creator
+       ========================================================= */
+      .detail-pane {
+        flex: 1 1 0;
+        min-width: 280px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: var(--s5);
+        background: var(--bg-subtle);
+        container-type: inline-size;
+        container-name: detail;
+
+        & .detail-inner {
+          max-width: 74ch;
+          display: flex;
+          flex-direction: column;
+          gap: var(--s4);
+        }
+
+        & .d-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: var(--s2);
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+
+          & a {
+            color: var(--fg);
+            text-transform: none;
+            letter-spacing: 0;
+          }
+        }
+
+        & h1 {
+          margin: 0;
+          font-size: 18px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+          word-break: break-word;
+        }
+
+        & .kv-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: var(--xs);
+          & tr {
+            border-bottom: 1px solid var(--line);
+          }
+          & th {
+            text-align: left;
+            padding: 6px var(--s3) 6px 0;
+            font-family: var(--font-mono);
+            color: var(--fg-muted);
+            font-weight: 400;
+            width: 88px;
+            vertical-align: top;
+          }
+          & td {
+            padding: 6px 0;
+            word-break: break-word;
+          }
+        }
+
+        & .md-body {
+          font-size: var(--sm);
+          line-height: 1.6;
+          white-space: pre-wrap;
+          word-break: break-word;
+
+          & .ref-chip {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            border: 1px solid var(--line-strong);
+            padding: 0 5px;
+            cursor: pointer;
+            &:hover {
+              border-color: var(--fg);
+            }
+          }
+          & img.att {
+            display: block;
+            margin-top: var(--s3);
+            max-width: 100%;
+            border: 1px solid var(--line-strong);
+          }
+        }
+
+        & .backlinks {
+          border-top: 1px solid var(--line);
+          padding-top: var(--s3);
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          & .bl-h {
             font-family: var(--font-mono);
             font-size: 10px;
             color: var(--fg-muted);
-            margin-top: 2px;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+          }
+          & button.bl-item {
+            border: none;
+            padding: 2px 0;
+            text-align: left;
+            font-size: var(--xs);
+            cursor: pointer;
+            display: flex;
+            gap: var(--s2);
+            min-width: 0;
+            &:hover {
+              text-decoration: underline;
+            }
+            & .mono {
+              font-family: var(--font-mono);
+              color: var(--fg-muted);
+              flex-shrink: 0;
+            }
+            & .lbl {
+              overflow: hidden;
+              text-overflow: ellipsis;
+              white-space: nowrap;
+            }
+          }
+        }
+
+        /* Creation Form Controls */
+        & .field {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          min-width: 0;
+          & label {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+          }
+          & input,
+          & select {
+            width: 100%;
+            min-width: 0;
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 4px 0;
+            font-size: var(--sm);
+            outline: none;
+            &:focus {
+              border-bottom-color: var(--fg);
+            }
+          }
+          & select {
+            background: var(--bg-subtle);
+          }
+        }
+
+        & .score-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: var(--s3);
+        }
+
+        & .cm-editor {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+
+          & .cm-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: var(--s2);
+            flex-wrap: wrap;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: var(--fg-muted);
+          }
+
+          & textarea {
+            width: 100%;
+            min-height: 112px;
+            border: 1px solid var(--line-strong);
+            background: var(--bg);
+            padding: var(--s2) var(--s3);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            line-height: 1.5;
+            resize: vertical;
+            outline: none;
+            &:focus {
+              border-color: var(--fg);
+            }
+          }
+
+          /* Space-tolerant modal # completion tooltip */
+          & .hash-menu {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 100%;
+            z-index: 30;
+            background: var(--bg);
+            border: 1px solid var(--fg);
+            max-height: 185px;
+            overflow-y: auto;
+
+            & .hm-head {
+              display: flex;
+              justify-content: space-between;
+              padding: 4px var(--s2);
+              border-bottom: 1px solid var(--line);
+              font-family: var(--font-mono);
+              font-size: 10px;
+              color: var(--fg-muted);
+            }
+
+            & button {
+              width: 100%;
+              border: none;
+              border-bottom: 1px solid var(--line);
+              padding: 6px var(--s2);
+              text-align: left;
+              font-size: var(--xs);
+              cursor: pointer;
+              display: flex;
+              justify-content: space-between;
+              gap: var(--s2);
+              &:hover,
+              &[data-active="true"] {
+                background: var(--bg-hover);
+              }
+              & .mono {
+                font-family: var(--font-mono);
+                color: var(--fg-muted);
+                flex-shrink: 0;
+              }
+              & .t {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+              }
+            }
+          }
+
+          & .att-strip {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            & .att-item {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              border: 1px solid var(--line-strong);
+              padding: 2px 6px;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              & img {
+                width: 32px;
+                height: 20px;
+                object-fit: cover;
+              }
+            }
+          }
+        }
+
+        & .d-foot {
+          padding-top: var(--s3);
+          border-top: 1px solid var(--line);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: var(--s2);
+          flex-wrap: wrap;
+        }
+
+        @container detail (max-width: 380px) {
+          & .score-grid {
+            grid-template-columns: 1fr;
+          }
+          & .kv-table th {
+            width: 72px;
           }
         }
       }
 
-      /* Container queries adapt columns smoothly — zero horizontal scrollbar */
-      @container master (max-width: 720px) {
-        & .col-url { display: none; }
-      }
-      @container master (max-width: 540px) {
-        & .col-links { display: none; }
-        & .col-status { display: none; }
-      }
-      @container master (max-width: 400px) {
-        & .col-labels { display: none; }
-        & tbody tr .compact-meta { display: block; }
-        & thead th.col-title { padding-right: var(--s4); }
-        & tbody td.col-title { padding-right: var(--s4); }
-      }
-    }
-
-    /* =========================================================
-       Detail Pane: Container-Query Adaptive Reader / Creator
-       ========================================================= */
-    .detail-pane {
-      flex: 1 1 0;
-      min-width: 280px;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding: var(--s5);
-      background: var(--bg-subtle);
-      container-type: inline-size;
-      container-name: detail;
-
-      & .detail-inner {
-        max-width: 74ch;
+      /* Shared Minimal Controls */
+      .seg {
         display: flex;
-        flex-direction: column;
-        gap: var(--s4);
-      }
-
-      & .d-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: var(--s2);
-        font-family: var(--font-mono);
-        font-size: var(--xs);
-        color: var(--fg-muted);
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-
-        & a { color: var(--fg); text-transform: none; letter-spacing: 0; }
-      }
-
-      & h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; word-break: break-word; }
-
-      & .kv-table {
-        width: 100%; border-collapse: collapse; font-size: var(--xs);
-        & tr { border-bottom: 1px solid var(--line); }
-        & th { text-align: left; padding: 6px var(--s3) 6px 0; font-family: var(--font-mono); color: var(--fg-muted); font-weight: 400; width: 88px; vertical-align: top; }
-        & td { padding: 6px 0; word-break: break-word; }
-      }
-
-      & .md-body {
-        font-size: var(--sm);
-        line-height: 1.6;
-        white-space: pre-wrap;
-        word-break: break-word;
-
-        & .ref-chip {
+        gap: 4px;
+        flex-wrap: wrap;
+        & button {
+          border: 1px solid var(--line-strong);
+          padding: 2px 8px;
           font-family: var(--font-mono);
           font-size: var(--xs);
-          border: 1px solid var(--line-strong);
-          padding: 0 5px;
+          color: var(--fg-muted);
           cursor: pointer;
-          &:hover { border-color: var(--fg); }
-        }
-        & img.att { display: block; margin-top: var(--s3); max-width: 100%; border: 1px solid var(--line-strong); }
-      }
-
-      & .backlinks {
-        border-top: 1px solid var(--line);
-        padding-top: var(--s3);
-        display: flex; flex-direction: column; gap: 6px;
-        & .bl-h { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-        & button.bl-item {
-          border: none; padding: 2px 0; text-align: left; font-size: var(--xs); cursor: pointer;
-          display: flex; gap: var(--s2); min-width: 0;
-          &:hover { text-decoration: underline; }
-          & .mono { font-family: var(--font-mono); color: var(--fg-muted); flex-shrink: 0; }
-          & .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        }
-      }
-
-      /* Creation Form Controls */
-      & .field {
-        display: flex; flex-direction: column; gap: 4px; min-width: 0;
-        & label { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-        & input, & select {
-          width: 100%; min-width: 0; border: none; border-bottom: 1px solid var(--line-strong); padding: 4px 0; font-size: var(--sm); outline: none;
-          &:focus { border-bottom-color: var(--fg); }
-        }
-        & select { background: var(--bg-subtle); }
-      }
-
-      & .score-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--s3);
-      }
-
-      & .cm-editor {
-        position: relative;
-        display: flex; flex-direction: column; gap: 6px;
-
-        & .cm-bar {
-          display: flex; justify-content: space-between; align-items: center; gap: var(--s2); flex-wrap: wrap;
-          font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted);
-        }
-
-        & textarea {
-          width: 100%; min-height: 112px;
-          border: 1px solid var(--line-strong); background: var(--bg);
-          padding: var(--s2) var(--s3); font-family: var(--font-mono); font-size: var(--xs); line-height: 1.5;
-          resize: vertical; outline: none;
-          &:focus { border-color: var(--fg); }
-        }
-
-        /* Space-tolerant modal # completion tooltip */
-        & .hash-menu {
-          position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
-          background: var(--bg); border: 1px solid var(--fg); max-height: 185px; overflow-y: auto;
-
-          & .hm-head {
-            display: flex; justify-content: space-between;
-            padding: 4px var(--s2); border-bottom: 1px solid var(--line);
-            font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted);
+          &:hover {
+            color: var(--fg);
           }
-
-          & button {
-            width: 100%; border: none; border-bottom: 1px solid var(--line);
-            padding: 6px var(--s2); text-align: left; font-size: var(--xs); cursor: pointer;
-            display: flex; justify-content: space-between; gap: var(--s2);
-            &:hover, &[data-active="true"] { background: var(--bg-hover); }
-            & .mono { font-family: var(--font-mono); color: var(--fg-muted); flex-shrink: 0; }
-            & .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-          }
-        }
-
-        & .att-strip {
-          display: flex; gap: 6px; flex-wrap: wrap;
-          & .att-item {
-            display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); padding: 2px 6px;
-            font-family: var(--font-mono); font-size: 10px;
-            & img { width: 32px; height: 20px; object-fit: cover; }
+          &[aria-pressed="true"] {
+            background: var(--fg);
+            color: var(--bg);
+            border-color: var(--fg);
+            font-weight: 600;
           }
         }
       }
-
-      & .d-foot {
-        padding-top: var(--s3);
-        border-top: 1px solid var(--line);
-        display: flex; justify-content: space-between; align-items: center; gap: var(--s2); flex-wrap: wrap;
+      .btn-ghost {
+        border: 1px solid var(--line-strong);
+        padding: 4px 10px;
+        font-size: var(--xs);
+        color: var(--fg-muted);
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+          border-color: var(--fg);
+        }
+      }
+      .btn-link {
+        border: none;
+        padding: 0;
+        font-size: var(--xs);
+        color: var(--fg-muted);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+        }
+      }
+      .btn-primary {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+        padding: 6px 14px;
+        font-size: var(--sm);
+        font-weight: 600;
+        cursor: pointer;
+        &:hover {
+          opacity: 0.9;
+        }
       }
 
-      @container detail (max-width: 380px) {
-        & .score-grid { grid-template-columns: 1fr; }
-        & .kv-table th { width: 72px; }
+      dialog {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        padding: var(--s5);
+        width: min(480px, 92vw);
+        &::backdrop {
+          background: rgba(0, 0, 0, 0.8);
+        }
+        & h2 {
+          margin: 0 0 var(--s4);
+          font-size: 16px;
+        }
+        & pre {
+          margin: 0;
+          padding: var(--s3);
+          background: var(--bg-subtle);
+          border: 1px solid var(--line);
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          white-space: pre-wrap;
+        }
+        & form {
+          display: flex;
+          flex-direction: column;
+          gap: var(--s3);
+        }
+        & label {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          & input {
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 5px 0;
+            color: var(--fg);
+            outline: none;
+          }
+        }
+        & .sync-stats {
+          width: 100%;
+          border-collapse: collapse;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          margin-bottom: var(--s3);
+          & tr {
+            border-bottom: 1px solid var(--line);
+          }
+          & th {
+            text-align: left;
+            padding: 6px 0;
+            color: var(--fg-muted);
+            font-weight: 400;
+          }
+          & td {
+            text-align: right;
+            padding: 6px 0;
+          }
+        }
+        & .dlg-foot {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-top: var(--s4);
+        }
       }
-    }
 
-    /* Shared Minimal Controls */
-    .seg {
-      display: flex; gap: 4px; flex-wrap: wrap;
-      & button {
-        border: 1px solid var(--line-strong); padding: 2px 8px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-        &:hover { color: var(--fg); }
-        &[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+      .hidden {
+        display: none !important;
       }
-    }
-    .btn-ghost {
-      border: 1px solid var(--line-strong); padding: 4px 10px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-      &:hover { color: var(--fg); border-color: var(--fg); }
-    }
-    .btn-link {
-      border: none; padding: 0; font-size: var(--xs); color: var(--fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
-      &:hover { color: var(--fg); }
-    }
-    .btn-primary {
-      border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
-      padding: 6px 14px; font-size: var(--sm); font-weight: 600; cursor: pointer;
-      &:hover { opacity: 0.9; }
-    }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <!-- Minimal Topbar: Unified Omnibox Only (No App Title) + Sync + Settings -->
+      <header class="topbar">
+        <div class="omnibox" id="omnibox-wrap">
+          <span class="glyph">&gt;</span>
+          <input
+            id="omnibox-input"
+            type="search"
+            autocomplete="off"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="quick-menu"
+            aria-autocomplete="list"
+            placeholder="Search or paste URL / DOI / note to create..."
+          />
+          <span class="shortcut"><kbd id="mod-key">Ctrl+P</kbd></span>
+        </div>
 
-    dialog {
-      background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
-      padding: var(--s5); width: min(480px, 92vw);
-      &::backdrop { background: rgba(0, 0, 0, 0.8); }
-      & h2 { margin: 0 0 var(--s4); font-size: 16px; }
-      & pre { margin: 0; padding: var(--s3); background: var(--bg-subtle); border: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--xs); white-space: pre-wrap; }
-      & form { display: flex; flex-direction: column; gap: var(--s3); }
-      & label { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
-        & input { border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; color: var(--fg); outline: none; }
-      }
-      & .sync-stats {
-        width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: var(--xs); margin-bottom: var(--s3);
-        & tr { border-bottom: 1px solid var(--line); }
-        & th { text-align: left; padding: 6px 0; color: var(--fg-muted); font-weight: 400; }
-        & td { text-align: right; padding: 6px 0; }
-      }
-      & .dlg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s4); }
-    }
+        <div class="topbar-right">
+          <button id="sync-trigger" class="sync-trigger" data-state="synced" commandfor="sync-dlg" command="show-modal">
+            <span class="dot"></span>
+            <span id="sync-label">↑0 · ↓ synced</span>
+          </button>
+          <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
+        </div>
+      </header>
 
-    .hidden { display: none !important; }
-  </style>
-</head>
-<body>
-  <div class="shell">
-    <!-- Minimal Topbar: Unified Omnibox Only (No App Title) + Sync + Settings -->
-    <header class="topbar">
-      <div class="omnibox" id="omnibox-wrap">
-        <span class="glyph">&gt;</span>
-        <input
-          id="omnibox-input"
-          type="search"
-          autocomplete="off"
-          role="combobox"
-          aria-expanded="false"
-          aria-controls="quick-menu"
-          aria-autocomplete="list"
-          placeholder="Search or paste URL / DOI / note to create..."
-        />
-        <span class="shortcut"><kbd id="mod-key">Ctrl+P</kbd></span>
-      </div>
+      <!-- Slim View & Status Facet Bar -->
+      <nav class="facetbar" aria-label="Views">
+        <div class="views" id="view-tabs"></div>
+        <select id="status-filter" aria-label="Filter by status">
+          <option value="ALL">Status: All</option>
+          <option value="Todo">Todo</option>
+          <option value="In Progress">In Progress</option>
+          <option value="Reference">Reference</option>
+          <option value="Done">Done</option>
+        </select>
+      </nav>
 
-      <div class="topbar-right">
-        <button id="sync-trigger" class="sync-trigger" data-state="synced" commandfor="sync-dlg" command="show-modal">
-          <span class="dot"></span>
-          <span id="sync-label">↑0 · ↓ synced</span>
-        </button>
-        <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
-      </div>
-    </header>
+      <!-- Flexible Resizable Master-Detail Split -->
+      <main class="split" id="split-container">
+        <section class="master-pane" id="master-pane" aria-label="Items table">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-num">#</th>
+                <th class="col-title">Title</th>
+                <th class="col-labels">Labels</th>
+                <th class="col-status">Status</th>
+                <th class="col-url">URL / DOI</th>
+                <th class="col-links">Links</th>
+              </tr>
+            </thead>
+            <tbody id="master-tbody"></tbody>
+          </table>
+        </section>
 
-    <!-- Slim View & Status Facet Bar -->
-    <nav class="facetbar" aria-label="Views">
-      <div class="views" id="view-tabs"></div>
-      <select id="status-filter" aria-label="Filter by status">
-        <option value="ALL">Status: All</option>
-        <option value="Todo">Todo</option>
-        <option value="In Progress">In Progress</option>
-        <option value="Reference">Reference</option>
-        <option value="Done">Done</option>
-      </select>
-    </nav>
+        <div
+          class="divider"
+          id="split-divider"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize master and detail panels (double-click to reset)"
+          tabindex="0"
+        ></div>
 
-    <!-- Flexible Resizable Master-Detail Split -->
-    <main class="split" id="split-container">
-      <section class="master-pane" id="master-pane" aria-label="Items table">
-        <table>
-          <thead>
-            <tr>
-              <th class="col-num">#</th>
-              <th class="col-title">Title</th>
-              <th class="col-labels">Labels</th>
-              <th class="col-status">Status</th>
-              <th class="col-url">URL / DOI</th>
-              <th class="col-links">Links</th>
-            </tr>
-          </thead>
-          <tbody id="master-tbody"></tbody>
-        </table>
-      </section>
-
-      <div
-        class="divider"
-        id="split-divider"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize master and detail panels (double-click to reset)"
-        tabindex="0"
-      ></div>
-
-      <aside class="detail-pane" id="detail-pane" aria-label="Detail view"></aside>
-    </main>
-  </div>
-
-  <!-- Anchored Popover: Dual-Function Quick Search & Create Menu -->
-  <div id="quick-menu" popover="manual" class="quick-menu" role="listbox" aria-label="Quick search and capture">
-    <div class="qm-head">
-      <span id="qm-status">FTS5 · 0.4 ms</span>
-      <span><kbd>↑↓</kbd> <kbd>↵</kbd> <kbd>Esc</kbd></span>
+        <aside class="detail-pane" id="detail-pane" aria-label="Detail view"></aside>
+      </main>
     </div>
-    <ul class="qm-list" id="qm-list"></ul>
-  </div>
 
-  <!-- Sync Inspector Dialog (Quantitative Outgoing / Incoming + Offline Control) -->
-  <dialog id="sync-dlg">
-    <h2>Sync Status</h2>
-    <table class="sync-stats">
-      <tr><th>Connection</th><td id="st-conn">Online</td></tr>
-      <tr><th>Outgoing (Outbox)</th><td id="st-out">0 pending</td></tr>
-      <tr><th>Incoming (Last Pull)</th><td id="st-in">3 cached · 0 pending</td></tr>
-      <tr><th>Conflicts</th><td id="st-conf">0</td></tr>
-    </table>
-    <div class="dlg-foot">
-      <button type="button" class="btn-ghost" id="toggle-offline">Simulate Offline</button>
-      <div style="display:flex; gap:8px;">
-        <button type="button" class="btn-ghost" id="sync-now">Sync Now</button>
-        <button type="button" class="btn-primary" commandfor="sync-dlg" command="close" id="close-sync">Done</button>
+    <!-- Anchored Popover: Dual-Function Quick Search & Create Menu -->
+    <div id="quick-menu" popover="manual" class="quick-menu" role="listbox" aria-label="Quick search and capture">
+      <div class="qm-head">
+        <span id="qm-status">FTS5 · 0.4 ms</span>
+        <span><kbd>↑↓</kbd> <kbd>↵</kbd> <kbd>Esc</kbd></span>
       </div>
+      <ul class="qm-list" id="qm-list"></ul>
     </div>
-  </dialog>
 
-  <!-- Write Preview Dialog -->
-  <dialog id="preview-dlg">
-    <h2>Confirm Write</h2>
-    <pre id="preview-pre"></pre>
-    <div class="dlg-foot">
-      <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
-      <button class="btn-primary" id="dlg-confirm">Confirm &amp; Sync</button>
-    </div>
-  </dialog>
-
-  <!-- Settings Dialog -->
-  <dialog id="settings-dlg">
-    <h2>Settings</h2>
-    <form method="dialog">
-      <label>GitHub PAT (localStorage)<input type="password" value="" placeholder="ghp_..." /></label>
-      <label>Owner<input type="text" value="chuanqisun" /></label>
-      <label>Repo<input type="text" value="paper-db-dev" /></label>
-      <label>Project Number<input type="number" value="9" /></label>
-      <div id="perm-out" style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);"></div>
+    <!-- Sync Inspector Dialog (Quantitative Outgoing / Incoming + Offline Control) -->
+    <dialog id="sync-dlg">
+      <h2>Sync Status</h2>
+      <table class="sync-stats">
+        <tr>
+          <th>Connection</th>
+          <td id="st-conn">Online</td>
+        </tr>
+        <tr>
+          <th>Outgoing (Outbox)</th>
+          <td id="st-out">0 pending</td>
+        </tr>
+        <tr>
+          <th>Incoming (Last Pull)</th>
+          <td id="st-in">3 cached · 0 pending</td>
+        </tr>
+        <tr>
+          <th>Conflicts</th>
+          <td id="st-conf">0</td>
+        </tr>
+      </table>
       <div class="dlg-foot">
-        <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
-        <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn-ghost">Cancel</button>
-          <button type="submit" class="btn-primary">Save</button>
+        <button type="button" class="btn-ghost" id="toggle-offline">Simulate Offline</button>
+        <div style="display: flex; gap: 8px">
+          <button type="button" class="btn-ghost" id="sync-now">Sync Now</button>
+          <button type="button" class="btn-primary" commandfor="sync-dlg" command="close" id="close-sync">Done</button>
         </div>
       </div>
-    </form>
-  </dialog>
+    </dialog>
 
-  <script>
-    const ALL_LABELS = ["Idea", "Inspiration", "Research", "UROP", "Tech", "Paper", "MAS.834", "MAS.S61", "MAS.863", "MAS.S60", "MAS.S63", "Log", "Life", "Prompt"];
-    const VIEWS = ["ALL", "Research", "UROP", "Inspiration", "Idea", "Tech", "Paper"];
+    <!-- Write Preview Dialog -->
+    <dialog id="preview-dlg">
+      <h2>Confirm Write</h2>
+      <pre id="preview-pre"></pre>
+      <div class="dlg-foot">
+        <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
+        <button class="btn-primary" id="dlg-confirm">Confirm &amp; Sync</button>
+      </div>
+    </dialog>
 
-    // Minimal baseline records (3 items) — just enough to test table, FTS5, #links & resizing
-    let ITEMS = [
-      { number: 417, title: "A fictional device to steer AI models in realtime", status: "Reference", labels: ["Idea", "UROP"], body: "Tactile speculative controller for real-time diffusion and LLM steering. Extends #392.", link: "", doi: "", pub: "", domains: ["Art", "Fab", "GenAI"], size: "M", mission: 4, creative: 5, sync: "synced" },
-      { number: 415, title: "Cactus Compute", status: "Reference", labels: ["Tech"], body: "On-device inference runtime for mobile and edge hardware. Relevant to #417.", link: "https://cactuscompute.com/", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 392, title: "AI-Instruments: Embodying Prompts as Instruments", status: "Reference", labels: ["Paper"], body: "CHI 2025 paper proposing embodied prompt instruments to abstract GUI commands.", link: "", doi: "https://doi.org/10.1145/3706598.3713924", pub: "2025-04-25", domains: [], size: "", mission: null, creative: null, sync: "synced" }
-    ];
+    <!-- Settings Dialog -->
+    <dialog id="settings-dlg">
+      <h2>Settings</h2>
+      <form method="dialog">
+        <label>GitHub PAT (localStorage)<input type="password" value="" placeholder="ghp_..." /></label>
+        <label>Owner<input type="text" value="chuanqisun" /></label>
+        <label>Repo<input type="text" value="paper-db-dev" /></label>
+        <label>Project Number<input type="number" value="9" /></label>
+        <div id="perm-out" style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)"></div>
+        <div class="dlg-foot">
+          <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
+          <div style="display: flex; gap: 8px">
+            <button type="submit" class="btn-ghost">Cancel</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
 
-    const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
-    const $ = (id) => document.getElementById(id);
-    $("mod-key").textContent = isMac ? "⌘P" : "Ctrl+P";
+    <script>
+      const ALL_LABELS = [
+        "Idea",
+        "Inspiration",
+        "Research",
+        "UROP",
+        "Tech",
+        "Paper",
+        "MAS.834",
+        "MAS.S61",
+        "MAS.863",
+        "MAS.S60",
+        "MAS.S63",
+        "Log",
+        "Life",
+        "Prompt",
+      ];
+      const VIEWS = ["ALL", "Research", "UROP", "Inspiration", "Idea", "Tech", "Paper"];
 
-    const state = {
-      activeView: "ALL",
-      statusFilter: "ALL",
-      selectedNum: 417,
-      detailMode: "read", // 'read' | 'create'
-      menuOpen: false,
-      menuOptions: [],
-      menuActiveIdx: 0,
-      offline: false,
-      outgoing: 0,
-      masterPct: 56,
-      draft: {
-        cat: "Idea", title: "", body: "", status: "Reference",
-        labels: ["Idea"], link: "", doi: "", pub: "",
-        size: "M", domains: [], mission: 3, creative: 3,
-        attachments: []
-      },
-      // Space-tolerant modal # completion session
-      hashSession: null // { from: number, query: string, activeIdx: number }
-    };
+      // Minimal baseline records (3 items) — just enough to test table, FTS5, #links & resizing
+      let ITEMS = [
+        {
+          number: 417,
+          title: "A fictional device to steer AI models in realtime",
+          status: "Reference",
+          labels: ["Idea", "UROP"],
+          body: "Tactile speculative controller for real-time diffusion and LLM steering. Extends #392.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: ["Art", "Fab", "GenAI"],
+          size: "M",
+          mission: 4,
+          creative: 5,
+          sync: "synced",
+        },
+        {
+          number: 415,
+          title: "Cactus Compute",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "On-device inference runtime for mobile and edge hardware. Relevant to #417.",
+          link: "https://cactuscompute.com/",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 392,
+          title: "AI-Instruments: Embodying Prompts as Instruments",
+          status: "Reference",
+          labels: ["Paper"],
+          body: "CHI 2025 paper proposing embodied prompt instruments to abstract GUI commands.",
+          link: "",
+          doi: "https://doi.org/10.1145/3706598.3713924",
+          pub: "2025-04-25",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+      ];
 
-    const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
+      const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+      const $ = (id) => document.getElementById(id);
+      $("mod-key").textContent = isMac ? "⌘P" : "Ctrl+P";
 
-    function highlight(text, tokens) {
-      let out = text.replace(/</g, "&lt;");
-      tokens.forEach((t) => {
-        if (t.length < 2) return;
-        const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
-        out = out.replace(re, "<mark>$1</mark>");
-      });
-      return out;
-    }
-
-    function getFilteredItems() {
-      return ITEMS.filter((it) => {
-        if (state.activeView !== "ALL" && !it.labels.includes(state.activeView)) return false;
-        if (state.statusFilter !== "ALL" && it.status !== state.statusFilter) return false;
-        return true;
-      });
-    }
-
-    function updateSyncUI(customLabel) {
-      const btn = $("sync-trigger");
-      if (state.offline) {
-        btn.dataset.state = "offline";
-        $("sync-label").textContent = `Offline · ↑${state.outgoing}`;
-        $("st-conn").textContent = "Offline (edits queued in OPFS)";
-      } else if (state.outgoing > 0) {
-        btn.dataset.state = "syncing";
-        $("sync-label").textContent = customLabel || `↑${state.outgoing} syncing…`;
-        $("st-conn").textContent = "Online";
-      } else {
-        btn.dataset.state = "synced";
-        $("sync-label").textContent = customLabel || `↑0 · ↓ synced`;
-        $("st-conn").textContent = "Online";
-      }
-      $("st-out").textContent = `${state.outgoing} pending`;
-      $("st-in").textContent = `${ITEMS.length} cached`;
-    }
-
-    /* =========================================================
-       Draggable Master-Detail Divider (Pointer + Keyboard + Reset)
-       ========================================================= */
-    const divider = $("split-divider");
-    const splitEl = $("split-container");
-
-    function applySplitPct(pct) {
-      const clamped = Math.max(22, Math.min(78, pct));
-      state.masterPct = clamped;
-      document.documentElement.style.setProperty("--master-basis", `${clamped}%`);
-      if (state.menuOpen) positionMenuFallback();
-    }
-
-    divider.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      divider.setPointerCapture(e.pointerId);
-      divider.classList.add("active");
-      splitEl.classList.add("is-dragging");
-    });
-
-    divider.addEventListener("pointermove", (e) => {
-      if (!divider.hasPointerCapture(e.pointerId)) return;
-      const rect = splitEl.getBoundingClientRect();
-      const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      applySplitPct(pct);
-    });
-
-    function endDrag(e) {
-      if (divider.hasPointerCapture(e.pointerId)) divider.releasePointerCapture(e.pointerId);
-      divider.classList.remove("active");
-      splitEl.classList.remove("is-dragging");
-    }
-    divider.addEventListener("pointerup", endDrag);
-    divider.addEventListener("pointercancel", endDrag);
-    divider.addEventListener("dblclick", () => applySplitPct(56));
-    divider.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") { e.preventDefault(); applySplitPct(state.masterPct - 3); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); applySplitPct(state.masterPct + 3); }
-      else if (e.key === "Enter" || e.key === "0") { e.preventDefault(); applySplitPct(56); }
-    });
-
-    /* =========================================================
-       Anchored Popover: Dual-Function Search + Create
-       ========================================================= */
-    function positionMenuFallback() {
-      const menu = $("quick-menu");
-      if (!CSS.supports("top", "anchor(bottom)")) {
-        const rect = $("omnibox-wrap").getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 1}px`;
-        menu.style.left = `${rect.left}px`;
-        menu.style.width = `${rect.width}px`;
-      }
-    }
-
-    function openQuickMenu() {
-      positionMenuFallback();
-      if (!state.menuOpen) {
-        $("quick-menu").showPopover();
-        state.menuOpen = true;
-        $("omnibox-input").setAttribute("aria-expanded", "true");
-      }
-      renderQuickMenu();
-    }
-
-    function closeQuickMenu() {
-      if (!state.menuOpen) return;
-      $("quick-menu").hidePopover();
-      state.menuOpen = false;
-      $("omnibox-input").setAttribute("aria-expanded", "false");
-    }
-
-    function renderQuickMenu() {
-      const raw = $("omnibox-input").value.trim();
-      const ql = raw.toLowerCase();
-      const tokens = ql.split(/\s+/).filter(Boolean);
-
-      const exactDup = raw
-        ? ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase())))
-        : null;
-
-      const matches = ITEMS.filter((it) => {
-        if (!tokens.length) return true;
-        const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
-      }).slice(0, 6);
-
-      const createOpt = {
-        kind: "create",
-        query: raw,
-        label: raw ? `Create "${raw.slice(0, 56)}${raw.length > 56 ? "…" : ""}"` : "Create new item…",
-        sub: exactDup
-          ? `Exact URL/DOI already exists in #${exactDup.number}`
-          : "AI classifies category, suggests labels & fields",
-        meta: "NEW →"
+      const state = {
+        activeView: "ALL",
+        statusFilter: "ALL",
+        selectedNum: 417,
+        detailMode: "read", // 'read' | 'create'
+        menuOpen: false,
+        menuOptions: [],
+        menuActiveIdx: 0,
+        offline: false,
+        outgoing: 0,
+        masterPct: 56,
+        draft: {
+          cat: "Idea",
+          title: "",
+          body: "",
+          status: "Reference",
+          labels: ["Idea"],
+          link: "",
+          doi: "",
+          pub: "",
+          size: "M",
+          domains: [],
+          mission: 3,
+          creative: 3,
+          attachments: [],
+        },
+        // Space-tolerant modal # completion session
+        hashSession: null, // { from: number, query: string, activeIdx: number }
       };
 
-      const prioritizeCreate = Boolean(raw && !exactDup && (matches.length === 0 || raw.startsWith("http") || raw.length > 32));
-      const itemOpts = matches.map((it) => ({
-        kind: "item",
-        item: it,
-        isExact: Boolean(exactDup && exactDup.number === it.number),
-        tokens
-      }));
+      const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
 
-      state.menuOptions = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
-      state.menuActiveIdx = Math.max(0, Math.min(state.menuActiveIdx, state.menuOptions.length - 1));
-      $("qm-status").textContent = raw ? `FTS5 · ${matches.length} matches` : `Recent (${matches.length})`;
+      function highlight(text, tokens) {
+        let out = text.replace(/</g, "&lt;");
+        tokens.forEach((t) => {
+          if (t.length < 2) return;
+          const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
+          out = out.replace(re, "<mark>$1</mark>");
+        });
+        return out;
+      }
 
-      const ul = $("qm-list");
-      ul.innerHTML = "";
-      state.menuOptions.forEach((opt, idx) => {
-        const li = document.createElement("li");
-        li.className = "qm-opt" + (opt.kind === "create" ? " is-create" : "");
-        li.setAttribute("role", "option");
-        li.setAttribute("aria-selected", String(idx === state.menuActiveIdx));
+      function getFilteredItems() {
+        return ITEMS.filter((it) => {
+          if (state.activeView !== "ALL" && !it.labels.includes(state.activeView)) return false;
+          if (state.statusFilter !== "ALL" && it.status !== state.statusFilter) return false;
+          return true;
+        });
+      }
 
-        if (opt.kind === "create") {
-          li.innerHTML = `
+      function updateSyncUI(customLabel) {
+        const btn = $("sync-trigger");
+        if (state.offline) {
+          btn.dataset.state = "offline";
+          $("sync-label").textContent = `Offline · ↑${state.outgoing}`;
+          $("st-conn").textContent = "Offline (edits queued in OPFS)";
+        } else if (state.outgoing > 0) {
+          btn.dataset.state = "syncing";
+          $("sync-label").textContent = customLabel || `↑${state.outgoing} syncing…`;
+          $("st-conn").textContent = "Online";
+        } else {
+          btn.dataset.state = "synced";
+          $("sync-label").textContent = customLabel || `↑0 · ↓ synced`;
+          $("st-conn").textContent = "Online";
+        }
+        $("st-out").textContent = `${state.outgoing} pending`;
+        $("st-in").textContent = `${ITEMS.length} cached`;
+      }
+
+      /* =========================================================
+       Draggable Master-Detail Divider (Pointer + Keyboard + Reset)
+       ========================================================= */
+      const divider = $("split-divider");
+      const splitEl = $("split-container");
+
+      function applySplitPct(pct) {
+        const clamped = Math.max(22, Math.min(78, pct));
+        state.masterPct = clamped;
+        document.documentElement.style.setProperty("--master-basis", `${clamped}%`);
+        if (state.menuOpen) positionMenuFallback();
+      }
+
+      divider.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        divider.setPointerCapture(e.pointerId);
+        divider.classList.add("active");
+        splitEl.classList.add("is-dragging");
+      });
+
+      divider.addEventListener("pointermove", (e) => {
+        if (!divider.hasPointerCapture(e.pointerId)) return;
+        const rect = splitEl.getBoundingClientRect();
+        const pct = ((e.clientX - rect.left) / rect.width) * 100;
+        applySplitPct(pct);
+      });
+
+      function endDrag(e) {
+        if (divider.hasPointerCapture(e.pointerId)) divider.releasePointerCapture(e.pointerId);
+        divider.classList.remove("active");
+        splitEl.classList.remove("is-dragging");
+      }
+      divider.addEventListener("pointerup", endDrag);
+      divider.addEventListener("pointercancel", endDrag);
+      divider.addEventListener("dblclick", () => applySplitPct(56));
+      divider.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          applySplitPct(state.masterPct - 3);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          applySplitPct(state.masterPct + 3);
+        } else if (e.key === "Enter" || e.key === "0") {
+          e.preventDefault();
+          applySplitPct(56);
+        }
+      });
+
+      /* =========================================================
+       Anchored Popover: Dual-Function Search + Create
+       ========================================================= */
+      function positionMenuFallback() {
+        const menu = $("quick-menu");
+        if (!CSS.supports("top", "anchor(bottom)")) {
+          const rect = $("omnibox-wrap").getBoundingClientRect();
+          menu.style.top = `${rect.bottom + 1}px`;
+          menu.style.left = `${rect.left}px`;
+          menu.style.width = `${rect.width}px`;
+        }
+      }
+
+      function openQuickMenu() {
+        positionMenuFallback();
+        if (!state.menuOpen) {
+          $("quick-menu").showPopover();
+          state.menuOpen = true;
+          $("omnibox-input").setAttribute("aria-expanded", "true");
+        }
+        renderQuickMenu();
+      }
+
+      function closeQuickMenu() {
+        if (!state.menuOpen) return;
+        $("quick-menu").hidePopover();
+        state.menuOpen = false;
+        $("omnibox-input").setAttribute("aria-expanded", "false");
+      }
+
+      function renderQuickMenu() {
+        const raw = $("omnibox-input").value.trim();
+        const ql = raw.toLowerCase();
+        const tokens = ql.split(/\s+/).filter(Boolean);
+
+        const exactDup = raw ? ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase()))) : null;
+
+        const matches = ITEMS.filter((it) => {
+          if (!tokens.length) return true;
+          const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        }).slice(0, 6);
+
+        const createOpt = {
+          kind: "create",
+          query: raw,
+          label: raw ? `Create "${raw.slice(0, 56)}${raw.length > 56 ? "…" : ""}"` : "Create new item…",
+          sub: exactDup ? `Exact URL/DOI already exists in #${exactDup.number}` : "AI classifies category, suggests labels & fields",
+          meta: "NEW →",
+        };
+
+        const prioritizeCreate = Boolean(raw && !exactDup && (matches.length === 0 || raw.startsWith("http") || raw.length > 32));
+        const itemOpts = matches.map((it) => ({
+          kind: "item",
+          item: it,
+          isExact: Boolean(exactDup && exactDup.number === it.number),
+          tokens,
+        }));
+
+        state.menuOptions = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
+        state.menuActiveIdx = Math.max(0, Math.min(state.menuActiveIdx, state.menuOptions.length - 1));
+        $("qm-status").textContent = raw ? `FTS5 · ${matches.length} matches` : `Recent (${matches.length})`;
+
+        const ul = $("qm-list");
+        ul.innerHTML = "";
+        state.menuOptions.forEach((opt, idx) => {
+          const li = document.createElement("li");
+          li.className = "qm-opt" + (opt.kind === "create" ? " is-create" : "");
+          li.setAttribute("role", "option");
+          li.setAttribute("aria-selected", String(idx === state.menuActiveIdx));
+
+          if (opt.kind === "create") {
+            li.innerHTML = `
             <div class="qm-main">
               <div class="qm-title"><span class="create-tag">+ CREATE</span>${opt.label.replace(/</g, "&lt;")}</div>
               <div class="qm-sub">${opt.sub}</div>
             </div>
             <div class="qm-meta">${opt.meta}</div>
           `;
-        } else {
-          const it = opt.item;
-          li.innerHTML = `
+          } else {
+            const it = opt.item;
+            li.innerHTML = `
             <div class="qm-main">
               <div class="qm-title">${highlight(it.title, opt.tokens)}${opt.isExact ? " [EXACT]" : ""}</div>
               <div class="qm-sub">${highlight(it.body.slice(0, 80), opt.tokens)}</div>
             </div>
             <div class="qm-meta">#${it.number} · ${it.labels[0] || it.status}</div>
           `;
+          }
+
+          li.onmouseenter = () => {
+            state.menuActiveIdx = idx;
+            ul.querySelectorAll(".qm-opt").forEach((el, i) => el.setAttribute("aria-selected", String(i === idx)));
+          };
+          li.onmousedown = (e) => {
+            e.preventDefault();
+            executeMenuOption(opt);
+          };
+          ul.appendChild(li);
+        });
+      }
+
+      function executeMenuOption(opt) {
+        if (!opt) return;
+        closeQuickMenu();
+        if (opt.kind === "item") {
+          state.detailMode = "read";
+          state.selectedNum = opt.item.number;
+          state.activeView = "ALL";
+          state.statusFilter = "ALL";
+          $("status-filter").value = "ALL";
+          renderAll();
+        } else {
+          startCreateFlow(opt.query);
         }
+      }
 
-        li.onmouseenter = () => {
-          state.menuActiveIdx = idx;
-          ul.querySelectorAll(".qm-opt").forEach((el, i) => el.setAttribute("aria-selected", String(i === idx)));
-        };
-        li.onmousedown = (e) => { e.preventDefault(); executeMenuOption(opt); };
-        ul.appendChild(li);
-      });
-    }
-
-    function executeMenuOption(opt) {
-      if (!opt) return;
-      closeQuickMenu();
-      if (opt.kind === "item") {
-        state.detailMode = "read";
-        state.selectedNum = opt.item.number;
-        state.activeView = "ALL";
-        state.statusFilter = "ALL";
-        $("status-filter").value = "ALL";
+      function startCreateFlow(raw) {
+        const text = (raw || "").trim();
+        state.detailMode = "create";
+        state.hashSession = null;
+        state.draft.attachments = [];
+        if (text.includes("doi.org") || text.includes("arxiv")) {
+          state.draft.cat = "Paper";
+          state.draft.labels = ["Paper"];
+          state.draft.status = "Reference";
+          state.draft.title = "";
+          state.draft.body = "";
+          state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.pub = "";
+          state.draft.link = "";
+        } else if (text.startsWith("http")) {
+          state.draft.cat = "Tech";
+          state.draft.labels = ["Tech"];
+          state.draft.status = "Reference";
+          state.draft.title = "";
+          state.draft.body = "";
+          state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+        } else if (text.toLowerCase().includes("urop")) {
+          state.draft.cat = "UROP";
+          state.draft.labels = ["UROP", "Idea"];
+          state.draft.status = "Reference";
+          state.draft.title = text;
+          state.draft.body = "";
+          state.draft.link = "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+          state.draft.size = "M";
+          state.draft.domains = [];
+          state.draft.mission = 3;
+          state.draft.creative = 3;
+        } else {
+          state.draft.cat = "Idea";
+          state.draft.labels = ["Idea"];
+          state.draft.status = "Reference";
+          state.draft.title = text;
+          state.draft.body = "";
+          state.draft.link = "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+        }
         renderAll();
-      } else {
-        startCreateFlow(opt.query);
+        setTimeout(() => $("d-title")?.focus(), 0);
       }
-    }
 
-    function startCreateFlow(raw) {
-      const text = (raw || "").trim();
-      state.detailMode = "create";
-      state.hashSession = null;
-      state.draft.attachments = [];
-      if (text.includes("doi.org") || text.includes("arxiv")) {
-        state.draft.cat = "Paper"; state.draft.labels = ["Paper"]; state.draft.status = "Reference";
-        state.draft.title = ""; state.draft.body = "";
-        state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.pub = ""; state.draft.link = "";
-      } else if (text.startsWith("http")) {
-        state.draft.cat = "Tech"; state.draft.labels = ["Tech"]; state.draft.status = "Reference";
-        state.draft.title = ""; state.draft.body = "";
-        state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.doi = ""; state.draft.pub = "";
-      } else if (text.toLowerCase().includes("urop")) {
-        state.draft.cat = "UROP"; state.draft.labels = ["UROP", "Idea"]; state.draft.status = "Reference";
-        state.draft.title = text; state.draft.body = "";
-        state.draft.link = ""; state.draft.doi = ""; state.draft.pub = "";
-        state.draft.size = "M"; state.draft.domains = []; state.draft.mission = 3; state.draft.creative = 3;
-      } else {
-        state.draft.cat = "Idea"; state.draft.labels = ["Idea"]; state.draft.status = "Reference";
-        state.draft.title = text; state.draft.body = "";
-        state.draft.link = ""; state.draft.doi = ""; state.draft.pub = "";
-      }
-      renderAll();
-      setTimeout(() => $("d-title")?.focus(), 0);
-    }
-
-    /* =========================================================
+      /* =========================================================
        Master Table & Adaptive Detail Pane
        ========================================================= */
-    function renderAll() {
-      $("view-tabs").innerHTML = VIEWS.map((v) => {
-        const cnt = v === "ALL" ? ITEMS.length : ITEMS.filter((i) => i.labels.includes(v)).length;
-        return `<button data-v="${v}" aria-pressed="${state.activeView === v}">${v === "ALL" ? "All" : v}<span class="cnt">${cnt}</span></button>`;
-      }).join("");
-      $("view-tabs").querySelectorAll("button").forEach((b) => {
-        b.onclick = () => { state.activeView = b.dataset.v; renderAll(); };
-      });
+      function renderAll() {
+        $("view-tabs").innerHTML = VIEWS.map((v) => {
+          const cnt = v === "ALL" ? ITEMS.length : ITEMS.filter((i) => i.labels.includes(v)).length;
+          return `<button data-v="${v}" aria-pressed="${state.activeView === v}">${v === "ALL" ? "All" : v}<span class="cnt">${cnt}</span></button>`;
+        }).join("");
+        $("view-tabs")
+          .querySelectorAll("button")
+          .forEach((b) => {
+            b.onclick = () => {
+              state.activeView = b.dataset.v;
+              renderAll();
+            };
+          });
 
-      const rows = getFilteredItems();
-      const tbody = $("master-tbody");
-      tbody.innerHTML = "";
-      rows.forEach((it) => {
-        const outC = extractRefs(it.body).length;
-        const inC = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
-        const tr = document.createElement("tr");
-        tr.dataset.num = String(it.number);
-        tr.setAttribute("aria-selected", String(state.detailMode === "read" && it.number === state.selectedNum));
-        tr.innerHTML = `
+        const rows = getFilteredItems();
+        const tbody = $("master-tbody");
+        tbody.innerHTML = "";
+        rows.forEach((it) => {
+          const outC = extractRefs(it.body).length;
+          const inC = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
+          const tr = document.createElement("tr");
+          tr.dataset.num = String(it.number);
+          tr.setAttribute("aria-selected", String(state.detailMode === "read" && it.number === state.selectedNum));
+          tr.innerHTML = `
           <td class="col-num">#${it.number}${it.sync === "pending" ? "*" : ""}</td>
           <td class="col-title">
             <span class="title-text">${it.title}</span>
@@ -1018,41 +1462,53 @@
           <td class="col-url">${it.doi || it.link || "—"}</td>
           <td class="col-links">${outC}↗ ${inC}↙</td>
         `;
-        tr.onclick = () => { state.detailMode = "read"; state.selectedNum = it.number; renderAll(); };
-        tbody.appendChild(tr);
-      });
+          tr.onclick = () => {
+            state.detailMode = "read";
+            state.selectedNum = it.number;
+            renderAll();
+          };
+          tbody.appendChild(tr);
+        });
 
-      renderDetailPane(rows);
-      updateSyncUI();
-    }
+        renderDetailPane(rows);
+        updateSyncUI();
+      }
 
-    function renderDetailPane(visibleRows) {
-      const pane = $("detail-pane");
+      function renderDetailPane(visibleRows) {
+        const pane = $("detail-pane");
 
-      if (state.detailMode === "read") {
-        const it = ITEMS.find((x) => x.number === state.selectedNum) || visibleRows[0];
-        if (!it) { pane.innerHTML = `<div class="detail-inner" style="color:var(--fg-muted); font-size:var(--sm);">No items.</div>`; return; }
-        const outgoing = extractRefs(it.body).map((n) => ITEMS.find((x) => x.number === n)).filter(Boolean);
-        const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
+        if (state.detailMode === "read") {
+          const it = ITEMS.find((x) => x.number === state.selectedNum) || visibleRows[0];
+          if (!it) {
+            pane.innerHTML = `<div class="detail-inner" style="color:var(--fg-muted); font-size:var(--sm);">No items.</div>`;
+            return;
+          }
+          const outgoing = extractRefs(it.body)
+            .map((n) => ITEMS.find((x) => x.number === n))
+            .filter(Boolean);
+          const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
 
-        const meta = [["Status", it.status], ["Labels", it.labels.join(", ") || "—"]];
-        if (it.sync === "pending") meta.push(["Sync", "pending_create (outbox)"]);
-        if (it.link) meta.push(["Link", `<a href="${it.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.link}</a>`]);
-        if (it.doi) meta.push(["DOI", `<a href="${it.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.doi}</a>`]);
-        if (it.pub) meta.push(["Published", it.pub]);
-        if (it.size) meta.push(["Size", it.size]);
-        if (it.domains.length) meta.push(["Domains", it.domains.join(", ")]);
-        if (it.mission) meta.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
+          const meta = [
+            ["Status", it.status],
+            ["Labels", it.labels.join(", ") || "—"],
+          ];
+          if (it.sync === "pending") meta.push(["Sync", "pending_create (outbox)"]);
+          if (it.link) meta.push(["Link", `<a href="${it.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.link}</a>`]);
+          if (it.doi) meta.push(["DOI", `<a href="${it.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.doi}</a>`]);
+          if (it.pub) meta.push(["Published", it.pub]);
+          if (it.size) meta.push(["Size", it.size]);
+          if (it.domains.length) meta.push(["Domains", it.domains.join(", ")]);
+          if (it.mission) meta.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
 
-        const bodyHtml = it.body
-          .replace(/</g, "&lt;")
-          .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
-          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-            const att = state.draft.attachments.find((a) => src.includes(a.name));
-            return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
-          });
+          const bodyHtml = it.body
+            .replace(/</g, "&lt;")
+            .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
+            .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+              const att = state.draft.attachments.find((a) => src.includes(a.name));
+              return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+            });
 
-        pane.innerHTML = `
+          pane.innerHTML = `
           <div class="detail-inner">
             <div class="d-head">
               <span>#${it.number}</span>
@@ -1069,15 +1525,19 @@
             </div>
           </div>
         `;
-        pane.querySelectorAll("[data-jump]").forEach((b) => {
-          b.onclick = () => { state.selectedNum = Number(b.dataset.jump); state.activeView = "ALL"; renderAll(); };
-        });
-        return;
-      }
+          pane.querySelectorAll("[data-jump]").forEach((b) => {
+            b.onclick = () => {
+              state.selectedNum = Number(b.dataset.jump);
+              state.activeView = "ALL";
+              renderAll();
+            };
+          });
+          return;
+        }
 
-      // Creation Step
-      const d = state.draft;
-      pane.innerHTML = `
+        // Creation Step
+        const d = state.draft;
+        pane.innerHTML = `
         <div class="detail-inner">
           <div class="d-head">
             <span>New Item</span>
@@ -1114,19 +1574,27 @@
               ${["Todo", "In Progress", "Reference", "Done"].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${s}</option>`).join("")}
             </select>
           </div>
-          ${(d.cat === "Tech" || d.cat === "Inspiration") ? `<div class="field"><label for="d-link">Link</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
-          ${d.cat === "Paper" ? `
+          ${d.cat === "Tech" || d.cat === "Inspiration" ? `<div class="field"><label for="d-link">Link</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
+          ${
+            d.cat === "Paper"
+              ? `
             <div class="field"><label for="d-doi">DOI</label><input id="d-doi" type="text" value="${d.doi}" placeholder="https://doi.org/..." /></div>
             <div class="field"><label for="d-pub">Published on</label><input id="d-pub" type="text" value="${d.pub}" placeholder="YYYY-MM-DD or YYYY" /></div>
-          ` : ""}
-          ${d.cat === "UROP" ? `
+          `
+              : ""
+          }
+          ${
+            d.cat === "UROP"
+              ? `
             <div class="field"><label>Size</label><div class="seg" id="d-size">${["S", "M", "L"].map((s) => `<button type="button" data-v="${s}" aria-pressed="${s === d.size}">${s}</button>`).join("")}</div></div>
             <div class="field"><label>Domains</label><div class="seg" id="d-doms">${["Art", "Fab", "EE", "GenAI", "CV", "CS", "NLP", "UI/UX", "Team"].map((x) => `<button type="button" data-v="${x}" aria-pressed="${d.domains.includes(x)}">${x}</button>`).join("")}</div></div>
             <div class="score-grid">
-              <div class="field"><label>Mission (1–5)</label><div class="seg" id="d-mis">${[1,2,3,4,5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
-              <div class="field"><label>Creative (1–5)</label><div class="seg" id="d-cre">${[1,2,3,4,5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
+              <div class="field"><label>Mission (1–5)</label><div class="seg" id="d-mis">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
+              <div class="field"><label>Creative (1–5)</label><div class="seg" id="d-cre">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
             </div>
-          ` : ""}
+          `
+              : ""
+          }
           <div class="d-foot">
             <button type="button" class="btn-ghost" id="open-preview">Preview</button>
             <button type="button" class="btn-primary" id="commit-create">Confirm &amp; Sync</button>
@@ -1134,289 +1602,382 @@
         </div>
       `;
 
-      $("cancel-create").onclick = () => { state.detailMode = "read"; renderAll(); };
-      pane.querySelectorAll("#d-cats button").forEach((b) => {
-        b.onclick = () => {
-          d.cat = b.dataset.cat;
-          const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
-          d.labels = [...req[d.cat]];
-          renderDetailPane(visibleRows);
+        $("cancel-create").onclick = () => {
+          state.detailMode = "read";
+          renderAll();
         };
-      });
-      pane.querySelectorAll("#d-labels button").forEach((b) => {
-        b.onclick = () => {
-          const l = b.dataset.l;
-          d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
-          renderDetailPane(visibleRows);
+        pane.querySelectorAll("#d-cats button").forEach((b) => {
+          b.onclick = () => {
+            d.cat = b.dataset.cat;
+            const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
+            d.labels = [...req[d.cat]];
+            renderDetailPane(visibleRows);
+          };
+        });
+        pane.querySelectorAll("#d-labels button").forEach((b) => {
+          b.onclick = () => {
+            const l = b.dataset.l;
+            d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
+            renderDetailPane(visibleRows);
+          };
+        });
+        $("d-title").oninput = (e) => {
+          d.title = e.target.value;
         };
-      });
-      $("d-title").oninput = (e) => { d.title = e.target.value; };
-      $("d-status").onchange = (e) => { d.status = e.target.value; };
-      if ($("d-link")) $("d-link").oninput = (e) => { d.link = e.target.value; };
-      if ($("d-doi")) $("d-doi").oninput = (e) => { d.doi = e.target.value; };
-      if ($("d-pub")) $("d-pub").oninput = (e) => { d.pub = e.target.value; };
-      if ($("d-size")) $("d-size").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.size = b.dataset.v; renderDetailPane(visibleRows); }; });
-      if ($("d-mis")) $("d-mis").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.mission = Number(b.dataset.v); renderDetailPane(visibleRows); }; });
-      if ($("d-cre")) $("d-cre").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.creative = Number(b.dataset.v); renderDetailPane(visibleRows); }; });
-      if ($("d-doms")) $("d-doms").querySelectorAll("button").forEach((b) => {
-        b.onclick = () => {
-          const v = b.dataset.v;
-          d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
-          renderDetailPane(visibleRows);
+        $("d-status").onchange = (e) => {
+          d.status = e.target.value;
         };
-      });
+        if ($("d-link"))
+          $("d-link").oninput = (e) => {
+            d.link = e.target.value;
+          };
+        if ($("d-doi"))
+          $("d-doi").oninput = (e) => {
+            d.doi = e.target.value;
+          };
+        if ($("d-pub"))
+          $("d-pub").oninput = (e) => {
+            d.pub = e.target.value;
+          };
+        if ($("d-size"))
+          $("d-size")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.size = b.dataset.v;
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-mis"))
+          $("d-mis")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.mission = Number(b.dataset.v);
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-cre"))
+          $("d-cre")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.creative = Number(b.dataset.v);
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-doms"))
+          $("d-doms")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                const v = b.dataset.v;
+                d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
+                renderDetailPane(visibleRows);
+              };
+            });
 
-      /* Space-Tolerant Modal # Completion (stays open across spaces; Esc exits) */
-      const ta = $("d-body");
-      const hmenu = $("d-hash-menu");
+        /* Space-Tolerant Modal # Completion (stays open across spaces; Esc exits) */
+        const ta = $("d-body");
+        const hmenu = $("d-hash-menu");
 
-      function renderHashMenu() {
-        const s = state.hashSession;
-        if (!s) { hmenu.classList.add("hidden"); return; }
-        const tokens = s.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-        const hits = ITEMS.filter((it) => {
-          if (!tokens.length) return true;
-          const hay = `${it.number} ${it.title} ${it.labels.join(" ")}`.toLowerCase();
-          return tokens.every((t) => hay.includes(t));
-        }).slice(0, 6);
+        function renderHashMenu() {
+          const s = state.hashSession;
+          if (!s) {
+            hmenu.classList.add("hidden");
+            return;
+          }
+          const tokens = s.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const hits = ITEMS.filter((it) => {
+            if (!tokens.length) return true;
+            const hay = `${it.number} ${it.title} ${it.labels.join(" ")}`.toLowerCase();
+            return tokens.every((t) => hay.includes(t));
+          }).slice(0, 6);
 
-        if (!hits.length) {
+          if (!hits.length) {
+            hmenu.classList.remove("hidden");
+            hmenu.innerHTML = `<div class="hm-head"><span>No matches for "#${s.query}"</span><span>Esc to exit</span></div>`;
+            return;
+          }
+          s.activeIdx = Math.max(0, Math.min(s.activeIdx, hits.length - 1));
           hmenu.classList.remove("hidden");
-          hmenu.innerHTML = `<div class="hm-head"><span>No matches for "#${s.query}"</span><span>Esc to exit</span></div>`;
-          return;
-        }
-        s.activeIdx = Math.max(0, Math.min(s.activeIdx, hits.length - 1));
-        hmenu.classList.remove("hidden");
-        hmenu.innerHTML =
-          `<div class="hm-head"><span>Link issue (spaces supported)</span><span>↑↓ ↵ Esc</span></div>` +
-          hits.map((h, i) => `
+          hmenu.innerHTML =
+            `<div class="hm-head"><span>Link issue (spaces supported)</span><span>↑↓ ↵ Esc</span></div>` +
+            hits
+              .map(
+                (h, i) => `
             <button type="button" data-n="${h.number}" data-active="${i === s.activeIdx}">
               <span class="t"><span class="mono">#${h.number}</span> ${h.title}</span>
               <span class="mono">${h.labels[0] || ""}</span>
             </button>
-          `).join("");
-        hmenu.querySelectorAll("button").forEach((b) => {
-          b.onmousedown = (e) => { e.preventDefault(); commitHash(Number(b.dataset.n)); };
-        });
-      }
-
-      function commitHash(num) {
-        if (!state.hashSession) return;
-        const pos = ta.selectionStart;
-        ta.value = ta.value.slice(0, state.hashSession.from) + `#${num} ` + ta.value.slice(pos);
-        d.body = ta.value;
-        state.hashSession = null;
-        hmenu.classList.add("hidden");
-        ta.focus();
-      }
-
-      ta.addEventListener("input", () => {
-        d.body = ta.value;
-        const pos = ta.selectionStart;
-        if (state.hashSession) {
-          // Stay active across spaces until deleted past '#', newline, or manual Esc
-          if (pos <= state.hashSession.from || ta.value[state.hashSession.from] !== "#") {
-            state.hashSession = null;
-          } else {
-            const slice = ta.value.slice(state.hashSession.from + 1, pos);
-            if (slice.includes("\n")) state.hashSession = null;
-            else { state.hashSession.query = slice; state.hashSession.activeIdx = 0; }
-          }
-        } else {
-          // Activate on newly typed '#' at BOL or after whitespace/punctuation
-          if (pos > 0 && ta.value[pos - 1] === "#" && (pos === 1 || /[\s(\[]/.test(ta.value[pos - 2]))) {
-            state.hashSession = { from: pos - 1, query: "", activeIdx: 0 };
-          }
+          `,
+              )
+              .join("");
+          hmenu.querySelectorAll("button").forEach((b) => {
+            b.onmousedown = (e) => {
+              e.preventDefault();
+              commitHash(Number(b.dataset.n));
+            };
+          });
         }
-        renderHashMenu();
-      });
 
-      ta.addEventListener("keydown", (e) => {
-        if (!state.hashSession) return;
-        const btns = [...hmenu.querySelectorAll("button")];
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
+        function commitHash(num) {
+          if (!state.hashSession) return;
+          const pos = ta.selectionStart;
+          ta.value = ta.value.slice(0, state.hashSession.from) + `#${num} ` + ta.value.slice(pos);
+          d.body = ta.value;
           state.hashSession = null;
           hmenu.classList.add("hidden");
-        } else if (e.key === "ArrowDown" && btns.length) {
-          e.preventDefault();
-          state.hashSession.activeIdx = (state.hashSession.activeIdx + 1) % btns.length;
+          ta.focus();
+        }
+
+        ta.addEventListener("input", () => {
+          d.body = ta.value;
+          const pos = ta.selectionStart;
+          if (state.hashSession) {
+            // Stay active across spaces until deleted past '#', newline, or manual Esc
+            if (pos <= state.hashSession.from || ta.value[state.hashSession.from] !== "#") {
+              state.hashSession = null;
+            } else {
+              const slice = ta.value.slice(state.hashSession.from + 1, pos);
+              if (slice.includes("\n")) state.hashSession = null;
+              else {
+                state.hashSession.query = slice;
+                state.hashSession.activeIdx = 0;
+              }
+            }
+          } else {
+            // Activate on newly typed '#' at BOL or after whitespace/punctuation
+            if (pos > 0 && ta.value[pos - 1] === "#" && (pos === 1 || /[\s(\[]/.test(ta.value[pos - 2]))) {
+              state.hashSession = { from: pos - 1, query: "", activeIdx: 0 };
+            }
+          }
           renderHashMenu();
-        } else if (e.key === "ArrowUp" && btns.length) {
+        });
+
+        ta.addEventListener("keydown", (e) => {
+          if (!state.hashSession) return;
+          const btns = [...hmenu.querySelectorAll("button")];
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            state.hashSession = null;
+            hmenu.classList.add("hidden");
+          } else if (e.key === "ArrowDown" && btns.length) {
+            e.preventDefault();
+            state.hashSession.activeIdx = (state.hashSession.activeIdx + 1) % btns.length;
+            renderHashMenu();
+          } else if (e.key === "ArrowUp" && btns.length) {
+            e.preventDefault();
+            state.hashSession.activeIdx = (state.hashSession.activeIdx - 1 + btns.length) % btns.length;
+            renderHashMenu();
+          } else if ((e.key === "Enter" || e.key === "Tab") && btns.length) {
+            e.preventDefault();
+            commitHash(Number(btns[state.hashSession.activeIdx].dataset.n));
+          }
+        });
+
+        ta.addEventListener("blur", () => {
+          setTimeout(() => {
+            state.hashSession = null;
+            hmenu.classList.add("hidden");
+          }, 120);
+        });
+
+        function addImageFile(file) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
+            const name = `${Math.random().toString(16).slice(2, 10)}.${ext}`;
+            d.attachments.push({ name, dataUrl: reader.result });
+            d.body = ta.value.trimEnd() + `\n\n![image](opfs://${name})`;
+            renderDetailPane(visibleRows);
+          };
+          reader.readAsDataURL(file);
+        }
+
+        ta.addEventListener("paste", (e) => {
+          const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+          if (img) {
+            e.preventDefault();
+            addImageFile(img.getAsFile());
+          }
+        });
+
+        $("btn-attach").onclick = () => $("file-attach").click();
+        $("file-attach").onchange = (e) => {
+          if (e.target.files?.[0]) addImageFile(e.target.files[0]);
+        };
+
+        $("open-preview").onclick = () => {
+          $("preview-pre").textContent = JSON.stringify(
+            {
+              issue: { repo: "chuanqisun/paper-db-dev", title: d.title, body: d.body, labels: d.labels },
+              crossRefs: extractRefs(d.body).map((n) => `#${n}`),
+              mediaUploads: d.attachments.map((a) => `assets/2026/12/${a.name}`),
+              fields: {
+                Status: d.status,
+                ...(d.cat === "Paper" ? { DOI: d.doi, "Published on": d.pub } : {}),
+                ...(d.cat === "Tech" || d.cat === "Inspiration" ? { Link: d.link } : {}),
+                ...(d.cat === "UROP" ? { Size: d.size, Domains: d.domains, Mission: d.mission, Creative: d.creative } : {}),
+              },
+            },
+            null,
+            2,
+          );
+          $("preview-dlg").showModal();
+        };
+        $("commit-create").onclick = commitDraft;
+      }
+
+      function commitDraft() {
+        $("preview-dlg").close();
+        const d = state.draft;
+        const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
+        const created = {
+          number: nextNum,
+          title: d.title || "Untitled",
+          status: d.status,
+          labels: [...d.labels],
+          body: d.body,
+          link: d.link,
+          doi: d.doi,
+          pub: d.pub,
+          domains: d.cat === "UROP" ? [...d.domains] : [],
+          size: d.cat === "UROP" ? d.size : "",
+          mission: d.cat === "UROP" ? d.mission : null,
+          creative: d.cat === "UROP" ? d.creative : null,
+          sync: "pending",
+        };
+        ITEMS.unshift(created);
+        state.selectedNum = nextNum;
+        state.detailMode = "read";
+        state.outgoing += 1;
+        $("omnibox-input").value = "";
+        renderAll();
+
+        if (!state.offline) {
+          setTimeout(() => {
+            created.sync = "synced";
+            state.outgoing = Math.max(0, state.outgoing - 1);
+            renderAll();
+          }, 850);
+        }
+      }
+
+      /* =========================================================
+       Omnibox & Global Mod+P Keyboard Navigation
+       ========================================================= */
+      const omni = $("omnibox-input");
+      omni.addEventListener("focus", openQuickMenu);
+      omni.addEventListener("input", () => {
+        state.menuActiveIdx = 0;
+        openQuickMenu();
+      });
+      omni.addEventListener("blur", () => {
+        setTimeout(closeQuickMenu, 120);
+      });
+      omni.addEventListener("keydown", (e) => {
+        if (!state.menuOpen && (e.key === "ArrowDown" || e.key === "Enter")) {
+          openQuickMenu();
+          return;
+        }
+        if (!state.menuOpen) return;
+        if (e.key === "ArrowDown") {
           e.preventDefault();
-          state.hashSession.activeIdx = (state.hashSession.activeIdx - 1 + btns.length) % btns.length;
-          renderHashMenu();
-        } else if ((e.key === "Enter" || e.key === "Tab") && btns.length) {
+          state.menuActiveIdx = (state.menuActiveIdx + 1) % state.menuOptions.length;
+          renderQuickMenu();
+        } else if (e.key === "ArrowUp") {
           e.preventDefault();
-          commitHash(Number(btns[state.hashSession.activeIdx].dataset.n));
+          state.menuActiveIdx = (state.menuActiveIdx - 1 + state.menuOptions.length) % state.menuOptions.length;
+          renderQuickMenu();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          executeMenuOption(state.menuOptions[state.menuActiveIdx]);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeQuickMenu();
+          omni.blur();
         }
       });
 
-      ta.addEventListener("blur", () => {
-        setTimeout(() => { state.hashSession = null; hmenu.classList.add("hidden"); }, 120);
+      // Global Mod+P (Cmd+P / Ctrl+P) works everywhere — even while typing in fields!
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
+          e.preventDefault();
+          omni.focus();
+          omni.select();
+          openQuickMenu();
+          return;
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && state.detailMode === "create") {
+          e.preventDefault();
+          commitDraft();
+          return;
+        }
+        if (e.key === "Escape" && state.detailMode === "create" && !state.menuOpen && !state.hashSession) {
+          state.detailMode = "read";
+          renderAll();
+          return;
+        }
+
+        const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+        if (inField) return;
+
+        if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
+          e.preventDefault();
+          const rows = getFilteredItems();
+          if (!rows.length) return;
+          const cur = rows.findIndex((r) => r.number === state.selectedNum);
+          const delta = e.key === "ArrowDown" || e.key === "j" ? 1 : -1;
+          state.detailMode = "read";
+          state.selectedNum = rows[cur < 0 ? 0 : (cur + delta + rows.length) % rows.length].number;
+          renderAll();
+        }
       });
 
-      function addImageFile(file) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
-          const name = `${Math.random().toString(16).slice(2, 10)}.${ext}`;
-          d.attachments.push({ name, dataUrl: reader.result });
-          d.body = ta.value.trimEnd() + `\n\n![image](opfs://${name})`;
-          renderDetailPane(visibleRows);
-        };
-        reader.readAsDataURL(file);
+      window.addEventListener("resize", () => {
+        if (state.menuOpen) positionMenuFallback();
+      });
+
+      $("status-filter").onchange = (e) => {
+        state.statusFilter = e.target.value;
+        renderAll();
+      };
+      $("dlg-confirm").onclick = commitDraft;
+      $("toggle-offline").onclick = () => {
+        state.offline = !state.offline;
+        $("toggle-offline").textContent = state.offline ? "Go Online (Resume Sync)" : "Simulate Offline";
+        if (!state.offline && state.outgoing > 0) {
+          updateSyncUI(`↑${state.outgoing} resuming…`);
+          setTimeout(() => {
+            ITEMS.forEach((i) => {
+              i.sync = "synced";
+            });
+            state.outgoing = 0;
+            renderAll();
+          }, 700);
+        } else {
+          updateSyncUI();
+        }
+      };
+      $("sync-now").onclick = () => {
+        if (state.offline) return;
+        updateSyncUI("↓ pulling…");
+        setTimeout(() => updateSyncUI("↑0 · ↓ synced"), 450);
+      };
+      $("test-perm").onclick = () => {
+        $("perm-out").textContent = "✓ Verified PAT · paper-db-dev · Project #9";
+      };
+
+      if (!("commandForElement" in HTMLButtonElement.prototype)) {
+        $("open-settings").onclick = () => $("settings-dlg").showModal();
+        $("sync-trigger").onclick = () => $("sync-dlg").showModal();
+        $("close-sync").onclick = () => $("sync-dlg").close();
+        $("close-preview").onclick = () => $("preview-dlg").close();
       }
 
-      ta.addEventListener("paste", (e) => {
-        const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-        if (img) { e.preventDefault(); addImageFile(img.getAsFile()); }
-      });
-
-      $("btn-attach").onclick = () => $("file-attach").click();
-      $("file-attach").onchange = (e) => { if (e.target.files?.[0]) addImageFile(e.target.files[0]); };
-
-      $("open-preview").onclick = () => {
-        $("preview-pre").textContent = JSON.stringify({
-          issue: { repo: "chuanqisun/paper-db-dev", title: d.title, body: d.body, labels: d.labels },
-          crossRefs: extractRefs(d.body).map((n) => `#${n}`),
-          mediaUploads: d.attachments.map((a) => `assets/2026/12/${a.name}`),
-          fields: {
-            Status: d.status,
-            ...(d.cat === "Paper" ? { DOI: d.doi, "Published on": d.pub } : {}),
-            ...(d.cat === "Tech" || d.cat === "Inspiration" ? { Link: d.link } : {}),
-            ...(d.cat === "UROP" ? { Size: d.size, Domains: d.domains, Mission: d.mission, Creative: d.creative } : {})
-          }
-        }, null, 2);
-        $("preview-dlg").showModal();
-      };
-      $("commit-create").onclick = commitDraft;
-    }
-
-    function commitDraft() {
-      $("preview-dlg").close();
-      const d = state.draft;
-      const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
-      const created = {
-        number: nextNum, title: d.title || "Untitled", status: d.status,
-        labels: [...d.labels], body: d.body, link: d.link, doi: d.doi, pub: d.pub,
-        domains: d.cat === "UROP" ? [...d.domains] : [], size: d.cat === "UROP" ? d.size : "",
-        mission: d.cat === "UROP" ? d.mission : null, creative: d.cat === "UROP" ? d.creative : null,
-        sync: "pending"
-      };
-      ITEMS.unshift(created);
-      state.selectedNum = nextNum;
-      state.detailMode = "read";
-      state.outgoing += 1;
-      $("omnibox-input").value = "";
       renderAll();
-
-      if (!state.offline) {
-        setTimeout(() => {
-          created.sync = "synced";
-          state.outgoing = Math.max(0, state.outgoing - 1);
-          renderAll();
-        }, 850);
-      }
-    }
-
-    /* =========================================================
-       Omnibox & Global Mod+P Keyboard Navigation
-       ========================================================= */
-    const omni = $("omnibox-input");
-    omni.addEventListener("focus", openQuickMenu);
-    omni.addEventListener("input", () => { state.menuActiveIdx = 0; openQuickMenu(); });
-    omni.addEventListener("blur", () => { setTimeout(closeQuickMenu, 120); });
-    omni.addEventListener("keydown", (e) => {
-      if (!state.menuOpen && (e.key === "ArrowDown" || e.key === "Enter")) { openQuickMenu(); return; }
-      if (!state.menuOpen) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        state.menuActiveIdx = (state.menuActiveIdx + 1) % state.menuOptions.length;
-        renderQuickMenu();
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        state.menuActiveIdx = (state.menuActiveIdx - 1 + state.menuOptions.length) % state.menuOptions.length;
-        renderQuickMenu();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        executeMenuOption(state.menuOptions[state.menuActiveIdx]);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        closeQuickMenu();
-        omni.blur();
-      }
-    });
-
-    // Global Mod+P (Cmd+P / Ctrl+P) works everywhere — even while typing in fields!
-    document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        omni.focus();
-        omni.select();
-        openQuickMenu();
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && state.detailMode === "create") {
-        e.preventDefault();
-        commitDraft();
-        return;
-      }
-      if (e.key === "Escape" && state.detailMode === "create" && !state.menuOpen && !state.hashSession) {
-        state.detailMode = "read";
-        renderAll();
-        return;
-      }
-
-      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
-      if (inField) return;
-
-      if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
-        e.preventDefault();
-        const rows = getFilteredItems();
-        if (!rows.length) return;
-        const cur = rows.findIndex((r) => r.number === state.selectedNum);
-        const delta = (e.key === "ArrowDown" || e.key === "j") ? 1 : -1;
-        state.detailMode = "read";
-        state.selectedNum = rows[cur < 0 ? 0 : (cur + delta + rows.length) % rows.length].number;
-        renderAll();
-      }
-    });
-
-    window.addEventListener("resize", () => { if (state.menuOpen) positionMenuFallback(); });
-
-    $("status-filter").onchange = (e) => { state.statusFilter = e.target.value; renderAll(); };
-    $("dlg-confirm").onclick = commitDraft;
-    $("toggle-offline").onclick = () => {
-      state.offline = !state.offline;
-      $("toggle-offline").textContent = state.offline ? "Go Online (Resume Sync)" : "Simulate Offline";
-      if (!state.offline && state.outgoing > 0) {
-        updateSyncUI(`↑${state.outgoing} resuming…`);
-        setTimeout(() => {
-          ITEMS.forEach((i) => { i.sync = "synced"; });
-          state.outgoing = 0;
-          renderAll();
-        }, 700);
-      } else {
-        updateSyncUI();
-      }
-    };
-    $("sync-now").onclick = () => {
-      if (state.offline) return;
-      updateSyncUI("↓ pulling…");
-      setTimeout(() => updateSyncUI("↑0 · ↓ synced"), 450);
-    };
-    $("test-perm").onclick = () => { $("perm-out").textContent = "✓ Verified PAT · paper-db-dev · Project #9"; };
-
-    if (!("commandForElement" in HTMLButtonElement.prototype)) {
-      $("open-settings").onclick = () => $("settings-dlg").showModal();
-      $("sync-trigger").onclick = () => $("sync-dlg").showModal();
-      $("close-sync").onclick = () => $("sync-dlg").close();
-      $("close-preview").onclick = () => $("preview-dlg").close();
-    }
-
-    renderAll();
-  </script>
-</body>
+    </script>
+  </body>
 </html>

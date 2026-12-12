@@ -97,7 +97,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
       const url = URL.createObjectURL(new Blob([copy], { type: "application/x-sqlite3" }));
       const a = document.createElement("a");
       a.href = url;
-      a.download = `catch-${new Date().toISOString().slice(0, 10)}.sqlite3`;
+      a.download = `database-${new Date().toISOString().slice(0, 10)}.sqlite3`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return `Exported ${formatBytes(bytes.byteLength)}`;

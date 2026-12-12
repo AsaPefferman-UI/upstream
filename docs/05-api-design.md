@@ -1,4 +1,4 @@
-# GitHub GraphQL API Design & Live Verification (`catch`)
+# GitHub GraphQL API Design & Live Verification (`Upstream`)
 
 > **Scope:** Complete GitHub GraphQL API contract, live verification results against the development environment (`chuanqisun/paper-db-dev` + Project `#9`), category-to-mutation mapping, client-side indexing strategy, and browser integration guidelines.
 >
@@ -10,38 +10,39 @@
 
 ### 1.1 Environment & Auth Check
 
-| Check | Dev Value / Result | Status |
-| --- | --- | --- |
-| Endpoint | `https://api.github.com/graphql` | Verified |
-| Authenticated Viewer | `chuanqisun` (`MDQ6VXNlcjE4OTUyODk=`) | Verified |
-| Token Type & Scopes | Classic PAT (`x-oauth-scopes: project, repo`) | Verified |
-| Dev Repository | `chuanqisun/paper-db-dev` (`R_kgDOWQMwxw`) | Verified |
-| Repo `hasIssuesEnabled` | `true` | Pass |
-| Repo `viewerPermission` | `ADMIN` (`viewerCanAdminister: true`) | Pass |
-| Repo `isPrivate` | `true` (synced to match prod `paper-db`) | Pass |
-| Repo `isArchived` | `false` | Pass |
-| Dev Project | `Kanban [DEV]` (`#9`, `PVT_kwHOABzrec4BviOr`) | Verified |
-| Project `viewerCanUpdate` | `true` (`public: false`, `closed: false`) | Pass |
-| Project Linked Repos | `1` (`chuanqisun/paper-db-dev` — synced via `linkProjectV2ToRepository`) | Pass |
-| Repo Labels | `14` (exact 1:1 parity with prod `paper-db`) | Pass |
-| Project Items (after test cleanup) | `0` (repo issues: `0`) | Clean |
+| Check                              | Dev Value / Result                                                       | Status   |
+| ---------------------------------- | ------------------------------------------------------------------------ | -------- |
+| Endpoint                           | `https://api.github.com/graphql`                                         | Verified |
+| Authenticated Viewer               | `chuanqisun` (`MDQ6VXNlcjE4OTUyODk=`)                                    | Verified |
+| Token Type & Scopes                | Classic PAT (`x-oauth-scopes: project, repo`)                            | Verified |
+| Dev Repository                     | `chuanqisun/paper-db-dev` (`R_kgDOWQMwxw`)                               | Verified |
+| Repo `hasIssuesEnabled`            | `true`                                                                   | Pass     |
+| Repo `viewerPermission`            | `ADMIN` (`viewerCanAdminister: true`)                                    | Pass     |
+| Repo `isPrivate`                   | `true` (synced to match prod `paper-db`)                                 | Pass     |
+| Repo `isArchived`                  | `false`                                                                  | Pass     |
+| Dev Project                        | `Kanban [DEV]` (`#9`, `PVT_kwHOABzrec4BviOr`)                            | Verified |
+| Project `viewerCanUpdate`          | `true` (`public: false`, `closed: false`)                                | Pass     |
+| Project Linked Repos               | `1` (`chuanqisun/paper-db-dev` — synced via `linkProjectV2ToRepository`) | Pass     |
+| Repo Labels                        | `14` (exact 1:1 parity with prod `paper-db`)                             | Pass     |
+| Project Items (after test cleanup) | `0` (repo issues: `0`)                                                   | Clean    |
 
 ### 1.2 Project #9 Field & View Parity vs. Production Schema (`01-mapping-project.md`)
 
 All **20 fields** on Dev Project `#9` match Production Project `#7` in name, `dataType`, and option definitions (option IDs also match because `#9` was copied from `#7`, though the app must always resolve IDs dynamically at bootstrap):
 
-| Field | Data Type | Dev Field ID | Options / Schema Match |
-| --- | --- | --- | --- |
-| **Status** | `SINGLE_SELECT` | `PVTSSF_lAHOABzrec4BviOrzhtiHfk` | Exact match: `Todo`, `In Progress`, `Reference`, `Done` |
-| **Size** | `SINGLE_SELECT` | `PVTSSF_lAHOABzrec4BviOrzhtiHhU` | Exact match: `S`, `M`, `L` |
-| **Domains** | `MULTI_SELECT` | `PVTMSF_lAHOABzrec4BviOrzhtiHhc` | Exact match: `Art`, `Fab`, `EE`, `GenAI`, `CV`, `CS`, `NLP`, `UI/UX`, `Team` |
-| **Mission** | `NUMBER` | `PVTF_lAHOABzrec4BviOrzhtiHhg` | Exact match |
-| **Creative** | `NUMBER` | `PVTF_lAHOABzrec4BviOrzhtiHhk` | Exact match |
-| **DOI** | `TEXT` | `PVTF_lAHOABzrec4BviOrzhtiHg8` | Exact match |
-| **Published on** | `TEXT` | `PVTF_lAHOABzrec4BviOrzhtiHhE` | Exact match |
-| **Link** | `TEXT` | `PVTF_lAHOABzrec4BviOrzhtiHhI` | Exact match |
+| Field            | Data Type       | Dev Field ID                     | Options / Schema Match                                                       |
+| ---------------- | --------------- | -------------------------------- | ---------------------------------------------------------------------------- |
+| **Status**       | `SINGLE_SELECT` | `PVTSSF_lAHOABzrec4BviOrzhtiHfk` | Exact match: `Todo`, `In Progress`, `Reference`, `Done`                      |
+| **Size**         | `SINGLE_SELECT` | `PVTSSF_lAHOABzrec4BviOrzhtiHhU` | Exact match: `S`, `M`, `L`                                                   |
+| **Domains**      | `MULTI_SELECT`  | `PVTMSF_lAHOABzrec4BviOrzhtiHhc` | Exact match: `Art`, `Fab`, `EE`, `GenAI`, `CV`, `CS`, `NLP`, `UI/UX`, `Team` |
+| **Mission**      | `NUMBER`        | `PVTF_lAHOABzrec4BviOrzhtiHhg`   | Exact match                                                                  |
+| **Creative**     | `NUMBER`        | `PVTF_lAHOABzrec4BviOrzhtiHhk`   | Exact match                                                                  |
+| **DOI**          | `TEXT`          | `PVTF_lAHOABzrec4BviOrzhtiHg8`   | Exact match                                                                  |
+| **Published on** | `TEXT`          | `PVTF_lAHOABzrec4BviOrzhtiHhE`   | Exact match                                                                  |
+| **Link**         | `TEXT`          | `PVTF_lAHOABzrec4BviOrzhtiHhI`   | Exact match                                                                  |
 
 **Observed View Discrepancies (app must handle defensively):**
+
 1. **Leading whitespace in view name:** Dev view `#2` is named `" Research"` (leading space) with `filter: "label:Research"`.
 2. **Case difference in filter:** Dev view `#4` (`Inspiration`) has `filter: "label:inspiration"` (lowercase, same as prod).
 3. **Different view numbers between Dev and Prod:** e.g., `Paper` is view `#7` in Dev vs. `#2` in Prod; `UROP` is `#3` in Dev vs. `#13` in Prod.
@@ -63,7 +64,7 @@ All missing setup items on `chuanqisun/paper-db-dev` and Project `#9` were porte
 ```mermaid
 sequenceDiagram
     actor User
-    participant App as Catch Web App (Browser)
+    participant App as Upstream Web App (Browser)
     participant Cache as In-Memory Item Index
     participant GH as GitHub GraphQL API
 
@@ -103,6 +104,7 @@ sequenceDiagram
 ```
 
 **Why 3 sequential write requests (not 2)?**
+
 - We live-tested passing `projectV2Ids: [projectId]` inside `CreateIssueInput`. Although accepted without error, `createIssue.issue.projectItems.nodes` returned `[]` immediately (asynchronous server-side attachment), meaning you do **not** get `item.id` or `item.fullDatabaseId` back to run field updates.
 - Therefore, the reliable write pipeline is strictly:
   1. `createIssue` → `issue.id`, `issue.number`, `issue.url`
@@ -114,6 +116,7 @@ sequenceDiagram
 ## 3. GraphQL Operations Reference
 
 All requests go to:
+
 - **URL:** `https://api.github.com/graphql`
 - **Method:** `POST`
 - **Headers:**
@@ -121,7 +124,7 @@ All requests go to:
   Authorization: Bearer <GITHUB_PAT>
   Content-Type: application/json
   ```
-  *(Do **not** set `User-Agent` in browser `fetch()` — it is a forbidden header in Fetch API and browsers ignore or strip it.)*
+  _(Do **not** set `User-Agent` in browser `fetch()` — it is a forbidden header in Fetch API and browsers ignore or strip it.)_
 
 ---
 
@@ -229,8 +232,8 @@ query Bootstrap($owner: String!, $repo: String!, $projectNumber: Int!) {
 
 ```ts
 export interface BootstrapVars {
-  owner: string;         // e.g. "chuanqisun"
-  repo: string;          // e.g. "paper-db-dev"
+  owner: string; // e.g. "chuanqisun"
+  repo: string; // e.g. "paper-db-dev"
   projectNumber: number; // e.g. 9
 }
 ```
@@ -325,9 +328,7 @@ export interface BootstrapVars {
           ]
         },
         "views": {
-          "nodes": [
-            { "id": "PVTV_lAHOABzrec4BviOrzgM-GvU", "name": "Paper", "number": 7, "layout": "TABLE_LAYOUT", "filter": "label:Paper" }
-          ]
+          "nodes": [{ "id": "PVTV_lAHOABzrec4BviOrzgM-GvU", "name": "Paper", "number": 7, "layout": "TABLE_LAYOUT", "filter": "label:Paper" }]
         }
       }
     }
@@ -336,12 +337,13 @@ export interface BootstrapVars {
 ```
 
 **Permission Verification Rules (client-side checks after Bootstrap):**
+
 1. **Valid Token:** HTTP 200 and `viewer.login` present.
 2. **Repo Write Permission:**
    - `repository !== null`
    - `repository.hasIssuesEnabled === true`
    - `repository.isArchived === false`
-   - `["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"].includes(repository.viewerPermission)` for creating issues (note: creating *labels* requires `"WRITE"`, `"MAINTAIN"`, or `"ADMIN"`).
+   - `["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"].includes(repository.viewerPermission)` for creating issues (note: creating _labels_ requires `"WRITE"`, `"MAINTAIN"`, or `"ADMIN"`).
 3. **Project Write Permission:**
    - `repositoryOwner?.projectV2 !== null`
    - `projectV2.closed === false`
@@ -470,6 +472,7 @@ export interface ProjectItemsPageVars {
 ```
 
 **Verified Performance & Cost:**
+
 - Latency: `~249 ms` per page.
 - Rate-limit cost: **`2` points per page** (`nodeCount: 4100` for `first: 100` × `labels(first: 20)` + `fieldValues(first: 20)`).
 - Keep `labels(first: 20)` and `fieldValues(first: 20)` (NOT `50`) to stay well under GitHub's per-query node limit and keep query cost low.
@@ -602,7 +605,7 @@ export interface CreateIssueInput {
   repositoryId: string; // e.g. "R_kgDOWQMwxw"
   title: string;
   body?: string;
-  labelIds?: string[];  // Node IDs of existing repo labels
+  labelIds?: string[]; // Node IDs of existing repo labels
 }
 ```
 
@@ -615,15 +618,13 @@ export interface CreateIssueInput {
       "issue": {
         "id": "I_kwDOWQMwx88AAAABnrtQ1A",
         "number": 1,
-        "title": "[API Test] Catch Verification",
+        "title": "[API Test] Upstream Verification",
         "body": "Body text...",
         "url": "https://github.com/chuanqisun/paper-db-dev/issues/1",
         "state": "OPEN",
         "createdAt": "2026-12-12T01:50:09Z",
         "labels": {
-          "nodes": [
-            { "id": "LA_kwDOWQMwx88AAAADITen5w", "name": "catch-api-test-tmp", "color": "087ef3" }
-          ]
+          "nodes": [{ "id": "LA_kwDOWQMwx88AAAADITen5w", "name": "upstream-api-test-tmp", "color": "087ef3" }]
         }
       }
     }
@@ -685,15 +686,15 @@ export interface AddProjectV2ItemByIdInput {
 
 ```ts
 export type ProjectV2FieldValue =
-  | { singleSelectOptionId: string }   // SINGLE_SELECT (Status, Size)
+  | { singleSelectOptionId: string } // SINGLE_SELECT (Status, Size)
   | { multiSelectOptionIds: string[] } // MULTI_SELECT  (Domains) — native, no beta header!
-  | { text: string }                   // TEXT          (Link, DOI, Published on)
-  | { number: number }                 // NUMBER        (Mission, Creative)
-  | { date: string }                   // DATE          (ISO 8601, unused currently)
-  | { iterationId: string };           // ITERATION     (unused currently)
+  | { text: string } // TEXT          (Link, DOI, Published on)
+  | { number: number } // NUMBER        (Mission, Creative)
+  | { date: string } // DATE          (ISO 8601, unused currently)
+  | { iterationId: string }; // ITERATION     (unused currently)
 ```
 
-Because `catch` sets 1–8 custom fields per item depending on category, **dynamically generate a single GraphQL mutation using aliases** (`f0`, `f1`, …, `fN`) so all field updates execute in **1 HTTP request**.
+Because `Upstream` sets 1–8 custom fields per item depending on category, **dynamically generate a single GraphQL mutation using aliases** (`f0`, `f1`, …, `fN`) so all field updates execute in **1 HTTP request**.
 
 **Dynamic Batch Mutation Builder Pattern:**
 
@@ -730,19 +731,49 @@ export function buildBatchFieldUpdate(
 
 ```graphql
 mutation BatchUpdateFields(
-  $projectId: ID!,
-  $itemId: ID!,
-  $f0: ID!, $v0: ProjectV2FieldValue!,
-  $f1: ID!, $v1: ProjectV2FieldValue!,
-  $f2: ID!, $v2: ProjectV2FieldValue!,
-  $f3: ID!, $v3: ProjectV2FieldValue!,
-  $f4: ID!, $v4: ProjectV2FieldValue!
+  $projectId: ID!
+  $itemId: ID!
+  $f0: ID!
+  $v0: ProjectV2FieldValue!
+  $f1: ID!
+  $v1: ProjectV2FieldValue!
+  $f2: ID!
+  $v2: ProjectV2FieldValue!
+  $f3: ID!
+  $v3: ProjectV2FieldValue!
+  $f4: ID!
+  $v4: ProjectV2FieldValue!
 ) {
-  u0: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f0, value: $v0 }) { projectV2Item { id updatedAt } }
-  u1: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f1, value: $v1 }) { projectV2Item { id updatedAt } }
-  u2: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f2, value: $v2 }) { projectV2Item { id updatedAt } }
-  u3: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f3, value: $v3 }) { projectV2Item { id updatedAt } }
-  u4: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f4, value: $v4 }) { projectV2Item { id updatedAt } }
+  u0: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f0, value: $v0 }) {
+    projectV2Item {
+      id
+      updatedAt
+    }
+  }
+  u1: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f1, value: $v1 }) {
+    projectV2Item {
+      id
+      updatedAt
+    }
+  }
+  u2: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f2, value: $v2 }) {
+    projectV2Item {
+      id
+      updatedAt
+    }
+  }
+  u3: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f3, value: $v3 }) {
+    projectV2Item {
+      id
+      updatedAt
+    }
+  }
+  u4: updateProjectV2ItemFieldValue(input: { projectId: $projectId, itemId: $itemId, fieldId: $f4, value: $v4 }) {
+    projectV2Item {
+      id
+      updatedAt
+    }
+  }
 }
 ```
 
@@ -775,7 +806,7 @@ export interface ClearProjectV2ItemFieldValueInput {
 }
 ```
 
-*(Verified live on both `Size` (`SINGLE_SELECT`) and `Domains` (`MULTI_SELECT`) in `323 ms`. Setting `value: { multiSelectOptionIds: [] }` also succeeds in `207 ms`.)*
+_(Verified live on both `Size` (`SINGLE_SELECT`) and `Domains` (`MULTI_SELECT`) in `323 ms`. Setting `value: { multiSelectOptionIds: [] }` also succeeds in `207 ms`.)_
 
 ---
 
@@ -815,7 +846,7 @@ export interface UpdateIssueInput {
 }
 ```
 
-*(Verified live in `451 ms`.)*
+_(Verified live in `451 ms`.)_
 
 ---
 
@@ -842,12 +873,12 @@ mutation CreateLabel($input: CreateLabelInput!) {
 export interface CreateLabelInput {
   repositoryId: string;
   name: string;
-  color: string;        // 6-char hex WITHOUT leading '#', e.g. "087ef3"
+  color: string; // 6-char hex WITHOUT leading '#', e.g. "087ef3"
   description?: string;
 }
 ```
 
-*(Verified live in `281 ms`. Note: requires repo `WRITE`/`ADMIN` permission.)*
+_(Verified live in `281 ms`. Note: requires repo `WRITE`/`ADMIN` permission.)_
 
 ---
 
@@ -865,10 +896,48 @@ query GetProjectItem($itemId: ID!) {
       fieldValues(first: 20) {
         nodes {
           __typename
-          ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { id name } } }
-          ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { id name } } }
-          ... on ProjectV2ItemFieldSingleSelectValue { name optionId field { ... on ProjectV2FieldCommon { id name } } }
-          ... on ProjectV2ItemFieldMultiSelectValue { value options { id name color } field { ... on ProjectV2FieldCommon { id name } } }
+          ... on ProjectV2ItemFieldTextValue {
+            text
+            field {
+              ... on ProjectV2FieldCommon {
+                id
+                name
+              }
+            }
+          }
+          ... on ProjectV2ItemFieldNumberValue {
+            number
+            field {
+              ... on ProjectV2FieldCommon {
+                id
+                name
+              }
+            }
+          }
+          ... on ProjectV2ItemFieldSingleSelectValue {
+            name
+            optionId
+            field {
+              ... on ProjectV2FieldCommon {
+                id
+                name
+              }
+            }
+          }
+          ... on ProjectV2ItemFieldMultiSelectValue {
+            value
+            options {
+              id
+              name
+              color
+            }
+            field {
+              ... on ProjectV2FieldCommon {
+                id
+                name
+              }
+            }
+          }
         }
       }
     }
@@ -922,13 +991,11 @@ mutation DeleteLabel($id: ID!) {
 
 ```ts
 export function buildProjectItemUrl(
-  projectUrl: string,        // e.g. "https://github.com/users/chuanqisun/projects/9"
+  projectUrl: string, // e.g. "https://github.com/users/chuanqisun/projects/9"
   itemFullDatabaseId: string | null, // e.g. "338668075"
-  viewNumber?: number,       // e.g. 7 (resolved dynamically from Bootstrap views!)
+  viewNumber?: number, // e.g. 7 (resolved dynamically from Bootstrap views!)
 ): string {
-  const base = viewNumber != null
-    ? `${projectUrl}/views/${viewNumber}`
-    : projectUrl;
+  const base = viewNumber != null ? `${projectUrl}/views/${viewNumber}` : projectUrl;
 
   if (!itemFullDatabaseId) return base;
   return `${base}?pane=issue&itemId=${encodeURIComponent(itemFullDatabaseId)}`;
@@ -947,17 +1014,18 @@ export function buildProjectItemUrl(
 
 Derived from [`02-current-schema.md`](./02-current-schema.md) and [`01-mapping-project.md`](./01-mapping-project.md). Every item in all 6 categories creates a GitHub **Issue** (`title`, `body`, `labelIds`) and attaches it to the Project (`addProjectV2ItemById`), then runs a **single aliased batch** of `updateProjectV2ItemFieldValue` calls for the populated fields below:
 
-| Category | Required Label(s) | Typical Extra Labels | Target View Filter | Default `Status` | Allowed `Status` | Custom Fields & Value Types |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Research** | `Research` | Optional ad-hoc | `label:Research` | `Todo` (or `Reference`) | `Todo`, `In Progress`, `Reference`, `Done` | `Status` (`singleSelectOptionId`) |
-| **UROP** | `UROP` | `Idea` (default pre-selected, toggleable) + optional | `label:UROP` | `Reference` | `Reference`, `Done` | `Status` (`singleSelectOptionId`), `Size` (`singleSelectOptionId`: `S`/`M`/`L`), `Domains` (`multiSelectOptionIds`: `string[]`), `Mission` (`number`: `1..5`), `Creative` (`number`: `1..5`) |
-| **Inspiration** | `Inspiration` | Optional ad-hoc | `label:inspiration` | `Reference` | `Reference`, `Done` | `Status` (`singleSelectOptionId`), `Link` (`text`: URL) |
-| **Idea** | `Idea` | Optional ad-hoc | `label:Idea` | `Reference` | `Reference`, `Done` | `Status` (`singleSelectOptionId`), optional `Link` (`text`) if user pastes a URL |
-| **Tech** | `Tech` | Optional ad-hoc | `label:Tech` | `Reference` | `Reference`, `Done` | `Status` (`singleSelectOptionId`), `Link` (`text`: URL) |
-| **Paper** | `Paper` | Optional ad-hoc | `label:Paper` | `Reference` | `Reference` (always) | `Status` (`singleSelectOptionId`), `DOI` (`text`: full canonical URL, e.g. `https://doi.org/...`), `Published on` (`text`: `YYYY-MM-DD` or `YYYY`) |
+| Category        | Required Label(s) | Typical Extra Labels                                 | Target View Filter  | Default `Status`        | Allowed `Status`                           | Custom Fields & Value Types                                                                                                                                                                  |
+| --------------- | ----------------- | ---------------------------------------------------- | ------------------- | ----------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Research**    | `Research`        | Optional ad-hoc                                      | `label:Research`    | `Todo` (or `Reference`) | `Todo`, `In Progress`, `Reference`, `Done` | `Status` (`singleSelectOptionId`)                                                                                                                                                            |
+| **UROP**        | `UROP`            | `Idea` (default pre-selected, toggleable) + optional | `label:UROP`        | `Reference`             | `Reference`, `Done`                        | `Status` (`singleSelectOptionId`), `Size` (`singleSelectOptionId`: `S`/`M`/`L`), `Domains` (`multiSelectOptionIds`: `string[]`), `Mission` (`number`: `1..5`), `Creative` (`number`: `1..5`) |
+| **Inspiration** | `Inspiration`     | Optional ad-hoc                                      | `label:inspiration` | `Reference`             | `Reference`, `Done`                        | `Status` (`singleSelectOptionId`), `Link` (`text`: URL)                                                                                                                                      |
+| **Idea**        | `Idea`            | Optional ad-hoc                                      | `label:Idea`        | `Reference`             | `Reference`, `Done`                        | `Status` (`singleSelectOptionId`), optional `Link` (`text`) if user pastes a URL                                                                                                             |
+| **Tech**        | `Tech`            | Optional ad-hoc                                      | `label:Tech`        | `Reference`             | `Reference`, `Done`                        | `Status` (`singleSelectOptionId`), `Link` (`text`: URL)                                                                                                                                      |
+| **Paper**       | `Paper`           | Optional ad-hoc                                      | `label:Paper`       | `Reference`             | `Reference` (always)                       | `Status` (`singleSelectOptionId`), `DOI` (`text`: full canonical URL, e.g. `https://doi.org/...`), `Published on` (`text`: `YYYY-MM-DD` or `YYYY`)                                           |
 
 **Field-specific validation notes:**
-- **`Mission` & `Creative` (`NUMBER`):** Legacy prod items used `99` as an unset sentinel; per `02-current-schema.md`, the `catch` UI should constrain scores to integers **`1–5`** and **omit** the mutation if unset (leaving the field blank rather than writing `99`).
+
+- **`Mission` & `Creative` (`NUMBER`):** Legacy prod items used `99` as an unset sentinel; per `02-current-schema.md`, the `Upstream` UI should constrain scores to integers **`1–5`** and **omit** the mutation if unset (leaving the field blank rather than writing `99`).
 - **`DOI` (`TEXT`):** Store the full canonical URL (e.g., `https://doi.org/10.1145/...` or `https://arxiv.org/abs/...`), not a bare DOI string.
 - **`Published on` (`TEXT`):** Plain text field (NOT `DATE`), accepting either `YYYY-MM-DD` or `YYYY`.
 - **Omit empty fields:** Never send `updateProjectV2ItemFieldValue` with empty text `""` or empty `multiSelectOptionIds: []` on create — simply omit that field from the batch mutation. Use `clearProjectV2ItemFieldValue` only when editing an existing item to unset a field.
@@ -977,22 +1045,24 @@ Derived from [`02-current-schema.md`](./02-current-schema.md) and [`01-mapping-p
 ### 5.2 Duplicate Detection & Search: Client-Side Index vs. GitHub `search(type: ISSUE)`
 
 We live-tested both approaches on a newly created issue containing:
+
 - a unique token in `title`,
 - a URL in `body` (`https://example.org/body-...`),
 - a URL **only** in the ProjectV2 `Link` field (`https://example.com/field-...`),
 - a DOI **only** in the ProjectV2 `DOI` field (`https://doi.org/10.1145/...`).
 
-| Capability | Client-Side Index (`projectV2.items` paginated) | GitHub `search(type: ISSUE)` |
-| --- | --- | --- |
-| Finds URL in Project `Link` field | **Yes** | **No** (0 hits — not indexed!) |
-| Finds DOI in Project `DOI` field | **Yes** | **No** (0 hits — not indexed!) |
-| Finds URL / text in Issue `body` | **Yes** | Yes (after 3–8 s delay) |
-| Finds keywords in Issue `title` | **Yes** | Yes (after 3–8 s delay) |
-| Catches item created 1 second ago | **Yes** (via optimistic local append) | **No** (0 hits at t=2 s; indexed by t=8 s) |
-| Latency per keystroke | **< 5 ms** (local memory) | ~490 ms + rate-limit pressure |
-| API Cost (418 prod items) | **~10 points once** (~1.2 s total) | 1 pt per search query (30 req/min search secondary limit!) |
+| Capability                        | Client-Side Index (`projectV2.items` paginated) | GitHub `search(type: ISSUE)`                               |
+| --------------------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
+| Finds URL in Project `Link` field | **Yes**                                         | **No** (0 hits — not indexed!)                             |
+| Finds DOI in Project `DOI` field  | **Yes**                                         | **No** (0 hits — not indexed!)                             |
+| Finds URL / text in Issue `body`  | **Yes**                                         | Yes (after 3–8 s delay)                                    |
+| Finds keywords in Issue `title`   | **Yes**                                         | Yes (after 3–8 s delay)                                    |
+| Catches item created 1 second ago | **Yes** (via optimistic local append)           | **No** (0 hits at t=2 s; indexed by t=8 s)                 |
+| Latency per keystroke             | **< 5 ms** (local memory)                       | ~490 ms + rate-limit pressure                              |
+| API Cost (418 prod items)         | **~10 points once** (~1.2 s total)              | 1 pt per search query (30 req/min search secondary limit!) |
 
 **Decision:**
+
 - **Primary mechanism:** Paginate `projectV2.items` once after Bootstrap (and on manual refresh) into an in-memory client-side index. Normalize URLs (strip trailing slash, lowercase host, normalize `http://dx.doi.org/` / `https://dl.acm.org/doi/` / `https://doi.org/` DOI suffixes) so pasting any variant of a paper URL or web link flags exact and fuzzy duplicates instantaneously.
 - **Keep index fresh without re-fetching:** Because `projectV2.items` has **1–2 seconds of eventual consistency lag** (live-verified: `totalCount` returned `0` immediately after `addProjectV2ItemById` and `1` at `+2000 ms`; similarly stale immediately after `deleteProjectV2Item`), **optimistically append** each newly created item directly into the in-memory index from the mutation results rather than immediately re-querying `projectV2.items`.
 
@@ -1025,7 +1095,7 @@ access-control-max-age: 86400
 - **Readable headers in browser JS:** `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`, and `X-OAuth-Scopes` are all exposed via `Access-Control-Expose-Headers`.
 - **Forbidden header gotcha:** Do **not** set `User-Agent` in browser `fetch()`; only send `Authorization` and `Content-Type: application/json`.
 - **PAT storage & scope hygiene:**
-  - Store `{ token, owner, repo, projectNumber }` in `localStorage` under a dedicated namespace key (e.g. `catch.github.config.v1`).
+  - Store `{ token, owner, repo, projectNumber }` in `localStorage` under a dedicated namespace key (e.g. `github.config.v1`).
   - Never log the PAT to `console`, never include it in error telemetry or URL query strings, and provide a clear "Disconnect / Clear Token" button in settings.
   - Document required token permissions clearly in the Settings dialog:
     - **Classic PAT:** `repo` + `project` scopes.
@@ -1033,11 +1103,11 @@ access-control-max-age: 86400
 
 ### 5.5 Error Handling & Partial-Failure Recovery
 
-| Failure Condition | HTTP Status | Response Shape | Client Handling |
-| --- | --- | --- | --- |
-| Invalid / expired / revoked PAT | `401` | `{ "message": "Bad credentials", "status": "401" }` (REST-style JSON, **not** `errors[]`) | Surface clear auth error and open Settings dialog. |
-| Rate limited / secondary abuse limit | `403` / `429` | `{ "message": "..." }` + `Retry-After` or `X-RateLimit-Reset` header | Display countdown using `Retry-After` / `X-RateLimit-Reset`; do not tight-loop retry. |
-| Wrong `repo` or `projectNumber` | `200` | `data.repository: null` or `projectV2: null` + `errors[].type === "NOT_FOUND"` with `errors[].path` | Inspect `errors[].path` to tell the user specifically whether the **repo** or **project number** wasn't found. |
-| Missing token scope | `200` | `errors[].type === "INSUFFICIENT_SCOPES"` or `viewerCanUpdate: false` / `viewerPermission: "READ"` | Show exact missing permission (Repo Issues write vs. Project write). |
-| Partial write failure (e.g. `createIssue` succeeded, `addProjectV2ItemById` or `BatchUpdateFields` failed) | `200` with `errors[]` or network error | Partial `data` + `errors[]` | **Never silently retry `createIssue`** (would create duplicate issues!). Persist the created `issue.id` and `item.id` in the submission state so clicking "Retry" resumes only the failed step (attach or field updates), and link to `issue.url` so the user stays in control. |
-| Label already exists (`createLabel` race) | `200` | `errors[].type === "UNPROCESSABLE"` | Re-fetch repo labels (or match case-insensitively before calling `createLabel`). |
+| Failure Condition                                                                                          | HTTP Status                            | Response Shape                                                                                      | Client Handling                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invalid / expired / revoked PAT                                                                            | `401`                                  | `{ "message": "Bad credentials", "status": "401" }` (REST-style JSON, **not** `errors[]`)           | Surface clear auth error and open Settings dialog.                                                                                                                                                                                                                              |
+| Rate limited / secondary abuse limit                                                                       | `403` / `429`                          | `{ "message": "..." }` + `Retry-After` or `X-RateLimit-Reset` header                                | Display countdown using `Retry-After` / `X-RateLimit-Reset`; do not tight-loop retry.                                                                                                                                                                                           |
+| Wrong `repo` or `projectNumber`                                                                            | `200`                                  | `data.repository: null` or `projectV2: null` + `errors[].type === "NOT_FOUND"` with `errors[].path` | Inspect `errors[].path` to tell the user specifically whether the **repo** or **project number** wasn't found.                                                                                                                                                                  |
+| Missing token scope                                                                                        | `200`                                  | `errors[].type === "INSUFFICIENT_SCOPES"` or `viewerCanUpdate: false` / `viewerPermission: "READ"`  | Show exact missing permission (Repo Issues write vs. Project write).                                                                                                                                                                                                            |
+| Partial write failure (e.g. `createIssue` succeeded, `addProjectV2ItemById` or `BatchUpdateFields` failed) | `200` with `errors[]` or network error | Partial `data` + `errors[]`                                                                         | **Never silently retry `createIssue`** (would create duplicate issues!). Persist the created `issue.id` and `item.id` in the submission state so clicking "Retry" resumes only the failed step (attach or field updates), and link to `issue.url` so the user stays in control. |
+| Label already exists (`createLabel` race)                                                                  | `200`                                  | `errors[].type === "UNPROCESSABLE"`                                                                 | Re-fetch repo labels (or match case-insensitively before calling `createLabel`).                                                                                                                                                                                                |

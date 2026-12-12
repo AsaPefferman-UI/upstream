@@ -1,295 +1,637 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <title>Concept A — Dual-Mode Workbench | catch</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #000000;
-      --bg-subtle: #0b0b0b;
-      --bg-hover: #161616;
-      --fg: #f5f5f5;
-      --fg-muted: #8a8a8a;
-      --fg-dim: #525252;
-      --line: #202020;
-      --line-strong: #3a3a3a;
-      --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
-      --accent-fg: #ffffff;
-      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-      --xs: 11px; --sm: 13px; --base: 14px; --lg: 17px;
-    }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Concept A — Dual-Mode Workbench | Upstream</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg-subtle: #0b0b0b;
+        --bg-hover: #161616;
+        --fg: #f5f5f5;
+        --fg-muted: #8a8a8a;
+        --fg-dim: #525252;
+        --line: #202020;
+        --line-strong: #3a3a3a;
+        --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
+        --accent-fg: #ffffff;
+        --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --s1: 4px;
+        --s2: 8px;
+        --s3: 12px;
+        --s4: 16px;
+        --s5: 24px;
+        --s6: 32px;
+        --xs: 11px;
+        --sm: 13px;
+        --base: 14px;
+        --lg: 17px;
+      }
 
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0; height: 100dvh; overflow: hidden;
-      background: var(--bg); color: var(--fg);
-      font-family: var(--font-sans); font-size: var(--base); line-height: 1.45;
-      -webkit-font-smoothing: antialiased;
-    }
-    button, input, textarea, select { font: inherit; color: inherit; background: transparent; }
-    mark { background: #262626; color: #ffffff; padding: 0 2px; }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: var(--base);
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+      }
+      mark {
+        background: #262626;
+        color: #ffffff;
+        padding: 0 2px;
+      }
 
-    /* =========================================================
+      /* =========================================================
        App Frame: Top Mode Switcher + Full-Viewport Workspace
        ========================================================= */
-    .workbench {
-      display: grid;
-      grid-template-rows: 44px 1fr;
-      height: 100dvh;
+      .workbench {
+        display: grid;
+        grid-template-rows: 44px 1fr;
+        height: 100dvh;
 
-      & .topbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 var(--s5);
-        border-bottom: 1px solid var(--line);
-
-        & .left {
+        & .topbar {
           display: flex;
           align-items: center;
-          gap: var(--s5);
+          justify-content: space-between;
+          padding: 0 var(--s5);
+          border-bottom: 1px solid var(--line);
 
-          & .brand {
-            font-weight: 600;
-            letter-spacing: -0.01em;
-            & span { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); font-weight: 400; margin-left: var(--s2); }
+          & .left {
+            display: flex;
+            align-items: center;
+            gap: var(--s5);
+
+            & .brand {
+              font-weight: 600;
+              letter-spacing: -0.01em;
+              & span {
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                font-weight: 400;
+                margin-left: var(--s2);
+              }
+            }
+
+            & .mode-tabs {
+              display: flex;
+              gap: var(--s1);
+              height: 44px;
+
+              & button {
+                border: none;
+                border-bottom: 2px solid transparent;
+                padding: 0 var(--s3);
+                font-size: var(--sm);
+                color: var(--fg-muted);
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: var(--s2);
+
+                & kbd {
+                  font-family: var(--font-mono);
+                  font-size: 10px;
+                  color: var(--fg-dim);
+                  border: 1px solid var(--line-strong);
+                  padding: 0 4px;
+                }
+                &:hover {
+                  color: var(--fg);
+                }
+                &[aria-selected="true"] {
+                  color: var(--fg);
+                  border-bottom-color: var(--fg);
+                  font-weight: 600;
+                }
+              }
+            }
           }
 
-          & .mode-tabs {
+          & .right {
             display: flex;
-            gap: var(--s1);
-            height: 44px;
+            align-items: center;
+            gap: var(--s4);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
 
-            & button {
-              border: none;
-              border-bottom: 2px solid transparent;
-              padding: 0 var(--s3);
-              font-size: var(--sm);
-              color: var(--fg-muted);
-              cursor: pointer;
+            & .sync-pill {
               display: inline-flex;
               align-items: center;
-              gap: var(--s2);
-
-              & kbd { font-family: var(--font-mono); font-size: 10px; color: var(--fg-dim); border: 1px solid var(--line-strong); padding: 0 4px; }
-              &:hover { color: var(--fg); }
-              &[aria-selected="true"] {
+              gap: 6px;
+              border: none;
+              padding: 3px 6px;
+              cursor: pointer;
+              &:hover {
                 color: var(--fg);
-                border-bottom-color: var(--fg);
-                font-weight: 600;
+                background: var(--bg-hover);
+              }
+
+              & .dot {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--fg-muted);
+              }
+              &[data-state="synced"] .dot {
+                background: var(--fg);
+              }
+              &[data-state="pending"] .dot {
+                background: var(--accent);
+              }
+            }
+          }
+        }
+      }
+
+      /* =========================================================
+       MODE 1: RETRIEVE (Local SQLite FTS5 Search + Reader)
+       ========================================================= */
+      .retrieve-view {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        min-height: 0;
+
+        & .search-header {
+          padding: var(--s4) var(--s5) var(--s3);
+          border-bottom: 1px solid var(--line);
+          display: flex;
+          flex-direction: column;
+          gap: var(--s3);
+
+          & .search-bar {
+            display: flex;
+            align-items: center;
+            gap: var(--s3);
+            border-bottom: 1px solid var(--line-strong);
+            padding-bottom: var(--s2);
+
+            & input {
+              flex: 1;
+              border: none;
+              outline: none;
+              font-size: var(--lg);
+              &::placeholder {
+                color: var(--fg-dim);
+              }
+            }
+
+            & .query-meta {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+            }
+          }
+
+          & .facets {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--s4);
+            flex-wrap: wrap;
+
+            & .cat-pills {
+              display: flex;
+              gap: var(--s1);
+              flex-wrap: wrap;
+
+              & button {
+                border: 1px solid transparent;
+                padding: 2px 9px;
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                cursor: pointer;
+                &:hover {
+                  color: var(--fg);
+                  background: var(--bg-hover);
+                }
+                &[aria-pressed="true"] {
+                  color: var(--bg);
+                  background: var(--fg);
+                  font-weight: 600;
+                }
+              }
+            }
+
+            & .status-filter {
+              display: flex;
+              align-items: center;
+              gap: var(--s2);
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+
+              & select {
+                border: 1px solid var(--line-strong);
+                padding: 2px 6px;
+                font-size: var(--xs);
+                background: var(--bg);
               }
             }
           }
         }
 
-        & .right {
+        & .retrieve-split {
+          display: grid;
+          grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
+          min-height: 0;
+        }
+
+        & .result-list {
+          overflow-y: auto;
+
+          & table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: var(--sm);
+
+            & thead th {
+              position: sticky;
+              top: 0;
+              background: var(--bg);
+              border-bottom: 1px solid var(--line);
+              padding: 8px var(--s3);
+              text-align: left;
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              font-weight: 500;
+              color: var(--fg-muted);
+              &:first-child {
+                padding-left: var(--s5);
+                width: 64px;
+              }
+            }
+
+            & tbody tr {
+              border-bottom: 1px solid var(--line);
+              cursor: pointer;
+              &:hover {
+                background: var(--bg-hover);
+              }
+              &[aria-selected="true"] {
+                background: var(--bg-subtle);
+                border-left: 2px solid var(--fg);
+              }
+
+              & td {
+                padding: 9px var(--s3);
+                vertical-align: top;
+                &:first-child {
+                  padding-left: var(--s5);
+                  font-family: var(--font-mono);
+                  font-size: var(--xs);
+                  color: var(--fg-muted);
+                }
+              }
+
+              & .item-title {
+                font-weight: 500;
+                color: var(--fg);
+              }
+              & .item-snip {
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                margin-top: 2px;
+              }
+              & .mono {
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+            }
+          }
+        }
+
+        & .reader-pane {
+          border-left: 1px solid var(--line);
+          overflow-y: auto;
+          padding: var(--s5);
           display: flex;
-          align-items: center;
-          gap: var(--s4);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
+          flex-direction: column;
+          gap: var(--s5);
 
-          & .sync-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            border: none;
-            padding: 3px 6px;
-            cursor: pointer;
-            &:hover { color: var(--fg); background: var(--bg-hover); }
+          & .reader-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: var(--s3);
 
-            & .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); }
-            &[data-state="synced"] .dot { background: var(--fg); }
-            &[data-state="pending"] .dot { background: var(--accent); }
+            & .num {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+            }
+            & .links {
+              display: flex;
+              gap: var(--s3);
+              font-size: var(--xs);
+            }
+          }
+
+          & h1 {
+            margin: 0;
+            font-size: 19px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+          }
+
+          & .meta-grid {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: var(--xs);
+            & tr {
+              border-bottom: 1px solid var(--line);
+            }
+            & th {
+              text-align: left;
+              padding: 6px var(--s3) 6px 0;
+              font-family: var(--font-mono);
+              color: var(--fg-muted);
+              font-weight: 400;
+              width: 100px;
+            }
+            & td {
+              padding: 6px 0;
+              word-break: break-word;
+            }
+          }
+
+          & .body-md {
+            font-size: var(--sm);
+            line-height: 1.6;
+            white-space: pre-wrap;
+
+            & .inline-ref {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              border: 1px solid var(--line-strong);
+              padding: 1px 5px;
+              cursor: pointer;
+              &:hover {
+                border-color: var(--fg);
+              }
+            }
+
+            & img.attachment {
+              display: block;
+              margin-top: var(--s3);
+              max-width: 100%;
+              border: 1px solid var(--line-strong);
+            }
+          }
+
+          & .backlinks {
+            border-top: 1px solid var(--line);
+            padding-top: var(--s4);
+            display: flex;
+            flex-direction: column;
+            gap: var(--s3);
+
+            & .bl-head {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+              text-transform: uppercase;
+              letter-spacing: 0.06em;
+            }
+
+            & .bl-list {
+              display: flex;
+              flex-direction: column;
+              gap: 6px;
+
+              & button {
+                border: none;
+                padding: 4px 0;
+                text-align: left;
+                font-size: var(--xs);
+                cursor: pointer;
+                display: flex;
+                gap: var(--s2);
+                &:hover {
+                  text-decoration: underline;
+                }
+                & .mono {
+                  font-family: var(--font-mono);
+                  color: var(--fg-muted);
+                }
+              }
+            }
           }
         }
       }
-    }
 
-    /* =========================================================
-       MODE 1: RETRIEVE (Local SQLite FTS5 Search + Reader)
+      /* =========================================================
+       MODE 2: CAPTURE (AI Drop + CodeMirror #Ref & Image Paste)
        ========================================================= */
-    .retrieve-view {
-      display: grid;
-      grid-template-rows: auto 1fr;
-      min-height: 0;
+      .capture-view {
+        display: grid;
+        grid-template-rows: 1fr 50px;
+        min-height: 0;
 
-      & .search-header {
-        padding: var(--s4) var(--s5) var(--s3);
-        border-bottom: 1px solid var(--line);
-        display: flex;
-        flex-direction: column;
-        gap: var(--s3);
+        & .capture-split {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 340px;
+          min-height: 0;
+        }
 
-        & .search-bar {
+        & .capture-form {
+          overflow-y: auto;
+          padding: var(--s5) var(--s6);
           display: flex;
-          align-items: center;
-          gap: var(--s3);
-          border-bottom: 1px solid var(--line-strong);
-          padding-bottom: var(--s2);
+          flex-direction: column;
+          gap: var(--s5);
 
-          & input {
-            flex: 1;
-            border: none;
-            outline: none;
-            font-size: var(--lg);
-            &::placeholder { color: var(--fg-dim); }
-          }
-
-          & .query-meta {
+          & .drop-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
             font-family: var(--font-mono);
             font-size: var(--xs);
             color: var(--fg-muted);
           }
-        }
 
-        & .facets {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: var(--s4);
-          flex-wrap: wrap;
-
-          & .cat-pills {
-            display: flex;
-            gap: var(--s1);
-            flex-wrap: wrap;
-
-            & button {
-              border: 1px solid transparent;
-              padding: 2px 9px;
-              font-size: var(--xs);
-              color: var(--fg-muted);
-              cursor: pointer;
-              &:hover { color: var(--fg); background: var(--bg-hover); }
-              &[aria-pressed="true"] { color: var(--bg); background: var(--fg); font-weight: 600; }
+          & .raw-drop {
+            width: 100%;
+            min-height: 52px;
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: var(--s2) 0;
+            font-size: var(--lg);
+            resize: vertical;
+            outline: none;
+            &:focus {
+              border-bottom-color: var(--fg);
+            }
+            &::placeholder {
+              color: var(--fg-dim);
             }
           }
 
-          & .status-filter {
+          & .spec-table {
+            width: 100%;
+            border-collapse: collapse;
+
+            & tr {
+              border-bottom: 1px solid var(--line);
+            }
+            & th {
+              width: 132px;
+              padding: var(--s3) var(--s4) var(--s3) 0;
+              text-align: left;
+              vertical-align: top;
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              font-weight: 400;
+              color: var(--fg-muted);
+            }
+            & td {
+              padding: var(--s2) 0;
+              vertical-align: top;
+            }
+          }
+        }
+
+        /* CodeMirror-style Markdown Editor with # Autocomplete & Image Paste */
+        & .cm-mock {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: var(--s2);
+
+          & .cm-toolbar {
             display: flex;
+            justify-content: space-between;
             align-items: center;
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+          }
+
+          & textarea {
+            width: 100%;
+            min-height: 112px;
+            border: 1px solid var(--line);
+            background: var(--bg-subtle);
+            padding: var(--s3);
+            font-family: var(--font-mono);
+            font-size: var(--sm);
+            line-height: 1.55;
+            resize: vertical;
+            outline: none;
+            &:focus {
+              border-color: var(--line-strong);
+            }
+          }
+
+          & .hash-menu {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            z-index: 20;
+            background: var(--bg);
+            border: 1px solid var(--fg);
+            max-height: 210px;
+            overflow-y: auto;
+
+            & .hash-head {
+              padding: 4px var(--s3);
+              border-bottom: 1px solid var(--line);
+              font-family: var(--font-mono);
+              font-size: 10px;
+              color: var(--fg-muted);
+            }
+
+            & button {
+              width: 100%;
+              border: none;
+              border-bottom: 1px solid var(--line);
+              padding: 6px var(--s3);
+              text-align: left;
+              display: flex;
+              justify-content: space-between;
+              gap: var(--s3);
+              font-size: var(--xs);
+              cursor: pointer;
+
+              &:hover,
+              &[data-active="true"] {
+                background: var(--bg-hover);
+              }
+              & .mono {
+                font-family: var(--font-mono);
+                color: var(--fg-muted);
+              }
+            }
+          }
+
+          & .editor-foot {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
             gap: var(--s2);
             font-family: var(--font-mono);
             font-size: var(--xs);
             color: var(--fg-muted);
+          }
 
-            & select {
+          & .media-strip {
+            display: flex;
+            gap: var(--s3);
+            flex-wrap: wrap;
+            & .media-thumb {
+              display: flex;
+              align-items: center;
+              gap: var(--s2);
               border: 1px solid var(--line-strong);
-              padding: 2px 6px;
-              font-size: var(--xs);
-              background: var(--bg);
+              padding: 4px 8px;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              & img {
+                width: 42px;
+                height: 28px;
+                object-fit: cover;
+                border: 1px solid var(--line);
+              }
             }
           }
         }
-      }
 
-      & .retrieve-split {
-        display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
-        min-height: 0;
-      }
-
-      & .result-list {
-        overflow-y: auto;
-
-        & table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: var(--sm);
-
-          & thead th {
-            position: sticky; top: 0; background: var(--bg);
-            border-bottom: 1px solid var(--line);
-            padding: 8px var(--s3); text-align: left;
-            font-family: var(--font-mono); font-size: var(--xs); font-weight: 500; color: var(--fg-muted);
-            &:first-child { padding-left: var(--s5); width: 64px; }
-          }
-
-          & tbody tr {
-            border-bottom: 1px solid var(--line);
-            cursor: pointer;
-            &:hover { background: var(--bg-hover); }
-            &[aria-selected="true"] { background: var(--bg-subtle); border-left: 2px solid var(--fg); }
-
-            & td {
-              padding: 9px var(--s3);
-              vertical-align: top;
-              &:first-child { padding-left: var(--s5); font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-            }
-
-            & .item-title { font-weight: 500; color: var(--fg); }
-            & .item-snip { font-size: var(--xs); color: var(--fg-muted); margin-top: 2px; }
-            & .mono { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-          }
-        }
-      }
-
-      & .reader-pane {
-        border-left: 1px solid var(--line);
-        overflow-y: auto;
-        padding: var(--s5);
-        display: flex;
-        flex-direction: column;
-        gap: var(--s5);
-
-        & .reader-top {
-          display: flex;
-          justify-content: space-between;
-          align-items: baseline;
-          gap: var(--s3);
-
-          & .num { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-          & .links { display: flex; gap: var(--s3); font-size: var(--xs); }
-        }
-
-        & h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-
-        & .meta-grid {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: var(--xs);
-          & tr { border-bottom: 1px solid var(--line); }
-          & th { text-align: left; padding: 6px var(--s3) 6px 0; font-family: var(--font-mono); color: var(--fg-muted); font-weight: 400; width: 100px; }
-          & td { padding: 6px 0; word-break: break-word; }
-        }
-
-        & .body-md {
-          font-size: var(--sm);
-          line-height: 1.6;
-          white-space: pre-wrap;
-
-          & .inline-ref {
-            font-family: var(--font-mono);
-            font-size: var(--xs);
-            border: 1px solid var(--line-strong);
-            padding: 1px 5px;
-            cursor: pointer;
-            &:hover { border-color: var(--fg); }
-          }
-
-          & img.attachment {
-            display: block;
-            margin-top: var(--s3);
-            max-width: 100%;
-            border: 1px solid var(--line-strong);
-          }
-        }
-
-        & .backlinks {
-          border-top: 1px solid var(--line);
-          padding-top: var(--s4);
+        & .dup-rail {
+          border-left: 1px solid var(--line);
+          overflow-y: auto;
+          padding: var(--s5) var(--s4);
           display: flex;
           flex-direction: column;
-          gap: var(--s3);
+          gap: var(--s4);
 
-          & .bl-head {
+          & .rail-title {
             font-family: var(--font-mono);
             font-size: var(--xs);
             color: var(--fg-muted);
@@ -297,624 +639,655 @@
             letter-spacing: 0.06em;
           }
 
-          & .bl-list {
+          & .dup-warn {
+            border-left: 2px solid var(--fg);
+            padding: var(--s2) var(--s3);
+            background: var(--bg-subtle);
+            font-size: var(--xs);
+          }
+
+          & .rel-item {
+            padding-bottom: var(--s3);
+            border-bottom: 1px solid var(--line);
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 3px;
+            font-size: var(--xs);
 
-            & button {
-              border: none;
-              padding: 4px 0;
-              text-align: left;
-              font-size: var(--xs);
-              cursor: pointer;
-              display: flex;
-              gap: var(--s2);
-              &:hover { text-decoration: underline; }
-              & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
+            & .mono {
+              font-family: var(--font-mono);
+              color: var(--fg-muted);
             }
           }
         }
-      }
-    }
 
-    /* =========================================================
-       MODE 2: CAPTURE (AI Drop + CodeMirror #Ref & Image Paste)
-       ========================================================= */
-    .capture-view {
-      display: grid;
-      grid-template-rows: 1fr 50px;
-      min-height: 0;
-
-      & .capture-split {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 340px;
-        min-height: 0;
-      }
-
-      & .capture-form {
-        overflow-y: auto;
-        padding: var(--s5) var(--s6);
-        display: flex;
-        flex-direction: column;
-        gap: var(--s5);
-
-        & .drop-head {
+        & .commitbar {
           display: flex;
-          justify-content: space-between;
           align-items: center;
+          justify-content: space-between;
+          padding: 0 var(--s5);
+          border-top: 1px solid var(--line);
           font-family: var(--font-mono);
           font-size: var(--xs);
           color: var(--fg-muted);
-        }
 
-        & .raw-drop {
-          width: 100%;
-          min-height: 52px;
-          border: none;
-          border-bottom: 1px solid var(--line-strong);
-          padding: var(--s2) 0;
-          font-size: var(--lg);
-          resize: vertical;
-          outline: none;
-          &:focus { border-bottom-color: var(--fg); }
-          &::placeholder { color: var(--fg-dim); }
-        }
-
-        & .spec-table {
-          width: 100%;
-          border-collapse: collapse;
-
-          & tr { border-bottom: 1px solid var(--line); }
-          & th {
-            width: 132px; padding: var(--s3) var(--s4) var(--s3) 0;
-            text-align: left; vertical-align: top;
-            font-family: var(--font-mono); font-size: var(--xs); font-weight: 400; color: var(--fg-muted);
-          }
-          & td { padding: var(--s2) 0; vertical-align: top; }
-        }
-      }
-
-      /* CodeMirror-style Markdown Editor with # Autocomplete & Image Paste */
-      & .cm-mock {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        gap: var(--s2);
-
-        & .cm-toolbar {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-        }
-
-        & textarea {
-          width: 100%;
-          min-height: 112px;
-          border: 1px solid var(--line);
-          background: var(--bg-subtle);
-          padding: var(--s3);
-          font-family: var(--font-mono);
-          font-size: var(--sm);
-          line-height: 1.55;
-          resize: vertical;
-          outline: none;
-          &:focus { border-color: var(--line-strong); }
-        }
-
-        & .hash-menu {
-          position: absolute;
-          top: 100%;
-          left: 0;
-          right: 0;
-          z-index: 20;
-          background: var(--bg);
-          border: 1px solid var(--fg);
-          max-height: 210px;
-          overflow-y: auto;
-
-          & .hash-head {
-            padding: 4px var(--s3);
-            border-bottom: 1px solid var(--line);
-            font-family: var(--font-mono);
-            font-size: 10px;
-            color: var(--fg-muted);
-          }
-
-          & button {
-            width: 100%;
-            border: none;
-            border-bottom: 1px solid var(--line);
-            padding: 6px var(--s3);
-            text-align: left;
+          & .actions {
             display: flex;
-            justify-content: space-between;
             gap: var(--s3);
-            font-size: var(--xs);
-            cursor: pointer;
-
-            &:hover, &[data-active="true"] { background: var(--bg-hover); }
-            & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
-          }
-        }
-
-        & .editor-foot {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          flex-wrap: wrap;
-          gap: var(--s2);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-        }
-
-        & .media-strip {
-          display: flex;
-          gap: var(--s3);
-          flex-wrap: wrap;
-          & .media-thumb {
-            display: flex;
             align-items: center;
-            gap: var(--s2);
-            border: 1px solid var(--line-strong);
-            padding: 4px 8px;
-            font-family: var(--font-mono);
-            font-size: 10px;
-            & img { width: 42px; height: 28px; object-fit: cover; border: 1px solid var(--line); }
           }
         }
       }
 
-      & .dup-rail {
-        border-left: 1px solid var(--line);
-        overflow-y: auto;
-        padding: var(--s5) var(--s4);
-        display: flex;
-        flex-direction: column;
-        gap: var(--s4);
-
-        & .rail-title {
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-        }
-
-        & .dup-warn {
-          border-left: 2px solid var(--fg);
-          padding: var(--s2) var(--s3);
+      /* Shared Controls */
+      .flat-input {
+        width: 100%;
+        border: none;
+        padding: 4px 0;
+        outline: none;
+        &:focus {
           background: var(--bg-subtle);
-          font-size: var(--xs);
         }
-
-        & .rel-item {
-          padding-bottom: var(--s3);
-          border-bottom: 1px solid var(--line);
-          display: flex;
-          flex-direction: column;
-          gap: 3px;
-          font-size: var(--xs);
-
-          & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
+        &::placeholder {
+          color: var(--fg-dim);
         }
       }
-
-      & .commitbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 var(--s5);
-        border-top: 1px solid var(--line);
-        font-family: var(--font-mono);
+      .seg {
+        display: inline-flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        & button {
+          border: 1px solid var(--line-strong);
+          padding: 2px 9px;
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          cursor: pointer;
+          &:hover {
+            color: var(--fg);
+          }
+          &[aria-pressed="true"] {
+            background: var(--fg);
+            color: var(--bg);
+            border-color: var(--fg);
+            font-weight: 600;
+          }
+        }
+      }
+      .btn-ghost {
+        border: 1px solid var(--line-strong);
+        padding: 4px 10px;
         font-size: var(--xs);
         color: var(--fg-muted);
-
-        & .actions { display: flex; gap: var(--s3); align-items: center; }
-      }
-    }
-
-    /* Shared Controls */
-    .flat-input {
-      width: 100%; border: none; padding: 4px 0; outline: none;
-      &:focus { background: var(--bg-subtle); }
-      &::placeholder { color: var(--fg-dim); }
-    }
-    .seg {
-      display: inline-flex; gap: 4px; flex-wrap: wrap;
-      & button {
-        border: 1px solid var(--line-strong); padding: 2px 9px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-        &:hover { color: var(--fg); }
-        &[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
-      }
-    }
-    .btn-ghost {
-      border: 1px solid var(--line-strong); padding: 4px 10px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-      &:hover { color: var(--fg); border-color: var(--fg); }
-    }
-    .btn-link {
-      border: none; padding: 0; font-size: var(--xs); color: var(--fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
-      &:hover { color: var(--fg); }
-    }
-    .btn-primary {
-      border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
-      padding: 6px 14px; font-size: var(--sm); font-weight: 600; cursor: pointer;
-      &:hover { opacity: 0.9; }
-    }
-
-    dialog {
-      background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
-      padding: var(--s5); width: min(520px, 92vw);
-      &::backdrop { background: rgba(0, 0, 0, 0.8); }
-      & h2 { margin: 0 0 var(--s4); font-size: 16px; }
-      & pre { margin: 0; padding: var(--s3); background: var(--bg-subtle); border: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--xs); overflow-x: auto; white-space: pre-wrap; }
-      & .dlg-form {
-        display: flex; flex-direction: column; gap: var(--s3);
-        & label { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
-          & input { border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; color: var(--fg); font-size: var(--sm); outline: none; }
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+          border-color: var(--fg);
         }
       }
-      & .dlg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
-    }
+      .btn-link {
+        border: none;
+        padding: 0;
+        font-size: var(--xs);
+        color: var(--fg-muted);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+        }
+      }
+      .btn-primary {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+        padding: 6px 14px;
+        font-size: var(--sm);
+        font-weight: 600;
+        cursor: pointer;
+        &:hover {
+          opacity: 0.9;
+        }
+      }
 
-    .hidden { display: none !important; }
-  </style>
-</head>
-<body>
-  <div class="workbench">
-    <header class="topbar">
-      <div class="left">
-        <div class="brand">catch <span>CONCEPT A · DUAL-MODE</span></div>
-        <nav class="mode-tabs" role="tablist">
-          <button id="tab-retrieve" role="tab" aria-selected="true">Retrieve <kbd>/</kbd></button>
-          <button id="tab-capture" role="tab" aria-selected="false">Capture <kbd>N</kbd></button>
-        </nav>
-      </div>
-      <div class="right">
-        <button id="sync-btn" class="sync-pill" data-state="synced" title="Click to sync with GitHub">
-          <span class="dot"></span>
-          <span id="sync-text">SQLite FTS5 · 7 items · Synced</span>
-        </button>
-        <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
-      </div>
-    </header>
+      dialog {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        padding: var(--s5);
+        width: min(520px, 92vw);
+        &::backdrop {
+          background: rgba(0, 0, 0, 0.8);
+        }
+        & h2 {
+          margin: 0 0 var(--s4);
+          font-size: 16px;
+        }
+        & pre {
+          margin: 0;
+          padding: var(--s3);
+          background: var(--bg-subtle);
+          border: 1px solid var(--line);
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          overflow-x: auto;
+          white-space: pre-wrap;
+        }
+        & .dlg-form {
+          display: flex;
+          flex-direction: column;
+          gap: var(--s3);
+          & label {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+            & input {
+              border: none;
+              border-bottom: 1px solid var(--line-strong);
+              padding: 5px 0;
+              color: var(--fg);
+              font-size: var(--sm);
+              outline: none;
+            }
+          }
+        }
+        & .dlg-foot {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-top: var(--s4);
+          padding-top: var(--s3);
+          border-top: 1px solid var(--line);
+        }
+      }
 
-    <!-- =======================================================
+      .hidden {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="workbench">
+      <header class="topbar">
+        <div class="left">
+          <div class="brand">Upstream <span>CONCEPT A · DUAL-MODE</span></div>
+          <nav class="mode-tabs" role="tablist">
+            <button id="tab-retrieve" role="tab" aria-selected="true">Retrieve <kbd>/</kbd></button>
+            <button id="tab-capture" role="tab" aria-selected="false">Capture <kbd>N</kbd></button>
+          </nav>
+        </div>
+        <div class="right">
+          <button id="sync-btn" class="sync-pill" data-state="synced" title="Click to sync with GitHub">
+            <span class="dot"></span>
+            <span id="sync-text">SQLite FTS5 · 7 items · Synced</span>
+          </button>
+          <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
+        </div>
+      </header>
+
+      <!-- =======================================================
          MODE 1: RETRIEVE (Local SQLite FTS5 Search + Backlinks)
          ======================================================= -->
-    <section id="view-retrieve" class="retrieve-view">
-      <div class="search-header">
-        <div class="search-bar">
-          <input id="q-input" type="search" placeholder="Instant FTS5 search across title, body, DOI, URL, labels, domains..." autofocus />
-          <span class="query-meta" id="q-meta">7 results · 0.8 ms</span>
-        </div>
-        <div class="facets">
-          <div class="cat-pills" id="cat-facets">
-            <button data-cat="ALL" aria-pressed="true">All</button>
-            <button data-cat="Research" aria-pressed="false">Research</button>
-            <button data-cat="UROP" aria-pressed="false">UROP</button>
-            <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
-            <button data-cat="Idea" aria-pressed="false">Idea</button>
-            <button data-cat="Tech" aria-pressed="false">Tech</button>
-            <button data-cat="Paper" aria-pressed="false">Paper</button>
+      <section id="view-retrieve" class="retrieve-view">
+        <div class="search-header">
+          <div class="search-bar">
+            <input id="q-input" type="search" placeholder="Instant FTS5 search across title, body, DOI, URL, labels, domains..." autofocus />
+            <span class="query-meta" id="q-meta">7 results · 0.8 ms</span>
           </div>
-          <div class="status-filter">
-            <label for="status-facet">Status</label>
-            <select id="status-facet">
-              <option value="ALL">Any</option>
-              <option value="Todo">Todo</option>
-              <option value="In Progress">In Progress</option>
-              <option value="Reference">Reference</option>
-              <option value="Done">Done</option>
-            </select>
+          <div class="facets">
+            <div class="cat-pills" id="cat-facets">
+              <button data-cat="ALL" aria-pressed="true">All</button>
+              <button data-cat="Research" aria-pressed="false">Research</button>
+              <button data-cat="UROP" aria-pressed="false">UROP</button>
+              <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
+              <button data-cat="Idea" aria-pressed="false">Idea</button>
+              <button data-cat="Tech" aria-pressed="false">Tech</button>
+              <button data-cat="Paper" aria-pressed="false">Paper</button>
+            </div>
+            <div class="status-filter">
+              <label for="status-facet">Status</label>
+              <select id="status-facet">
+                <option value="ALL">Any</option>
+                <option value="Todo">Todo</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Reference">Reference</option>
+                <option value="Done">Done</option>
+              </select>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="retrieve-split">
-        <div class="result-list">
-          <table>
-            <thead>
-              <tr><th>#</th><th>Item &amp; Match Snippet</th><th>Labels</th><th>Status</th></tr>
-            </thead>
-            <tbody id="result-tbody"></tbody>
-          </table>
+        <div class="retrieve-split">
+          <div class="result-list">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Item &amp; Match Snippet</th>
+                  <th>Labels</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="result-tbody"></tbody>
+            </table>
+          </div>
+          <aside class="reader-pane" id="reader-pane"></aside>
         </div>
-        <aside class="reader-pane" id="reader-pane"></aside>
-      </div>
-    </section>
+      </section>
 
-    <!-- =======================================================
+      <!-- =======================================================
          MODE 2: CAPTURE (Drop + AI + #Ref + Screenshot Paste)
          ======================================================= -->
-    <section id="view-capture" class="capture-view hidden">
-      <div class="capture-split">
-        <div class="capture-form">
-          <div>
-            <div class="drop-head">
-              <span>DROP URL, DOI, OR THOUGHT (AI SUGGESTS BELOW)</span>
-              <span style="display:flex; gap:12px;">
-                <button class="btn-link" data-preset="paper">Sample: Paper</button>
-                <button class="btn-link" data-preset="urop">Sample: UROP</button>
-                <button class="btn-link" data-preset="dup">Sample: Duplicate</button>
-              </span>
+      <section id="view-capture" class="capture-view hidden">
+        <div class="capture-split">
+          <div class="capture-form">
+            <div>
+              <div class="drop-head">
+                <span>DROP URL, DOI, OR THOUGHT (AI SUGGESTS BELOW)</span>
+                <span style="display: flex; gap: 12px">
+                  <button class="btn-link" data-preset="paper">Sample: Paper</button>
+                  <button class="btn-link" data-preset="urop">Sample: UROP</button>
+                  <button class="btn-link" data-preset="dup">Sample: Duplicate</button>
+                </span>
+              </div>
+              <textarea id="c-raw" class="raw-drop" placeholder="Paste URL, DOI, or quick note...">
+Build a haptic steering dial that lets designers physically feel prompt interpolation — builds on #417 and #392</textarea>
+              <div class="drop-head" style="margin-top: 6px">
+                <span id="c-ai-note">AI → UROP (0.92) · Labels prefetched from SQLite (0 network calls)</span>
+              </div>
             </div>
-            <textarea id="c-raw" class="raw-drop" placeholder="Paste URL, DOI, or quick note...">Build a haptic steering dial that lets designers physically feel prompt interpolation — builds on #417 and #392</textarea>
-            <div class="drop-head" style="margin-top:6px;">
-              <span id="c-ai-note">AI → UROP (0.92) · Labels prefetched from SQLite (0 network calls)</span>
+
+            <div class="seg" id="c-cats">
+              <button data-cat="Research" aria-pressed="false">Research</button>
+              <button data-cat="UROP" aria-pressed="true">UROP</button>
+              <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
+              <button data-cat="Idea" aria-pressed="false">Idea</button>
+              <button data-cat="Tech" aria-pressed="false">Tech</button>
+              <button data-cat="Paper" aria-pressed="false">Paper</button>
             </div>
-          </div>
 
-          <div class="seg" id="c-cats">
-            <button data-cat="Research" aria-pressed="false">Research</button>
-            <button data-cat="UROP" aria-pressed="true">UROP</button>
-            <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
-            <button data-cat="Idea" aria-pressed="false">Idea</button>
-            <button data-cat="Tech" aria-pressed="false">Tech</button>
-            <button data-cat="Paper" aria-pressed="false">Paper</button>
-          </div>
-
-          <table class="spec-table">
-            <tbody>
-              <tr>
-                <th>Title</th>
-                <td><input id="c-title" class="flat-input" value="Haptic Prompt Steering Dial" /></td>
-              </tr>
-              <tr>
-                <th>Description<br/><span style="color:var(--fg-dim);">Markdown · #ref</span></th>
-                <td>
-                  <div class="cm-mock">
-                    <div class="cm-toolbar">
-                      <span>CodeMirror 6 · type <code>#</code> to link issue · paste image</span>
-                      <span style="display:flex; gap:10px;">
-                        <button type="button" class="btn-link" id="insert-hash-btn">+ Insert #ref</button>
-                        <button type="button" class="btn-link" id="paste-img-btn">+ Paste Screenshot (demo)</button>
-                      </span>
-                    </div>
-                    <textarea id="c-body">Motorized rotary encoder mapping generative steering to physical torque feedback.
+            <table class="spec-table">
+              <tbody>
+                <tr>
+                  <th>Title</th>
+                  <td><input id="c-title" class="flat-input" value="Haptic Prompt Steering Dial" /></td>
+                </tr>
+                <tr>
+                  <th>Description<br /><span style="color: var(--fg-dim)">Markdown · #ref</span></th>
+                  <td>
+                    <div class="cm-mock">
+                      <div class="cm-toolbar">
+                        <span>CodeMirror 6 · type <code>#</code> to link issue · paste image</span>
+                        <span style="display: flex; gap: 10px">
+                          <button type="button" class="btn-link" id="insert-hash-btn">+ Insert #ref</button>
+                          <button type="button" class="btn-link" id="paste-img-btn">+ Paste Screenshot (demo)</button>
+                        </span>
+                      </div>
+                      <textarea id="c-body">
+Motorized rotary encoder mapping generative steering to physical torque feedback.
 
 Related to #417 and inspired by #392.</textarea>
-                    <div id="hash-menu" class="hash-menu hidden"></div>
-                    <div class="editor-foot">
-                      <span id="detected-refs">Detected GitHub cross-refs: #417, #392</span>
-                      <span>OPFS media cache ready</span>
+                      <div id="hash-menu" class="hash-menu hidden"></div>
+                      <div class="editor-foot">
+                        <span id="detected-refs">Detected GitHub cross-refs: #417, #392</span>
+                        <span>OPFS media cache ready</span>
+                      </div>
+                      <div class="media-strip" id="media-strip"></div>
                     </div>
-                    <div class="media-strip" id="media-strip"></div>
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <th>Status</th>
-                <td>
-                  <div class="seg" id="c-status">
-                    <button data-val="Todo" aria-pressed="false">Todo</button>
-                    <button data-val="In Progress" aria-pressed="false">In Progress</button>
-                    <button data-val="Reference" aria-pressed="true">Reference</button>
-                    <button data-val="Done" aria-pressed="false">Done</button>
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <th>Labels</th>
-                <td><div class="seg" id="c-labels"></div></td>
-              </tr>
-              <tr data-for="Tech Inspiration" class="hidden">
-                <th>Link</th>
-                <td><input id="c-link" class="flat-input" placeholder="https://..." /></td>
-              </tr>
-              <tr data-for="Paper" class="hidden">
-                <th>DOI</th>
-                <td><input id="c-doi" class="flat-input" placeholder="https://doi.org/..." /></td>
-              </tr>
-              <tr data-for="Paper" class="hidden">
-                <th>Published on</th>
-                <td><input id="c-pub" class="flat-input" placeholder="YYYY-MM-DD or YYYY" /></td>
-              </tr>
-              <tr data-for="UROP">
-                <th>Size</th>
-                <td>
-                  <div class="seg" id="c-size">
-                    <button data-val="S" aria-pressed="false">S · 1h–1w</button>
-                    <button data-val="M" aria-pressed="true">M · 1–6w</button>
-                    <button data-val="L" aria-pressed="false">L · 6w+</button>
-                  </div>
-                </td>
-              </tr>
-              <tr data-for="UROP">
-                <th>Domains</th>
-                <td>
-                  <div class="seg" id="c-domains">
-                    <button data-val="Art" aria-pressed="false">Art</button>
-                    <button data-val="Fab" aria-pressed="true">Fab</button>
-                    <button data-val="EE" aria-pressed="true">EE</button>
-                    <button data-val="GenAI" aria-pressed="true">GenAI</button>
-                    <button data-val="CV" aria-pressed="false">CV</button>
-                    <button data-val="CS" aria-pressed="false">CS</button>
-                    <button data-val="NLP" aria-pressed="false">NLP</button>
-                    <button data-val="UI/UX" aria-pressed="true">UI/UX</button>
-                    <button data-val="Team" aria-pressed="false">Team</button>
-                  </div>
-                </td>
-              </tr>
-              <tr data-for="UROP">
-                <th>Mission / Creative</th>
-                <td style="display:flex; gap:20px; flex-wrap:wrap;">
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <span style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">Mission</span>
-                    <div class="seg" id="c-mission">
-                      <button data-val="1" aria-pressed="false">1</button>
-                      <button data-val="2" aria-pressed="false">2</button>
-                      <button data-val="3" aria-pressed="false">3</button>
-                      <button data-val="4" aria-pressed="true">4</button>
-                      <button data-val="5" aria-pressed="false">5</button>
+                  </td>
+                </tr>
+                <tr>
+                  <th>Status</th>
+                  <td>
+                    <div class="seg" id="c-status">
+                      <button data-val="Todo" aria-pressed="false">Todo</button>
+                      <button data-val="In Progress" aria-pressed="false">In Progress</button>
+                      <button data-val="Reference" aria-pressed="true">Reference</button>
+                      <button data-val="Done" aria-pressed="false">Done</button>
                     </div>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <span style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">Creative</span>
-                    <div class="seg" id="c-creative">
-                      <button data-val="1" aria-pressed="false">1</button>
-                      <button data-val="2" aria-pressed="false">2</button>
-                      <button data-val="3" aria-pressed="false">3</button>
-                      <button data-val="4" aria-pressed="false">4</button>
-                      <button data-val="5" aria-pressed="true">5</button>
+                  </td>
+                </tr>
+                <tr>
+                  <th>Labels</th>
+                  <td><div class="seg" id="c-labels"></div></td>
+                </tr>
+                <tr data-for="Tech Inspiration" class="hidden">
+                  <th>Link</th>
+                  <td><input id="c-link" class="flat-input" placeholder="https://..." /></td>
+                </tr>
+                <tr data-for="Paper" class="hidden">
+                  <th>DOI</th>
+                  <td><input id="c-doi" class="flat-input" placeholder="https://doi.org/..." /></td>
+                </tr>
+                <tr data-for="Paper" class="hidden">
+                  <th>Published on</th>
+                  <td><input id="c-pub" class="flat-input" placeholder="YYYY-MM-DD or YYYY" /></td>
+                </tr>
+                <tr data-for="UROP">
+                  <th>Size</th>
+                  <td>
+                    <div class="seg" id="c-size">
+                      <button data-val="S" aria-pressed="false">S · 1h–1w</button>
+                      <button data-val="M" aria-pressed="true">M · 1–6w</button>
+                      <button data-val="L" aria-pressed="false">L · 6w+</button>
                     </div>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  </td>
+                </tr>
+                <tr data-for="UROP">
+                  <th>Domains</th>
+                  <td>
+                    <div class="seg" id="c-domains">
+                      <button data-val="Art" aria-pressed="false">Art</button>
+                      <button data-val="Fab" aria-pressed="true">Fab</button>
+                      <button data-val="EE" aria-pressed="true">EE</button>
+                      <button data-val="GenAI" aria-pressed="true">GenAI</button>
+                      <button data-val="CV" aria-pressed="false">CV</button>
+                      <button data-val="CS" aria-pressed="false">CS</button>
+                      <button data-val="NLP" aria-pressed="false">NLP</button>
+                      <button data-val="UI/UX" aria-pressed="true">UI/UX</button>
+                      <button data-val="Team" aria-pressed="false">Team</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-for="UROP">
+                  <th>Mission / Creative</th>
+                  <td style="display: flex; gap: 20px; flex-wrap: wrap">
+                    <div style="display: flex; align-items: center; gap: 6px">
+                      <span style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)">Mission</span>
+                      <div class="seg" id="c-mission">
+                        <button data-val="1" aria-pressed="false">1</button>
+                        <button data-val="2" aria-pressed="false">2</button>
+                        <button data-val="3" aria-pressed="false">3</button>
+                        <button data-val="4" aria-pressed="true">4</button>
+                        <button data-val="5" aria-pressed="false">5</button>
+                      </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 6px">
+                      <span style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)">Creative</span>
+                      <div class="seg" id="c-creative">
+                        <button data-val="1" aria-pressed="false">1</button>
+                        <button data-val="2" aria-pressed="false">2</button>
+                        <button data-val="3" aria-pressed="false">3</button>
+                        <button data-val="4" aria-pressed="false">4</button>
+                        <button data-val="5" aria-pressed="true">5</button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <aside class="dup-rail">
+            <div class="rail-title">Local FTS5 Dedup &amp; Related</div>
+            <div id="dup-warn" class="dup-warn hidden">⚠ Exact URL/DOI already exists in local SQLite index.</div>
+            <div id="dup-list"></div>
+          </aside>
         </div>
 
-        <aside class="dup-rail">
-          <div class="rail-title">Local FTS5 Dedup &amp; Related</div>
-          <div id="dup-warn" class="dup-warn hidden">⚠ Exact URL/DOI already exists in local SQLite index.</div>
-          <div id="dup-list"></div>
-        </aside>
-      </div>
-
-      <footer class="commitbar">
-        <span id="c-summary">Optimistic SQLite write → Outbox → paper-db-dev + Kanban #9</span>
-        <div class="actions">
-          <button class="btn-ghost" commandfor="preview-dlg" command="show-modal" id="open-preview">Preview Payload</button>
-          <button class="btn-primary" id="commit-btn">Save &amp; Sync</button>
-        </div>
-      </footer>
-    </section>
-  </div>
-
-  <!-- Preview Dialog -->
-  <dialog id="preview-dlg">
-    <h2>Finalized GitHub + Local Write Preview</h2>
-    <pre id="preview-pre"></pre>
-    <div class="dlg-foot">
-      <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
-      <button class="btn-primary" id="dlg-commit-btn">Confirm &amp; Sync</button>
+        <footer class="commitbar">
+          <span id="c-summary">Optimistic SQLite write → Outbox → paper-db-dev + Kanban #9</span>
+          <div class="actions">
+            <button class="btn-ghost" commandfor="preview-dlg" command="show-modal" id="open-preview">Preview Payload</button>
+            <button class="btn-primary" id="commit-btn">Save &amp; Sync</button>
+          </div>
+        </footer>
+      </section>
     </div>
-  </dialog>
 
-  <!-- Settings Dialog -->
-  <dialog id="settings-dlg">
-    <h2>Connection &amp; Local SQLite Cache</h2>
-    <form class="dlg-form" method="dialog">
-      <label>GitHub PAT (localStorage)<input type="password" value="ghp_••••••••••••••" /></label>
-      <label>Owner<input type="text" value="chuanqisun" /></label>
-      <label>Repository<input type="text" value="paper-db-dev" /></label>
-      <label>Project Number<input type="number" value="9" /></label>
-      <div style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);" id="perm-out">
-        OPFS DB: /catch-db/catch.sqlite3 · 14 labels &amp; 20 fields prefetched on startup.
-      </div>
+    <!-- Preview Dialog -->
+    <dialog id="preview-dlg">
+      <h2>Finalized GitHub + Local Write Preview</h2>
+      <pre id="preview-pre"></pre>
       <div class="dlg-foot">
-        <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
-        <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn-ghost">Close</button>
-          <button type="submit" class="btn-primary">Save</button>
-        </div>
+        <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
+        <button class="btn-primary" id="dlg-commit-btn">Confirm &amp; Sync</button>
       </div>
-    </form>
-  </dialog>
+    </dialog>
 
-  <script>
-    const ALL_LABELS = ["Idea", "Inspiration", "Research", "UROP", "Tech", "Paper", "MAS.834", "MAS.S61", "MAS.863", "MAS.S60", "MAS.S63", "Log", "Life", "Prompt"];
+    <!-- Settings Dialog -->
+    <dialog id="settings-dlg">
+      <h2>Connection &amp; Local SQLite Cache</h2>
+      <form class="dlg-form" method="dialog">
+        <label>GitHub PAT (localStorage)<input type="password" value="ghp_••••••••••••••" /></label>
+        <label>Owner<input type="text" value="chuanqisun" /></label>
+        <label>Repository<input type="text" value="paper-db-dev" /></label>
+        <label>Project Number<input type="number" value="9" /></label>
+        <div style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)" id="perm-out">
+          OPFS DB: /db/app.sqlite3 · 14 labels &amp; 20 fields prefetched on startup.
+        </div>
+        <div class="dlg-foot">
+          <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
+          <div style="display: flex; gap: 8px">
+            <button type="submit" class="btn-ghost">Close</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
 
-    // Simulated local SQLite OPFS items table (with #ref cross-links)
-    let DB_ITEMS = [
-      { number: 418, title: "Code Money", status: "Reference", labels: ["Idea"], body: "Programmable visual primitives for micro-grants and workshop budgets. Connects with #404.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 417, title: "A fictional device to steer AI models in realtime", status: "Reference", labels: ["Idea", "UROP"], body: "Physical speculative controller exploring tactile affordances for steering live diffusion and LLM outputs. Inspired by #392.", link: "", doi: "", pub: "", domains: ["Art", "Fab", "GenAI"], size: "M", mission: 4, creative: 5, sync: "synced" },
-      { number: 415, title: "Cactus Compute", status: "Reference", labels: ["Tech"], body: "Ultra-fast on-device inference runtime for mobile and edge hardware. Useful for offline prototypes like #417.", link: "https://cactuscompute.com/", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 414, title: "Apple Depth Pro 2", status: "Reference", labels: ["Tech"], body: "Monocular metric depth estimation in sub-second forward pass.", link: "https://apple.github.io/ml-sharp/", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 404, title: "Agent Behavioral Conditioning", status: "In Progress", labels: ["Research", "Idea"], body: "Investigating interactive reward shaping loops for creative coding agents. Related reading: #392 and #380.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 392, title: "AI-Instruments: Embodying Prompts as Instruments", status: "Reference", labels: ["Paper"], body: "CHI 2025 paper proposing embodied prompt instruments that abstract GUI commands into reusable tools.", link: "", doi: "https://doi.org/10.1145/3706598.3713924", pub: "2025-04-25", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 380, title: "A Neural Representation of Sketch Drawings", status: "Reference", labels: ["Paper", "MAS.S61"], body: "Sketch-RNN sequence-to-sequence variational autoencoder for vector stroke generation.", link: "", doi: "https://doi.org/10.48550/arXiv.1704.03477", pub: "2017-04-11", domains: [], size: "", mission: null, creative: null, sync: "synced" }
-    ];
+    <script>
+      const ALL_LABELS = [
+        "Idea",
+        "Inspiration",
+        "Research",
+        "UROP",
+        "Tech",
+        "Paper",
+        "MAS.834",
+        "MAS.S61",
+        "MAS.863",
+        "MAS.S60",
+        "MAS.S63",
+        "Log",
+        "Life",
+        "Prompt",
+      ];
 
-    const state = {
-      mode: "retrieve",
-      selectedNumber: 417,
-      catFacet: "ALL",
-      statusFacet: "ALL",
-      captureCat: "UROP",
-      captureStatus: "Reference",
-      captureLabels: ["UROP", "Idea"],
-      captureSize: "M",
-      captureDomains: ["Fab", "EE", "GenAI", "UI/UX"],
-      captureMission: 4,
-      captureCreative: 5,
-      attachments: [],
-      hashTriggerStart: -1,
-      hashActiveIdx: 0
-    };
+      // Simulated local SQLite OPFS items table (with #ref cross-links)
+      let DB_ITEMS = [
+        {
+          number: 418,
+          title: "Code Money",
+          status: "Reference",
+          labels: ["Idea"],
+          body: "Programmable visual primitives for micro-grants and workshop budgets. Connects with #404.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 417,
+          title: "A fictional device to steer AI models in realtime",
+          status: "Reference",
+          labels: ["Idea", "UROP"],
+          body: "Physical speculative controller exploring tactile affordances for steering live diffusion and LLM outputs. Inspired by #392.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: ["Art", "Fab", "GenAI"],
+          size: "M",
+          mission: 4,
+          creative: 5,
+          sync: "synced",
+        },
+        {
+          number: 415,
+          title: "Cactus Compute",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "Ultra-fast on-device inference runtime for mobile and edge hardware. Useful for offline prototypes like #417.",
+          link: "https://cactuscompute.com/",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 414,
+          title: "Apple Depth Pro 2",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "Monocular metric depth estimation in sub-second forward pass.",
+          link: "https://apple.github.io/ml-sharp/",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 404,
+          title: "Agent Behavioral Conditioning",
+          status: "In Progress",
+          labels: ["Research", "Idea"],
+          body: "Investigating interactive reward shaping loops for creative coding agents. Related reading: #392 and #380.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 392,
+          title: "AI-Instruments: Embodying Prompts as Instruments",
+          status: "Reference",
+          labels: ["Paper"],
+          body: "CHI 2025 paper proposing embodied prompt instruments that abstract GUI commands into reusable tools.",
+          link: "",
+          doi: "https://doi.org/10.1145/3706598.3713924",
+          pub: "2025-04-25",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 380,
+          title: "A Neural Representation of Sketch Drawings",
+          status: "Reference",
+          labels: ["Paper", "MAS.S61"],
+          body: "Sketch-RNN sequence-to-sequence variational autoencoder for vector stroke generation.",
+          link: "",
+          doi: "https://doi.org/10.48550/arXiv.1704.03477",
+          pub: "2017-04-11",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+      ];
 
-    const $ = (id) => document.getElementById(id);
+      const state = {
+        mode: "retrieve",
+        selectedNumber: 417,
+        catFacet: "ALL",
+        statusFacet: "ALL",
+        captureCat: "UROP",
+        captureStatus: "Reference",
+        captureLabels: ["UROP", "Idea"],
+        captureSize: "M",
+        captureDomains: ["Fab", "EE", "GenAI", "UI/UX"],
+        captureMission: 4,
+        captureCreative: 5,
+        attachments: [],
+        hashTriggerStart: -1,
+        hashActiveIdx: 0,
+      };
 
-    function extractRefs(body) {
-      return [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
-    }
+      const $ = (id) => document.getElementById(id);
 
-    function makeDemoScreenshotDataUrl(label) {
-      const c = document.createElement("canvas");
-      c.width = 360; c.height = 180;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#0e0e0e"; ctx.fillRect(0, 0, 360, 180);
-      ctx.strokeStyle = "#3a3a3a"; ctx.strokeRect(12, 12, 336, 156);
-      ctx.strokeStyle = "#f5f5f5"; ctx.beginPath();
-      for (let x = 24; x < 336; x += 6) {
-        const y = 95 + Math.sin(x * 0.05) * 34 * Math.cos(x * 0.015);
-        x === 24 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      function extractRefs(body) {
+        return [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
       }
-      ctx.stroke();
-      ctx.fillStyle = "#8a8a8a"; ctx.font = "11px monospace";
-      ctx.fillText(label, 22, 34);
-      ctx.fillText("OPFS cached -> assets/2026/12/a1b2c3.png", 22, 156);
-      return c.toDataURL("image/png");
-    }
 
-    function setMode(m) {
-      state.mode = m;
-      $("tab-retrieve").setAttribute("aria-selected", String(m === "retrieve"));
-      $("tab-capture").setAttribute("aria-selected", String(m === "capture"));
-      $("view-retrieve").classList.toggle("hidden", m !== "retrieve");
-      $("view-capture").classList.toggle("hidden", m !== "capture");
-      if (m === "retrieve") { renderRetrieve(); $("q-input").focus(); }
-      else { renderCapture(); }
-    }
+      function makeDemoScreenshotDataUrl(label) {
+        const c = document.createElement("canvas");
+        c.width = 360;
+        c.height = 180;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#0e0e0e";
+        ctx.fillRect(0, 0, 360, 180);
+        ctx.strokeStyle = "#3a3a3a";
+        ctx.strokeRect(12, 12, 336, 156);
+        ctx.strokeStyle = "#f5f5f5";
+        ctx.beginPath();
+        for (let x = 24; x < 336; x += 6) {
+          const y = 95 + Math.sin(x * 0.05) * 34 * Math.cos(x * 0.015);
+          x === 24 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#8a8a8a";
+        ctx.font = "11px monospace";
+        ctx.fillText(label, 22, 34);
+        ctx.fillText("OPFS cached -> assets/2026/12/a1b2c3.png", 22, 156);
+        return c.toDataURL("image/png");
+      }
 
-    function highlight(text, tokens) {
-      let out = text.replace(/</g, "&lt;");
-      tokens.forEach((t) => {
-        if (t.length < 2) return;
-        const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
-        out = out.replace(re, "<mark>$1</mark>");
-      });
-      return out;
-    }
+      function setMode(m) {
+        state.mode = m;
+        $("tab-retrieve").setAttribute("aria-selected", String(m === "retrieve"));
+        $("tab-capture").setAttribute("aria-selected", String(m === "capture"));
+        $("view-retrieve").classList.toggle("hidden", m !== "retrieve");
+        $("view-capture").classList.toggle("hidden", m !== "capture");
+        if (m === "retrieve") {
+          renderRetrieve();
+          $("q-input").focus();
+        } else {
+          renderCapture();
+        }
+      }
 
-    function renderRetrieve() {
-      const q = $("q-input").value.trim().toLowerCase();
-      const tokens = q.split(/\s+/).filter(Boolean);
-      const t0 = performance.now();
+      function highlight(text, tokens) {
+        let out = text.replace(/</g, "&lt;");
+        tokens.forEach((t) => {
+          if (t.length < 2) return;
+          const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
+          out = out.replace(re, "<mark>$1</mark>");
+        });
+        return out;
+      }
 
-      const filtered = DB_ITEMS.filter((it) => {
-        if (state.catFacet !== "ALL" && !it.labels.includes(state.catFacet)) return false;
-        if (state.statusFacet !== "ALL" && it.status !== state.statusFacet) return false;
-        if (!tokens.length) return true;
-        const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
-      });
+      function renderRetrieve() {
+        const q = $("q-input").value.trim().toLowerCase();
+        const tokens = q.split(/\s+/).filter(Boolean);
+        const t0 = performance.now();
 
-      const ms = Math.max(0.4, (performance.now() - t0 + 0.5)).toFixed(1);
-      $("q-meta").textContent = `${filtered.length} results · ${ms} ms (FTS5)`;
+        const filtered = DB_ITEMS.filter((it) => {
+          if (state.catFacet !== "ALL" && !it.labels.includes(state.catFacet)) return false;
+          if (state.statusFacet !== "ALL" && it.status !== state.statusFacet) return false;
+          if (!tokens.length) return true;
+          const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        });
 
-      const tbody = $("result-tbody");
-      tbody.innerHTML = "";
-      filtered.forEach((it) => {
-        const tr = document.createElement("tr");
-        tr.setAttribute("aria-selected", String(it.number === state.selectedNumber));
-        const snip = it.body.slice(0, 96) + (it.body.length > 96 ? "…" : "");
-        tr.innerHTML = `
+        const ms = Math.max(0.4, performance.now() - t0 + 0.5).toFixed(1);
+        $("q-meta").textContent = `${filtered.length} results · ${ms} ms (FTS5)`;
+
+        const tbody = $("result-tbody");
+        tbody.innerHTML = "";
+        filtered.forEach((it) => {
+          const tr = document.createElement("tr");
+          tr.setAttribute("aria-selected", String(it.number === state.selectedNumber));
+          const snip = it.body.slice(0, 96) + (it.body.length > 96 ? "…" : "");
+          tr.innerHTML = `
           <td>#${it.number}${it.sync === "pending" ? "*" : ""}</td>
           <td>
             <div class="item-title">${highlight(it.title, tokens)}</div>
@@ -923,41 +1296,49 @@ Related to #417 and inspired by #392.</textarea>
           <td class="mono">${it.labels.join(", ")}</td>
           <td class="mono">${it.status}</td>
         `;
-        tr.onclick = () => { state.selectedNumber = it.number; renderRetrieve(); };
-        tbody.appendChild(tr);
-      });
-
-      renderReader(filtered.find((x) => x.number === state.selectedNumber) || filtered[0]);
-    }
-
-    function renderReader(item) {
-      const pane = $("reader-pane");
-      if (!item) { pane.innerHTML = `<div style="color:var(--fg-muted);">No matching items in local SQLite index.</div>`; return; }
-
-      const outgoing = extractRefs(item.body).map((n) => DB_ITEMS.find((x) => x.number === n)).filter(Boolean);
-      const incoming = DB_ITEMS.filter((x) => x.number !== item.number && extractRefs(x.body).includes(item.number));
-
-      const metaRows = [
-        ["Status", item.status],
-        ["Labels", item.labels.join(", ") || "—"],
-        ["Sync", item.sync === "pending" ? "pending_create (outbox)" : "synced · SQLite + GitHub"]
-      ];
-      if (item.link) metaRows.push(["Link", `<a href="${item.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${item.link}</a>`]);
-      if (item.doi) metaRows.push(["DOI", `<a href="${item.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${item.doi}</a>`]);
-      if (item.pub) metaRows.push(["Published", item.pub]);
-      if (item.size) metaRows.push(["Size", item.size]);
-      if (item.domains.length) metaRows.push(["Domains", item.domains.join(", ")]);
-      if (item.mission) metaRows.push(["Scores", `Mission ${item.mission}/5 · Creative ${item.creative}/5`]);
-
-      const renderedBody = item.body
-        .replace(/</g, "&lt;")
-        .replace(/#(\d+)/g, `<button class="inline-ref" data-jump="$1">#$1</button>`)
-        .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-          const att = state.attachments.find((a) => src.includes(a.filename));
-          return att ? `<img class="attachment" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+          tr.onclick = () => {
+            state.selectedNumber = it.number;
+            renderRetrieve();
+          };
+          tbody.appendChild(tr);
         });
 
-      pane.innerHTML = `
+        renderReader(filtered.find((x) => x.number === state.selectedNumber) || filtered[0]);
+      }
+
+      function renderReader(item) {
+        const pane = $("reader-pane");
+        if (!item) {
+          pane.innerHTML = `<div style="color:var(--fg-muted);">No matching items in local SQLite index.</div>`;
+          return;
+        }
+
+        const outgoing = extractRefs(item.body)
+          .map((n) => DB_ITEMS.find((x) => x.number === n))
+          .filter(Boolean);
+        const incoming = DB_ITEMS.filter((x) => x.number !== item.number && extractRefs(x.body).includes(item.number));
+
+        const metaRows = [
+          ["Status", item.status],
+          ["Labels", item.labels.join(", ") || "—"],
+          ["Sync", item.sync === "pending" ? "pending_create (outbox)" : "synced · SQLite + GitHub"],
+        ];
+        if (item.link) metaRows.push(["Link", `<a href="${item.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${item.link}</a>`]);
+        if (item.doi) metaRows.push(["DOI", `<a href="${item.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${item.doi}</a>`]);
+        if (item.pub) metaRows.push(["Published", item.pub]);
+        if (item.size) metaRows.push(["Size", item.size]);
+        if (item.domains.length) metaRows.push(["Domains", item.domains.join(", ")]);
+        if (item.mission) metaRows.push(["Scores", `Mission ${item.mission}/5 · Creative ${item.creative}/5`]);
+
+        const renderedBody = item.body
+          .replace(/</g, "&lt;")
+          .replace(/#(\d+)/g, `<button class="inline-ref" data-jump="$1">#$1</button>`)
+          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+            const att = state.attachments.find((a) => src.includes(a.filename));
+            return att ? `<img class="attachment" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+          });
+
+        pane.innerHTML = `
         <div class="reader-top">
           <span class="num">#${item.number} · chuanqisun/paper-db-dev</span>
           <div class="links">
@@ -974,302 +1355,374 @@ Related to #417 and inspired by #392.</textarea>
           <div class="bl-list">${incoming.length ? incoming.map((o) => `<button data-jump="${o.number}"><span class="mono">#${o.number}</span><span>${o.title}</span></button>`).join("") : `<span style="font-size:var(--xs);color:var(--fg-dim);">None yet</span>`}</div>
         </div>
       `;
-      pane.querySelectorAll("[data-jump]").forEach((btn) => {
-        btn.onclick = () => { state.selectedNumber = Number(btn.dataset.jump); renderRetrieve(); };
-      });
-    }
+        pane.querySelectorAll("[data-jump]").forEach((btn) => {
+          btn.onclick = () => {
+            state.selectedNumber = Number(btn.dataset.jump);
+            renderRetrieve();
+          };
+        });
+      }
 
-    function renderCapture() {
-      document.querySelectorAll("#c-cats button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.captureCat)));
-      document.querySelectorAll("tr[data-for]").forEach((r) => r.classList.toggle("hidden", !r.dataset.for.split(" ").includes(state.captureCat)));
+      function renderCapture() {
+        document.querySelectorAll("#c-cats button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.captureCat)));
+        document.querySelectorAll("tr[data-for]").forEach((r) => r.classList.toggle("hidden", !r.dataset.for.split(" ").includes(state.captureCat)));
 
-      const lc = $("c-labels");
-      lc.innerHTML = "";
-      ALL_LABELS.forEach((lbl) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = lbl;
-        b.setAttribute("aria-pressed", String(state.captureLabels.includes(lbl)));
-        b.onclick = () => {
-          state.captureLabels = state.captureLabels.includes(lbl) ? state.captureLabels.filter((x) => x !== lbl) : [...state.captureLabels, lbl];
-          renderCapture();
-        };
-        lc.appendChild(b);
-      });
+        const lc = $("c-labels");
+        lc.innerHTML = "";
+        ALL_LABELS.forEach((lbl) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = lbl;
+          b.setAttribute("aria-pressed", String(state.captureLabels.includes(lbl)));
+          b.onclick = () => {
+            state.captureLabels = state.captureLabels.includes(lbl) ? state.captureLabels.filter((x) => x !== lbl) : [...state.captureLabels, lbl];
+            renderCapture();
+          };
+          lc.appendChild(b);
+        });
 
-      const refs = extractRefs($("c-body").value);
-      $("detected-refs").textContent = refs.length
-        ? `Detected GitHub cross-refs: ${refs.map((r) => "#" + r).join(", ")}`
-        : "Type # to link existing items";
+        const refs = extractRefs($("c-body").value);
+        $("detected-refs").textContent = refs.length ? `Detected GitHub cross-refs: ${refs.map((r) => "#" + r).join(", ")}` : "Type # to link existing items";
 
-      // Dedup rail
-      const rawUrl = ($("c-link").value || $("c-doi").value || $("c-raw").value).toLowerCase();
-      const dup = DB_ITEMS.find((it) => (it.link && rawUrl.includes(it.link.toLowerCase())) || (it.doi && rawUrl.includes(it.doi.toLowerCase())));
-      $("dup-warn").classList.toggle("hidden", !dup);
+        // Dedup rail
+        const rawUrl = ($("c-link").value || $("c-doi").value || $("c-raw").value).toLowerCase();
+        const dup = DB_ITEMS.find((it) => (it.link && rawUrl.includes(it.link.toLowerCase())) || (it.doi && rawUrl.includes(it.doi.toLowerCase())));
+        $("dup-warn").classList.toggle("hidden", !dup);
 
-      const words = $("c-title").value.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-      const related = DB_ITEMS.filter((it) => {
-        if (dup && it.number === dup.number) return true;
-        return words.some((w) => it.title.toLowerCase().includes(w));
-      }).slice(0, 4);
+        const words = $("c-title")
+          .value.toLowerCase()
+          .split(/\s+/)
+          .filter((w) => w.length > 2);
+        const related = DB_ITEMS.filter((it) => {
+          if (dup && it.number === dup.number) return true;
+          return words.some((w) => it.title.toLowerCase().includes(w));
+        }).slice(0, 4);
 
-      $("dup-list").innerHTML = (related.length ? related : DB_ITEMS.slice(0, 3)).map((it) => `
+        $("dup-list").innerHTML = (related.length ? related : DB_ITEMS.slice(0, 3))
+          .map(
+            (it) => `
         <div class="rel-item">
           <div><span class="mono">#${it.number}</span> ${it.title}</div>
           <div class="mono">${it.labels.join(", ")} · ${it.status}</div>
           <div><button type="button" class="btn-link" data-cite="${it.number}">+ Insert #${it.number} in body</button></div>
         </div>
-      `).join("");
-      $("dup-list").querySelectorAll("[data-cite]").forEach((b) => {
-        b.onclick = () => {
-          const ta = $("c-body");
-          ta.value = ta.value.trimEnd() + ` #${b.dataset.cite}`;
-          renderCapture();
-        };
-      });
+      `,
+          )
+          .join("");
+        $("dup-list")
+          .querySelectorAll("[data-cite]")
+          .forEach((b) => {
+            b.onclick = () => {
+              const ta = $("c-body");
+              ta.value = ta.value.trimEnd() + ` #${b.dataset.cite}`;
+              renderCapture();
+            };
+          });
 
-      // Media strip
-      $("media-strip").innerHTML = state.attachments.map((a) => `
+        // Media strip
+        $("media-strip").innerHTML = state.attachments
+          .map(
+            (a) => `
         <div class="media-thumb">
           <img src="${a.dataUrl}" alt="${a.filename}" />
           <div><div>${a.filename}</div><div style="color:var(--fg-muted);">${a.status}</div></div>
         </div>
-      `).join("");
+      `,
+          )
+          .join("");
 
-      const payload = buildPayload();
-      $("preview-pre").textContent = JSON.stringify(payload, null, 2);
-      $("c-summary").textContent = `WILL CREATE "${payload.issue.title}" [${payload.issue.labels.join(", ")}] · ${refs.length} #refs · ${state.attachments.length} media`;
-    }
-
-    function buildPayload() {
-      const fields = { Status: state.captureStatus };
-      if (state.captureCat === "UROP") {
-        fields.Size = state.captureSize;
-        fields.Domains = state.captureDomains;
-        fields.Mission = state.captureMission;
-        fields.Creative = state.captureCreative;
-      } else if (state.captureCat === "Paper") {
-        fields.DOI = $("c-doi").value;
-        fields["Published on"] = $("c-pub").value;
-      } else if (state.captureCat === "Tech" || state.captureCat === "Inspiration") {
-        fields.Link = $("c-link").value;
+        const payload = buildPayload();
+        $("preview-pre").textContent = JSON.stringify(payload, null, 2);
+        $("c-summary").textContent =
+          `WILL CREATE "${payload.issue.title}" [${payload.issue.labels.join(", ")}] · ${refs.length} #refs · ${state.attachments.length} media`;
       }
-      return {
-        localFirst: "SQLite OPFS immediate insert -> RxJS Outbox -> GitHub GraphQL",
-        issue: { repo: "chuanqisun/paper-db-dev", title: $("c-title").value, body: $("c-body").value, labels: state.captureLabels },
-        crossReferences: extractRefs($("c-body").value).map((n) => `#${n}`),
-        mediaUploads: state.attachments.map((a) => `PUT /repos/chuanqisun/paper-db-dev/contents/assets/2026/12/${a.filename}`),
-        projectFields: fields
-      };
-    }
 
-    // # Issue Autocomplete inside Description Editor
-    function checkHashTrigger() {
-      const ta = $("c-body");
-      const pos = ta.selectionStart;
-      const before = ta.value.slice(0, pos);
-      const match = before.match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
-      const menu = $("hash-menu");
-      if (!match) { menu.classList.add("hidden"); state.hashTriggerStart = -1; return; }
+      function buildPayload() {
+        const fields = { Status: state.captureStatus };
+        if (state.captureCat === "UROP") {
+          fields.Size = state.captureSize;
+          fields.Domains = state.captureDomains;
+          fields.Mission = state.captureMission;
+          fields.Creative = state.captureCreative;
+        } else if (state.captureCat === "Paper") {
+          fields.DOI = $("c-doi").value;
+          fields["Published on"] = $("c-pub").value;
+        } else if (state.captureCat === "Tech" || state.captureCat === "Inspiration") {
+          fields.Link = $("c-link").value;
+        }
+        return {
+          localFirst: "SQLite OPFS immediate insert -> RxJS Outbox -> GitHub GraphQL",
+          issue: { repo: "chuanqisun/paper-db-dev", title: $("c-title").value, body: $("c-body").value, labels: state.captureLabels },
+          crossReferences: extractRefs($("c-body").value).map((n) => `#${n}`),
+          mediaUploads: state.attachments.map((a) => `PUT /repos/chuanqisun/paper-db-dev/contents/assets/2026/12/${a.filename}`),
+          projectFields: fields,
+        };
+      }
 
-      state.hashTriggerStart = pos - match[1].length - 1;
-      const q = match[1].toLowerCase();
-      const hits = DB_ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 6);
-      if (!hits.length) { menu.classList.add("hidden"); return; }
+      // # Issue Autocomplete inside Description Editor
+      function checkHashTrigger() {
+        const ta = $("c-body");
+        const pos = ta.selectionStart;
+        const before = ta.value.slice(0, pos);
+        const match = before.match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
+        const menu = $("hash-menu");
+        if (!match) {
+          menu.classList.add("hidden");
+          state.hashTriggerStart = -1;
+          return;
+        }
 
-      state.hashActiveIdx = Math.min(state.hashActiveIdx, hits.length - 1);
-      menu.classList.remove("hidden");
-      menu.innerHTML = `<div class="hash-head">SQLite FTS5 #ref lookup (${hits.length}) · Enter to insert</div>` +
-        hits.map((h, idx) => `
+        state.hashTriggerStart = pos - match[1].length - 1;
+        const q = match[1].toLowerCase();
+        const hits = DB_ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 6);
+        if (!hits.length) {
+          menu.classList.add("hidden");
+          return;
+        }
+
+        state.hashActiveIdx = Math.min(state.hashActiveIdx, hits.length - 1);
+        menu.classList.remove("hidden");
+        menu.innerHTML =
+          `<div class="hash-head">SQLite FTS5 #ref lookup (${hits.length}) · Enter to insert</div>` +
+          hits
+            .map(
+              (h, idx) => `
           <button type="button" data-num="${h.number}" data-active="${idx === state.hashActiveIdx}">
             <span><span class="mono">#${h.number}</span> ${h.title}</span>
             <span class="mono">${h.labels[0] || ""}</span>
           </button>
-        `).join("");
+        `,
+            )
+            .join("");
 
-      menu.querySelectorAll("button").forEach((b) => {
-        b.onmousedown = (e) => { e.preventDefault(); insertHashRef(Number(b.dataset.num)); };
-      });
-    }
+        menu.querySelectorAll("button").forEach((b) => {
+          b.onmousedown = (e) => {
+            e.preventDefault();
+            insertHashRef(Number(b.dataset.num));
+          };
+        });
+      }
 
-    function insertHashRef(num) {
-      const ta = $("c-body");
-      const pos = ta.selectionStart;
-      const start = state.hashTriggerStart >= 0 ? state.hashTriggerStart : pos;
-      ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
-      ta.focus();
-      $("hash-menu").classList.add("hidden");
-      state.hashTriggerStart = -1;
-      renderCapture();
-    }
-
-    function attachImage(dataUrl, name) {
-      const filename = name || `shot-${Math.random().toString(16).slice(2, 8)}.png`;
-      state.attachments.push({ filename, dataUrl, status: "OPFS cached -> queued for PUT assets/" });
-      const ta = $("c-body");
-      ta.value = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${filename}?raw=true)`;
-      renderCapture();
-    }
-
-    function commitItem() {
-      $("preview-dlg").close();
-      const nextNum = Math.max(...DB_ITEMS.map((x) => x.number)) + 1;
-      const newItem = {
-        number: nextNum,
-        title: $("c-title").value || "Untitled",
-        status: state.captureStatus,
-        labels: [...state.captureLabels],
-        body: $("c-body").value,
-        link: $("c-link").value,
-        doi: $("c-doi").value,
-        pub: $("c-pub").value,
-        domains: state.captureCat === "UROP" ? [...state.captureDomains] : [],
-        size: state.captureCat === "UROP" ? state.captureSize : "",
-        mission: state.captureCat === "UROP" ? state.captureMission : null,
-        creative: state.captureCat === "UROP" ? state.captureCreative : null,
-        sync: "pending"
-      };
-      DB_ITEMS.unshift(newItem);
-      state.selectedNumber = nextNum;
-      $("sync-btn").dataset.state = "pending";
-      $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Syncing 1 outbox…`;
-      setMode("retrieve");
-      setTimeout(() => {
-        newItem.sync = "synced";
-        $("sync-btn").dataset.state = "synced";
-        $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Synced`;
-        renderRetrieve();
-      }, 900);
-    }
-
-    // Wire events
-    $("tab-retrieve").onclick = () => setMode("retrieve");
-    $("tab-capture").onclick = () => setMode("capture");
-    $("q-input").oninput = renderRetrieve;
-    $("status-facet").onchange = (e) => { state.statusFacet = e.target.value; renderRetrieve(); };
-    document.querySelectorAll("#cat-facets button").forEach((b) => {
-      b.onclick = () => {
-        state.catFacet = b.dataset.cat;
-        document.querySelectorAll("#cat-facets button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-        renderRetrieve();
-      };
-    });
-
-    document.querySelectorAll("#c-cats button").forEach((b) => {
-      b.onclick = () => {
-        state.captureCat = b.dataset.cat;
-        const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
-        state.captureLabels = [...req[state.captureCat]];
+      function insertHashRef(num) {
+        const ta = $("c-body");
+        const pos = ta.selectionStart;
+        const start = state.hashTriggerStart >= 0 ? state.hashTriggerStart : pos;
+        ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
+        ta.focus();
+        $("hash-menu").classList.add("hidden");
+        state.hashTriggerStart = -1;
         renderCapture();
-      };
-    });
+      }
 
-    function wireSeg(id, key, parseNum = false) {
-      $(id).querySelectorAll("button").forEach((b) => {
+      function attachImage(dataUrl, name) {
+        const filename = name || `shot-${Math.random().toString(16).slice(2, 8)}.png`;
+        state.attachments.push({ filename, dataUrl, status: "OPFS cached -> queued for PUT assets/" });
+        const ta = $("c-body");
+        ta.value = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${filename}?raw=true)`;
+        renderCapture();
+      }
+
+      function commitItem() {
+        $("preview-dlg").close();
+        const nextNum = Math.max(...DB_ITEMS.map((x) => x.number)) + 1;
+        const newItem = {
+          number: nextNum,
+          title: $("c-title").value || "Untitled",
+          status: state.captureStatus,
+          labels: [...state.captureLabels],
+          body: $("c-body").value,
+          link: $("c-link").value,
+          doi: $("c-doi").value,
+          pub: $("c-pub").value,
+          domains: state.captureCat === "UROP" ? [...state.captureDomains] : [],
+          size: state.captureCat === "UROP" ? state.captureSize : "",
+          mission: state.captureCat === "UROP" ? state.captureMission : null,
+          creative: state.captureCat === "UROP" ? state.captureCreative : null,
+          sync: "pending",
+        };
+        DB_ITEMS.unshift(newItem);
+        state.selectedNumber = nextNum;
+        $("sync-btn").dataset.state = "pending";
+        $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Syncing 1 outbox…`;
+        setMode("retrieve");
+        setTimeout(() => {
+          newItem.sync = "synced";
+          $("sync-btn").dataset.state = "synced";
+          $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Synced`;
+          renderRetrieve();
+        }, 900);
+      }
+
+      // Wire events
+      $("tab-retrieve").onclick = () => setMode("retrieve");
+      $("tab-capture").onclick = () => setMode("capture");
+      $("q-input").oninput = renderRetrieve;
+      $("status-facet").onchange = (e) => {
+        state.statusFacet = e.target.value;
+        renderRetrieve();
+      };
+      document.querySelectorAll("#cat-facets button").forEach((b) => {
         b.onclick = () => {
-          state[key] = parseNum ? Number(b.dataset.val) : b.dataset.val;
-          $(id).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          state.catFacet = b.dataset.cat;
+          document.querySelectorAll("#cat-facets button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          renderRetrieve();
+        };
+      });
+
+      document.querySelectorAll("#c-cats button").forEach((b) => {
+        b.onclick = () => {
+          state.captureCat = b.dataset.cat;
+          const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
+          state.captureLabels = [...req[state.captureCat]];
           renderCapture();
         };
       });
-    }
-    wireSeg("c-status", "captureStatus");
-    wireSeg("c-size", "captureSize");
-    wireSeg("c-mission", "captureMission", true);
-    wireSeg("c-creative", "captureCreative", true);
 
-    $("c-domains").querySelectorAll("button").forEach((b) => {
-      b.onclick = () => {
-        const v = b.dataset.val;
-        state.captureDomains = state.captureDomains.includes(v) ? state.captureDomains.filter((x) => x !== v) : [...state.captureDomains, v];
-        b.setAttribute("aria-pressed", String(state.captureDomains.includes(v)));
-        renderCapture();
-      };
-    });
-
-    $("c-body").addEventListener("input", () => { checkHashTrigger(); renderCapture(); });
-    $("c-body").addEventListener("keydown", (e) => {
-      const menu = $("hash-menu");
-      if (menu.classList.contains("hidden")) return;
-      const btns = [...menu.querySelectorAll("button")];
-      if (e.key === "ArrowDown") { e.preventDefault(); state.hashActiveIdx = (state.hashActiveIdx + 1) % btns.length; checkHashTrigger(); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); state.hashActiveIdx = (state.hashActiveIdx - 1 + btns.length) % btns.length; checkHashTrigger(); }
-      else if (e.key === "Enter") { e.preventDefault(); insertHashRef(Number(btns[state.hashActiveIdx].dataset.num)); }
-      else if (e.key === "Escape") { menu.classList.add("hidden"); }
-    });
-    $("c-body").addEventListener("paste", (e) => {
-      const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-      if (img) {
-        e.preventDefault();
-        const reader = new FileReader();
-        reader.onload = () => attachImage(reader.result);
-        reader.readAsDataURL(img.getAsFile());
+      function wireSeg(id, key, parseNum = false) {
+        $(id)
+          .querySelectorAll("button")
+          .forEach((b) => {
+            b.onclick = () => {
+              state[key] = parseNum ? Number(b.dataset.val) : b.dataset.val;
+              $(id)
+                .querySelectorAll("button")
+                .forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+              renderCapture();
+            };
+          });
       }
-    });
+      wireSeg("c-status", "captureStatus");
+      wireSeg("c-size", "captureSize");
+      wireSeg("c-mission", "captureMission", true);
+      wireSeg("c-creative", "captureCreative", true);
 
-    $("insert-hash-btn").onclick = () => {
-      const ta = $("c-body");
-      ta.focus();
-      ta.value += (ta.value.endsWith(" ") || !ta.value ? "" : " ") + "#";
-      ta.selectionStart = ta.selectionEnd = ta.value.length;
-      checkHashTrigger();
-    };
-    $("paste-img-btn").onclick = () => attachImage(makeDemoScreenshotDataUrl("Captured Sketch Prototype"));
+      $("c-domains")
+        .querySelectorAll("button")
+        .forEach((b) => {
+          b.onclick = () => {
+            const v = b.dataset.val;
+            state.captureDomains = state.captureDomains.includes(v) ? state.captureDomains.filter((x) => x !== v) : [...state.captureDomains, v];
+            b.setAttribute("aria-pressed", String(state.captureDomains.includes(v)));
+            renderCapture();
+          };
+        });
 
-    ["c-title", "c-link", "c-doi", "c-pub", "c-raw"].forEach((id) => $(id).addEventListener("input", renderCapture));
-
-    document.querySelectorAll("[data-preset]").forEach((b) => {
-      b.onclick = () => {
-        const p = b.dataset.preset;
-        if (p === "paper") {
-          $("c-raw").value = "https://doi.org/10.1145/3706598.3714154 — Spatial Sketch Instruments";
-          state.captureCat = "Paper"; state.captureLabels = ["Paper"]; state.captureStatus = "Reference";
-          $("c-title").value = "Spatial Sketch Instruments";
-          $("c-body").value = "Direct manipulation bindings for freehand ink sketches. Extends #380 and #392.";
-          $("c-doi").value = "https://doi.org/10.1145/3706598.3714154"; $("c-pub").value = "2025-04-25"; $("c-link").value = "";
-        } else if (p === "urop") {
-          $("c-raw").value = "Haptic steering knob for live latent interpolation";
-          state.captureCat = "UROP"; state.captureLabels = ["UROP", "Idea"]; state.captureStatus = "Reference";
-          $("c-title").value = "Haptic Prompt Steering Dial";
-          $("c-body").value = "Motorized rotary encoder mapping generative steering to torque feedback. Builds on #417.";
-          $("c-doi").value = ""; $("c-pub").value = ""; $("c-link").value = "";
-        } else if (p === "dup") {
-          $("c-raw").value = "https://cactuscompute.com/ — edge runtime";
-          state.captureCat = "Tech"; state.captureLabels = ["Tech"]; state.captureStatus = "Reference";
-          $("c-title").value = "Cactus Compute";
-          $("c-body").value = "Local edge inference runtime.";
-          $("c-link").value = "https://cactuscompute.com/"; $("c-doi").value = ""; $("c-pub").value = "";
-        }
+      $("c-body").addEventListener("input", () => {
+        checkHashTrigger();
         renderCapture();
+      });
+      $("c-body").addEventListener("keydown", (e) => {
+        const menu = $("hash-menu");
+        if (menu.classList.contains("hidden")) return;
+        const btns = [...menu.querySelectorAll("button")];
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.hashActiveIdx = (state.hashActiveIdx + 1) % btns.length;
+          checkHashTrigger();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.hashActiveIdx = (state.hashActiveIdx - 1 + btns.length) % btns.length;
+          checkHashTrigger();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          insertHashRef(Number(btns[state.hashActiveIdx].dataset.num));
+        } else if (e.key === "Escape") {
+          menu.classList.add("hidden");
+        }
+      });
+      $("c-body").addEventListener("paste", (e) => {
+        const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+        if (img) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = () => attachImage(reader.result);
+          reader.readAsDataURL(img.getAsFile());
+        }
+      });
+
+      $("insert-hash-btn").onclick = () => {
+        const ta = $("c-body");
+        ta.focus();
+        ta.value += (ta.value.endsWith(" ") || !ta.value ? "" : " ") + "#";
+        ta.selectionStart = ta.selectionEnd = ta.value.length;
+        checkHashTrigger();
       };
-    });
+      $("paste-img-btn").onclick = () => attachImage(makeDemoScreenshotDataUrl("Captured Sketch Prototype"));
 
-    $("commit-btn").onclick = commitItem;
-    $("dlg-commit-btn").onclick = commitItem;
-    $("sync-btn").onclick = () => {
-      $("sync-btn").dataset.state = "pending";
-      $("sync-text").textContent = "Syncing startup metadata + items…";
-      setTimeout(() => {
-        $("sync-btn").dataset.state = "synced";
-        $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Synced just now`;
-      }, 600);
-    };
-    $("test-perm").onclick = () => { $("perm-out").textContent = "✓ Verified PAT (project, repo) · paper-db-dev (ADMIN) · Project #9 (write)"; };
+      ["c-title", "c-link", "c-doi", "c-pub", "c-raw"].forEach((id) => $(id).addEventListener("input", renderCapture));
 
-    document.addEventListener("keydown", (e) => {
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-      if (e.key === "/") { e.preventDefault(); setMode("retrieve"); }
-      if (e.key.toLowerCase() === "n") { e.preventDefault(); setMode("capture"); }
-    });
+      document.querySelectorAll("[data-preset]").forEach((b) => {
+        b.onclick = () => {
+          const p = b.dataset.preset;
+          if (p === "paper") {
+            $("c-raw").value = "https://doi.org/10.1145/3706598.3714154 — Spatial Sketch Instruments";
+            state.captureCat = "Paper";
+            state.captureLabels = ["Paper"];
+            state.captureStatus = "Reference";
+            $("c-title").value = "Spatial Sketch Instruments";
+            $("c-body").value = "Direct manipulation bindings for freehand ink sketches. Extends #380 and #392.";
+            $("c-doi").value = "https://doi.org/10.1145/3706598.3714154";
+            $("c-pub").value = "2025-04-25";
+            $("c-link").value = "";
+          } else if (p === "urop") {
+            $("c-raw").value = "Haptic steering knob for live latent interpolation";
+            state.captureCat = "UROP";
+            state.captureLabels = ["UROP", "Idea"];
+            state.captureStatus = "Reference";
+            $("c-title").value = "Haptic Prompt Steering Dial";
+            $("c-body").value = "Motorized rotary encoder mapping generative steering to torque feedback. Builds on #417.";
+            $("c-doi").value = "";
+            $("c-pub").value = "";
+            $("c-link").value = "";
+          } else if (p === "dup") {
+            $("c-raw").value = "https://cactuscompute.com/ — edge runtime";
+            state.captureCat = "Tech";
+            state.captureLabels = ["Tech"];
+            state.captureStatus = "Reference";
+            $("c-title").value = "Cactus Compute";
+            $("c-body").value = "Local edge inference runtime.";
+            $("c-link").value = "https://cactuscompute.com/";
+            $("c-doi").value = "";
+            $("c-pub").value = "";
+          }
+          renderCapture();
+        };
+      });
 
-    if (!("commandForElement" in HTMLButtonElement.prototype)) {
-      $("open-settings").onclick = () => $("settings-dlg").showModal();
-      $("open-preview").onclick = () => $("preview-dlg").showModal();
-      $("close-preview").onclick = () => $("preview-dlg").close();
-    }
+      $("commit-btn").onclick = commitItem;
+      $("dlg-commit-btn").onclick = commitItem;
+      $("sync-btn").onclick = () => {
+        $("sync-btn").dataset.state = "pending";
+        $("sync-text").textContent = "Syncing startup metadata + items…";
+        setTimeout(() => {
+          $("sync-btn").dataset.state = "synced";
+          $("sync-text").textContent = `SQLite FTS5 · ${DB_ITEMS.length} items · Synced just now`;
+        }, 600);
+      };
+      $("test-perm").onclick = () => {
+        $("perm-out").textContent = "✓ Verified PAT (project, repo) · paper-db-dev (ADMIN) · Project #9 (write)";
+      };
 
-    renderRetrieve();
-    renderCapture();
-  </script>
-</body>
+      document.addEventListener("keydown", (e) => {
+        if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+        if (e.key === "/") {
+          e.preventDefault();
+          setMode("retrieve");
+        }
+        if (e.key.toLowerCase() === "n") {
+          e.preventDefault();
+          setMode("capture");
+        }
+      });
+
+      if (!("commandForElement" in HTMLButtonElement.prototype)) {
+        $("open-settings").onclick = () => $("settings-dlg").showModal();
+        $("open-preview").onclick = () => $("preview-dlg").showModal();
+        $("close-preview").onclick = () => $("preview-dlg").close();
+      }
+
+      renderRetrieve();
+      renderCapture();
+    </script>
+  </body>
 </html>

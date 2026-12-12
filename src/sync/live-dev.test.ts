@@ -64,7 +64,7 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       await engine.setOfflineSimulation(true);
 
       const local1 = await createLocalItem(db, {
-        title: "[Catch Live Test] Tactile AI Controller",
+        title: "[Live Test] Tactile AI Controller",
         body: "Testing dynamic generic CREATE_ITEM with multi-select and numeric fields.",
         state: "OPEN",
         labels: ["UROP", "Idea"],
@@ -78,7 +78,7 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       });
 
       const local2 = await createLocalItem(db, {
-        title: "[Catch Live Test] Follow-up Paper",
+        title: "[Live Test] Follow-up Paper",
         body: `References offline parent #local:${local1.localId} cleanly.`,
         state: "OPEN",
         labels: ["Paper"],
@@ -109,7 +109,7 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
 
       // Update item 1 (edit title + status + clear Size field dynamically)
       await updateLocalItem(db, local1.localId, {
-        title: "[Catch Live Test] Updated Controller",
+        title: "[Live Test] Updated Controller",
         fields: {
           [statusId]: "Done",
           [domainsId]: ["Art", "GenAI"],
@@ -120,7 +120,7 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       await engine.syncNow();
 
       const fresh = await client.fetchSingleProjectItem(synced1!.projectItemId!);
-      expect(fresh.item?.snapshot.title).toBe("[Catch Live Test] Updated Controller");
+      expect(fresh.item?.snapshot.title).toBe("[Live Test] Updated Controller");
       expect(fresh.item?.snapshot.fields[statusId]).toBe("Done");
       expect(fresh.item?.snapshot.fields[sizeId]).toBeUndefined();
       expect((fresh.item?.snapshot.fields[domainsId] as string[]).sort()).toEqual(["Art", "GenAI"]);

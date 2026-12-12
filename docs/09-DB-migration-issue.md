@@ -1,6 +1,6 @@
-# Database Schema Evolution, Migration Risks & Dynamic Project Storage (`catch`)
+# Database Schema Evolution, Migration Risks & Dynamic Project Storage (`Upstream`)
 
-> **Scope:** Deep technical audit of `catch`'s SQLite WASM (`opfs-sahpool`) and Node (`node:sqlite`) database architecture, concrete schema-upgrade failure modes, dynamic GitHub ProjectV2 field storage trade-offs, and an actionable migration & recovery blueprint.
+> **Scope:** Deep technical audit of `Upstream`'s SQLite WASM (`opfs-sahpool`) and Node (`node:sqlite`) database architecture, concrete schema-upgrade failure modes, dynamic GitHub ProjectV2 field storage trade-offs, and an actionable migration & recovery blueprint.
 >
 > **Empirically verified against:** `@sqlite.org/sqlite-wasm@3.55.0-build1` (SQLite `3.55.0`, `DQS=0`, `DEFAULT_PAGE_SIZE=8192`, `ENABLE_FTS5`) and Node `v26.7.0` `node:sqlite` (SQLite `3.53.4`, `DEFAULT_PAGE_SIZE=4096`, `ENABLE_FTS5`).
 
@@ -22,23 +22,23 @@
 
 ### 1.1 Runtime & SQLite Parity Audit
 
-`catch` executes the same `PRAGMAS_SQL` and `SCHEMA_SQL` (`src/db/schema.ts:1-152`) across two SQLite runtimes:
+`Upstream` executes the same `PRAGMAS_SQL` and `SCHEMA_SQL` (`src/db/schema.ts:1-152`) across two SQLite runtimes:
 
-| Runtime              | Location                        | SQLite Version                                     | Persistence & Journal Mode                                                                                            | Key Compile Flags                                                                                        |
-| -------------------- | ------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **Browser Worker**   | `src/db/sqlite.worker.ts:54-71` | `3.55.0` (`@sqlite.org/sqlite-wasm@3.55.0-build1`) | `opfs-sahpool` (`/catch-db`, `/catch.sqlite3`, `initialCapacity: 6`); **rollback journal only** (WAL disabled by VFS) | `DQS=0`, `DEFAULT_PAGE_SIZE=8192`, `TEMP_STORE=2`, `ENABLE_FTS5`, `ENABLE_DBSTAT_VTAB`, `STRICT_SUBTYPE` |
-| **Node Test Runner** | `src/db/node-db.ts:6-9`         | `3.53.4` (Node `v26.7.0` `node:sqlite`)            | `:memory:` (or temp file for migration tests)                                                                         | `DEFAULT_PAGE_SIZE=4096`, `ENABLE_FTS5`, `ENABLE_DBSTAT_VTAB`, JSON1/JSONB built-in                      |
+| Runtime              | Location                        | SQLite Version                                     | Persistence & Journal Mode                                                                                    | Key Compile Flags                                                                                        |
+| -------------------- | ------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Browser Worker**   | `src/db/sqlite.worker.ts:54-71` | `3.55.0` (`@sqlite.org/sqlite-wasm@3.55.0-build1`) | `opfs-sahpool` (`/db`, `/app.sqlite3`, `initialCapacity: 6`); **rollback journal only** (WAL disabled by VFS) | `DQS=0`, `DEFAULT_PAGE_SIZE=8192`, `TEMP_STORE=2`, `ENABLE_FTS5`, `ENABLE_DBSTAT_VTAB`, `STRICT_SUBTYPE` |
+| **Node Test Runner** | `src/db/node-db.ts:6-9`         | `3.53.4` (Node `v26.7.0` `node:sqlite`)            | `:memory:` (or temp file for migration tests)                                                                 | `DEFAULT_PAGE_SIZE=4096`, `ENABLE_FTS5`, `ENABLE_DBSTAT_VTAB`, JSON1/JSONB built-in                      |
 
 > **Parity Constraint:** Node `node:sqlite` (`3.53.4`) lags `@sqlite.org/sqlite-wasm` (`3.55.0`) by two minor releases, and WASM compiles with `DQS=0` (double-quoted strings are column identifiers, never string literals). All migration SQL must use single-quoted string literals and target SQLite `3.53.4+` features.
 
-### 1.2 Concrete Failure Modes When Upgrading an Existing OPFS `/catch.sqlite3`
+### 1.2 Concrete Failure Modes When Upgrading an Existing OPFS `/app.sqlite3`
 
 Today both `sqlite.worker.ts:68-69` and `node-db.ts:8-9` execute `db.exec(PRAGMAS_SQL); db.exec(SCHEMA_SQL);` unconditionally with zero `PRAGMA user_version` check. Because `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `CREATE VIRTUAL TABLE IF NOT EXISTS`, and `CREATE TRIGGER IF NOT EXISTS` are **no-ops when the object name already exists**, every real schema evolution fails in a distinct, dangerous way:
 
 #### Hazard 1 — Adding a Column Bricks Existing Users (or Crashes at First Write)
 
 - **Case A (Column has an index or trigger in `SCHEMA_SQL`):**
-  1. `CREATE TABLE IF NOT EXISTS items (... new_col TEXT)` silently does nothing on an existing `/catch.sqlite3`.
+  1. `CREATE TABLE IF NOT EXISTS items (... new_col TEXT)` silently does nothing on an existing `/app.sqlite3`.
   2. Immediately afterward, `CREATE INDEX IF NOT EXISTS idx_items_new ON items(new_col)` throws `SQLite3Error: no such column: new_col`.
   3. In `src/db/sqlite.worker.ts:56-70`, `db.exec(SCHEMA_SQL)` runs **outside** the `try/catch` block. `openDatabase()` rejects → `initWorker()` (`src/db/worker-db.ts:76-78`) catches and emits `lockState$.next("error")` without resolving `readyPromise`.
   4. `LockBannerComponent` (`src/components/lock-banner.component.ts:15`) returns `nothing` for any state other than `"locked-by-other-tab"`. Every `db.query()` awaits `ensureReady()` forever — **the SPA permanently hangs with zero UI error or recovery button**.
@@ -57,9 +57,9 @@ Verified empirically against SQLite `3.53.4` / `3.55.0`:
 - Updating `tokenize`, `prefix`, or the indexed column list in `CREATE VIRTUAL TABLE IF NOT EXISTS items_fts` has **zero effect** on existing OPFS files.
 - Updating `items_ai` / `items_ad` / `items_au` with `CREATE TRIGGER IF NOT EXISTS` keeps the old trigger body forever.
 
-#### Hazard 4 — 12-Step SQLite Table Rebuild Landmines Specific to `catch`
+#### Hazard 4 — 12-Step SQLite Table Rebuild Landmines Specific to `Upstream`
 
-When SQLite requires table recreation (changing column types/constraints/PKs or collapsing static columns into `custom_fields_json`), two non-obvious traps occur in `catch`'s exact schema:
+When SQLite requires table recreation (changing column types/constraints/PKs or collapsing static columns into `custom_fields_json`), two non-obvious traps occur in `Upstream`'s exact schema:
 
 1. **`ON DELETE CASCADE` Wipeout of `item_labels` and `item_links`:**
    - `PRAGMAS_SQL` enables `PRAGMA foreign_keys = ON`.
@@ -74,7 +74,7 @@ When SQLite requires table recreation (changing column types/constraints/PKs or 
 
 #### Hazard 5 — Downgrade / Stale-Bundle Mismatch
 
-If a deployment rolls back or a user opens an older cached tab against a `/catch.sqlite3` already upgraded to `user_version = N+1`, running older SQL against a newer schema risks runtime crashes or silent truncation of new columns/JSON fields. The bootstrapper must explicitly guard `dbVersion > CURRENT_SCHEMA_VERSION`.
+If a deployment rolls back or a user opens an older cached tab against a `/app.sqlite3` already upgraded to `user_version = N+1`, running older SQL against a newer schema risks runtime crashes or silent truncation of new columns/JSON fields. The bootstrapper must explicitly guard `dbVersion > CURRENT_SCHEMA_VERSION`.
 
 #### Hazard 6 — Bonus `opfs-sahpool` Bug Found in `src/db/sqlite.worker.ts`
 
@@ -87,26 +87,26 @@ Auditing `@sqlite.org/sqlite-wasm@3.55.0-build1`'s `installOpfsSAHPoolVfs()` imp
 
 ## 2. Strategic Advantage: Local-First Cache vs. Locally-Owned Durable State
 
-Unlike traditional server-side databases where every row is irreplaceable, `catch` is a **local-first projection over GitHub**. Partitioning every table into **Reconstructible Cache** vs. **Locally-Owned Durable State** dramatically simplifies schema evolution:
+Unlike traditional server-side databases where every row is irreplaceable, `Upstream` is a **local-first projection over GitHub**. Partitioning every table into **Reconstructible Cache** vs. **Locally-Owned Durable State** dramatically simplifies schema evolution:
 
-| Table / Scope                                                                | Classification          | Source of Truth                                                | Loss Impact if Wiped                                                                                                                                                                                   |
-| ---------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `items` where `sync_status = 'synced'` AND `dirty_fields_json = '[]'`        | **Ephemeral Cache**     | GitHub GraphQL (`pullColdStreaming`)                           | **Zero data loss** (~400 ms streaming cold repopulation for first 100 items)                                                                                                                           |
-| `item_labels`, `item_links`, `items_fts`                                     | **Derived Indexes**     | Recomputed from `items` (`syncItemIndexes` + FTS5 `'rebuild'`) | **Zero data loss**                                                                                                                                                                                     |
-| `labels` (`id NOT LIKE 'local:label:%'`), `project_fields`, `project_views`  | **Ephemeral Metadata**  | GitHub GraphQL (`syncMetadata`)                                | **Zero data loss** (1 GraphQL point)                                                                                                                                                                   |
-| `sync_meta` (watermarks: `last_items_sync_at`, `repo_id`, `project_id`, ...) | **Ephemeral Cache**     | Recomputed by `syncMetadata` / `pullColdStreaming`             | **Zero data loss** (PAT & repo/project config live in `localStorage` via `src/state/config.ts`)                                                                                                        |
-| `sync_meta` (`auto_sync_paused`)                                             | **Local Preference**    | Browser                                                        | Tiny user preference (1 key); trivial to preserve                                                                                                                                                      |
-| **`outbox`** (all rows: `queued`, `in_flight`, `blocked_conflict`, `failed`) | **Durable Local State** | Local SQLite                                                   | **CRITICAL:** Unpushed edits, `depends_on_id` DAG, and `CREATE_ITEM` `checkpoint_json` (`issueId`, `issueNumber`, `projectItemId`) preventing duplicate GitHub issues                                  |
-| **`items`** where `sync_status != 'synced'` OR `dirty_fields_json != '[]'`   | **Durable Local State** | Local SQLite                                                   | **CRITICAL:** Offline drafts (`pending_create`), unsynced edits (`pending_update`), unresolved conflicts (`conflict_remote_json`), `base_snapshot_json`                                                |
-| **`labels`** where `id LIKE 'local:label:%'`                                 | **Durable Local State** | Local SQLite                                                   | Unpushed offline-created labels referenced by pending items                                                                                                                                            |
-| **`media_assets`** (especially `upload_state != 'uploaded'`)                 | **Durable Registry**    | Local SQLite + OPFS `/catch-media/*`                           | Maps `opfs://<filename>` in pending Markdown bodies to OPFS binary blobs (note: the binary blobs live **outside** SQLite in `/catch-media/` via `src/media/opfs-store.ts`, unaffected by DB rebuilds!) |
+| Table / Scope                                                                | Classification          | Source of Truth                                                | Loss Impact if Wiped                                                                                                                                                                             |
+| ---------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `items` where `sync_status = 'synced'` AND `dirty_fields_json = '[]'`        | **Ephemeral Cache**     | GitHub GraphQL (`pullColdStreaming`)                           | **Zero data loss** (~400 ms streaming cold repopulation for first 100 items)                                                                                                                     |
+| `item_labels`, `item_links`, `items_fts`                                     | **Derived Indexes**     | Recomputed from `items` (`syncItemIndexes` + FTS5 `'rebuild'`) | **Zero data loss**                                                                                                                                                                               |
+| `labels` (`id NOT LIKE 'local:label:%'`), `project_fields`, `project_views`  | **Ephemeral Metadata**  | GitHub GraphQL (`syncMetadata`)                                | **Zero data loss** (1 GraphQL point)                                                                                                                                                             |
+| `sync_meta` (watermarks: `last_items_sync_at`, `repo_id`, `project_id`, ...) | **Ephemeral Cache**     | Recomputed by `syncMetadata` / `pullColdStreaming`             | **Zero data loss** (PAT & repo/project config live in `localStorage` via `src/state/config.ts`)                                                                                                  |
+| `sync_meta` (`auto_sync_paused`)                                             | **Local Preference**    | Browser                                                        | Tiny user preference (1 key); trivial to preserve                                                                                                                                                |
+| **`outbox`** (all rows: `queued`, `in_flight`, `blocked_conflict`, `failed`) | **Durable Local State** | Local SQLite                                                   | **CRITICAL:** Unpushed edits, `depends_on_id` DAG, and `CREATE_ITEM` `checkpoint_json` (`issueId`, `issueNumber`, `projectItemId`) preventing duplicate GitHub issues                            |
+| **`items`** where `sync_status != 'synced'` OR `dirty_fields_json != '[]'`   | **Durable Local State** | Local SQLite                                                   | **CRITICAL:** Offline drafts (`pending_create`), unsynced edits (`pending_update`), unresolved conflicts (`conflict_remote_json`), `base_snapshot_json`                                          |
+| **`labels`** where `id LIKE 'local:label:%'`                                 | **Durable Local State** | Local SQLite                                                   | Unpushed offline-created labels referenced by pending items                                                                                                                                      |
+| **`media_assets`** (especially `upload_state != 'uploaded'`)                 | **Durable Registry**    | Local SQLite + OPFS `/media/*`                                 | Maps `opfs://<filename>` in pending Markdown bodies to OPFS binary blobs (note: the binary blobs live **outside** SQLite in `/media/` via `src/media/opfs-store.ts`, unaffected by DB rebuilds!) |
 
 _(Side note from audit: `clearWorkspaceData()` in `src/db/mutations.ts:26-40` currently omits `media_assets`. When switching repos/projects, uploaded `media_assets.remote_url` rows from an old repo should either be scoped by `owner/repo` or pruned for `upload_state = 'uploaded'`.)_
 
 ### Why This Split Changes Everything for Migrations
 
-1. **95%+ of upgrades happen with a clean outbox:** When `outbox` is empty and zero items have `sync_status != 'synced'`, a major breaking schema change (e.g., transitioning from static columns to dynamic fields) does **not** need fragile SQL data backfills across 5 historical versions. Dropping/unlinking `/catch.sqlite3`, creating the fresh `vN` schema, restoring `auto_sync_paused` + `media_assets`, and running `pullColdStreaming` is faster, zero-bloat, and 100% deterministic.
-2. **Even when dirty offline work exists, the durable footprint is tiny:** Typically 1–20 unsynced items + outbox rows + local labels + `media_assets` (a few KB of JSON). Exporting that **Durable Envelope** to a crash-safe OPFS JSON file (`/catch-db-recovery/envelope.json`) before rebuilding guarantees **zero data loss** even across mid-migration crashes — while still avoiding complex SQL backfills over thousands of already-synced rows.
+1. **95%+ of upgrades happen with a clean outbox:** When `outbox` is empty and zero items have `sync_status != 'synced'`, a major breaking schema change (e.g., transitioning from static columns to dynamic fields) does **not** need fragile SQL data backfills across 5 historical versions. Dropping/unlinking `/app.sqlite3`, creating the fresh `vN` schema, restoring `auto_sync_paused` + `media_assets`, and running `pullColdStreaming` is faster, zero-bloat, and 100% deterministic.
+2. **Even when dirty offline work exists, the durable footprint is tiny:** Typically 1–20 unsynced items + outbox rows + local labels + `media_assets` (a few KB of JSON). Exporting that **Durable Envelope** to a crash-safe OPFS JSON file (`/db-recovery/envelope.json`) before rebuilding guarantees **zero data loss** even across mid-migration crashes — while still avoiding complex SQL backfills over thousands of already-synced rows.
 3. **In-place migrations still matter for UX:** For normal additive/incremental upgrades, running `PRAGMA user_version` migrations in-place preserves the warm 0 ms startup cache and avoids unnecessary GitHub GraphQL cold-sync calls. The rebuild path acts as both the **major-version escape hatch** and the **automatic self-healing fallback** if an in-place migration ever fails.
 
 ---
@@ -191,7 +191,7 @@ _(For `SINGLE_SELECT`, store the stable `optionId`; for `MULTI_SELECT`, store `o
   - **Storage & Write Amplification in `opfs-sahpool`:** +34% DB size at 5,000 items (`4,216 KB` vs `3,432 KB`), ~8–10× more row mutations per item update, creating significantly more freelist pages in `opfs-sahpool`.
   - **Still requires `items.fields_text`:** External-content FTS5 (`content='items'`) cannot trigger off child EAV rows cleanly without fragile aggregation triggers, so EAV does **not** eliminate `fields_text`.
   - **3-Way Merge Friction:** `base_snapshot_json` and `outbox` still store JSON snapshots, forcing continuous bidirectional EAV ↔ JSON translation.
-- **Verdict:** Over-engineered for GitHub Projects V2 scale (hundreds to a few thousand items). Keep EAV in reserve **only** as an optional derived index table (`item_field_index`) if `catch` ever adds multi-field faceted aggregation UIs over >10,000 items.
+- **Verdict:** Over-engineered for GitHub Projects V2 scale (hundreds to a few thousand items). Keep EAV in reserve **only** as an optional derived index table (`item_field_index`) if `Upstream` ever adds multi-field faceted aggregation UIs over >10,000 items.
 
 ### 3.3 Comparison Matrix
 
@@ -249,7 +249,7 @@ export interface DynamicItemSnapshot {
 
 ---
 
-## 5. Practical Migration & Recovery Strategy for `catch`
+## 5. Practical Migration & Recovery Strategy for `Upstream`
 
 ### 5.1 Architecture Overview
 
@@ -260,9 +260,9 @@ flowchart TD
     READV --> FRESH{"Fresh empty DB?<br/>(no items table)"}
     FRESH -- Yes --> INIT["PRAGMA auto_vacuum = INCREMENTAL<br/>Exec LATEST_SCHEMA_SQL<br/>PRAGMA user_version = CURRENT"]
     FRESH -- No --> COMP{"Compare dbVersion<br/>vs CURRENT"}
-    COMP -- "dbVersion == CURRENT" --> REPLAY["Check /catch-db-recovery/envelope.json<br/>(replay if crash recovery pending)"]
+    COMP -- "dbVersion == CURRENT" --> REPLAY["Check /db-recovery/envelope.json<br/>(replay if crash recovery pending)"]
     COMP -- "dbVersion > CURRENT<br/>(SPA downgrade)" --> DOWN{"Is outbox & dirty<br/>items empty?"}
-    DOWN -- Yes --> CLEAN_REB["Clean Rebuild Fallback:<br/>unlink /catch.sqlite3 -> Fresh DB<br/>-> needsColdSync = true"]
+    DOWN -- Yes --> CLEAN_REB["Clean Rebuild Fallback:<br/>unlink /app.sqlite3 -> Fresh DB<br/>-> needsColdSync = true"]
     DOWN -- No --> ERR_UI["Emit lockState = 'error'<br/>Show 'Reload newer app' + Export JSON"]
     COMP -- "dbVersion < CURRENT" --> STEP{"Migration mode?"}
     STEP -- "In-place supported" --> INPLACE["Run sequential migrations<br/>v(N) -> v(N+1) -> ... -> CURRENT"]
@@ -271,7 +271,7 @@ flowchart TD
     STEP -- "Breaking major shift<br/>(clean outbox fast path)" --> FALLBACK
     FALLBACK --> DIRTY{"Any outbox / dirty items /<br/>local labels / pending media?"}
     DIRTY -- No --> CLEAN_REB
-    DIRTY -- Yes --> ENVELOPE["1. Write Durable Envelope to<br/>OPFS /catch-db-recovery/envelope.json<br/>2. Close & unlink /catch.sqlite3<br/>3. Reopen at CURRENT schema<br/>4. Transform & import envelope<br/>5. Rebuild FTS5 + delete envelope<br/>6. Return needsColdSync = true"]
+    DIRTY -- Yes --> ENVELOPE["1. Write Durable Envelope to<br/>OPFS /db-recovery/envelope.json<br/>2. Close & unlink /app.sqlite3<br/>3. Reopen at CURRENT schema<br/>4. Transform & import envelope<br/>5. Rebuild FTS5 + delete envelope<br/>6. Return needsColdSync = true"]
     INIT --> READY["Worker Ready"]
     REPLAY --> READY
     VERIFY --> READY
@@ -334,12 +334,12 @@ When an in-place migration throws, or when a clean-outbox database undergoes a m
    ```
 2. **Path A — Clean Cache (all 4 counts == 0):**
    - Read `auto_sync_paused` from `sync_meta` and any cached `media_assets` metadata into memory.
-   - Close DB (`db.close()`), call `poolUtil.unlink("/catch.sqlite3")` (which immediately truncates the OPFS SAH slot back to 4 KB — reclaiming 100% of freelist bloat!), reopen `new poolUtil.OpfsSAHPoolDb("/catch.sqlite3")`.
+   - Close DB (`db.close()`), call `poolUtil.unlink("/app.sqlite3")` (which immediately truncates the OPFS SAH slot back to 4 KB — reclaiming 100% of freelist bloat!), reopen `new poolUtil.OpfsSAHPoolDb("/app.sqlite3")`.
    - Apply `PRAGMA auto_vacuum = INCREMENTAL;` + `LATEST_SCHEMA_SQL` + `PRAGMA user_version = CURRENT`.
    - Restore `auto_sync_paused` and `media_assets`.
    - Return `{ backend, needsColdSync: true }` to `worker-db.ts` → `runtime.ts` invokes `syncEngine.syncNow({ forceFullCold: true })`.
 3. **Path B — Dirty Offline Work Present (any count > 0):**
-   - **Pre-write crash-safe staging envelope** to standard OPFS (`/catch-db-recovery/envelope.json`, outside `opfs-sahpool` so it survives VFS unlinks and tab crashes):
+   - **Pre-write crash-safe staging envelope** to standard OPFS (`/db-recovery/envelope.json`, outside `opfs-sahpool` so it survives VFS unlinks and tab crashes):
      ```ts
      interface DurableRecoveryEnvelope {
        envelopeVersion: 1;
@@ -353,13 +353,13 @@ When an in-place migration throws, or when a clean-outbox database undergoes a m
        outbox: RawOutboxRow[]; // Preserves id, depends_on_id, step, checkpoint_json!
      }
      ```
-   - Close DB → `poolUtil.unlink("/catch.sqlite3")` → reopen fresh DB at `CURRENT_SCHEMA_VERSION`.
+   - Close DB → `poolUtil.unlink("/app.sqlite3")` → reopen fresh DB at `CURRENT_SCHEMA_VERSION`.
    - Transform each `dirtyItem` + `outbox` payload to `CURRENT_SCHEMA_VERSION` using pure TypeScript transform functions (using `projectFieldsSnapshot` to map legacy static keys `"status"` → `"field:<statusFieldId>"` and option names → `optionId`; if offline before first bootstrap so `projectFieldsSnapshot` is empty, keep a temporary `"name:<fieldName>"` sentinel resolved on first `syncMetadata` before outbox drain!).
    - Inside one `BEGIN IMMEDIATE ... COMMIT`:
      - Insert `localLabels`, `mediaAssets`, `prefs`, and transformed `dirtyItems` (calling `syncItemIndexes` to rebuild `item_labels`, `item_links`, `item_urls`).
      - Insert `outbox` rows **with explicit `id` values** (SQLite permits inserting explicit `id` into `INTEGER PRIMARY KEY AUTOINCREMENT`) so `depends_on_id` references remain 100% intact, and let SQLite update `sqlite_sequence` automatically.
      - Run `INSERT INTO items_fts(items_fts) VALUES('rebuild')`.
-   - Delete `/catch-db-recovery/envelope.json` **only after `COMMIT` succeeds**.
+   - Delete `/db-recovery/envelope.json` **only after `COMMIT` succeeds**.
    - Return `{ backend, needsColdSync: true }`. When `SyncEngine` starts, `pullColdStreaming` streams all synced items from GitHub and runs `threeWayMerge` cleanly against the preserved dirty items — **zero lost edits, zero duplicate issues (checkpoints intact), zero lost pasted images**.
 4. **Unrecoverable Error Escape Hatch (UI):**
    - Fix `worker-db.ts` + `LockBannerComponent` so `lockState$ === "error"` displays the diagnostic message alongside **"Export Pending Data (JSON)"** (reading the envelope if present) and **"Reset Local Cache & Re-Sync"** instead of hanging `readyPromise` forever.
@@ -545,11 +545,11 @@ END;
    - Introduce `src/db/migrations.ts` with `PRAGMA user_version = 1` (treating existing unversioned OPFS databases as `v0 → v1` no-op stamp).
    - Fix `sqlite.worker.ts` (`unpauseVfs()` on takeover, `forceReinitIfPreviouslyFailed: true`, wrap migration errors into structured init failure + rebuild fallback instead of unhandled rejection).
    - Add `"error"` recovery UI to `LockBannerComponent` and propagate `needsColdSync` from `worker-db.ts` to `SyncEngine`.
-   - Implement the **Drain-or-Preserve Outbox Rebuild Fallback** (including `/catch-db-recovery/envelope.json` staging) before any breaking schema change ships.
+   - Implement the **Drain-or-Preserve Outbox Rebuild Fallback** (including `/db-recovery/envelope.json` staging) before any breaking schema change ships.
 2. **Phase 2 (`v1 → v2` — Dynamic Project Schema Adoption):**
    - Upgrade `ITEM_NODE_FRAGMENT` & `BOOTSTRAP_QUERY` (`src/github/queries.ts`) to pull `field.id`, `optionId`, `DATE`, `ITERATION`, and `fieldValues(first: 50)`.
    - Ship `v2` schema (`custom_fields_json` + `fields_text` + `item_urls`) with:
-     - **Clean-outbox fast path:** unlink `/catch.sqlite3` → fresh `v2` DB (enables `auto_vacuum = INCREMENTAL`) → automatic cold streaming pull.
+     - **Clean-outbox fast path:** unlink `/app.sqlite3` → fresh `v2` DB (enables `auto_vacuum = INCREMENTAL`) → automatic cold streaming pull.
      - **Dirty-outbox safe path:** preserve Durable Envelope, transform static fields → `field:<id>` using saved `project_fields`, re-import with exact `outbox.id` & `checkpoint_json`, rebuild FTS5, and trigger cold pull + 3-way merge.
 3. **Mandatory Vitest Migration Test Suite (`src/db/migrations.test.ts` on `node:sqlite`):**
    - Test `v0` legacy DB (populated with synced items, deleted gap rowids, `pending_create` with `checkpoint_json`, `pending_update`, `conflict`, `outbox` `depends_on_id` chain, `local:label:*`, `media_assets`) upgrading through every migration to `CURRENT_SCHEMA_VERSION`.

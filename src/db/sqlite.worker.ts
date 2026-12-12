@@ -3,9 +3,9 @@ import sqlite3InitModule, { type Database, type SAHPoolUtil, type Sqlite3Static,
 import type { SqlParam, SqlStatement, StorageBackend } from "./port";
 import { PRAGMAS_SQL, SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
 
-const LOCK_NAME = "catch-sqlite-opfs-lock";
-const CHANNEL_NAME = "catch-sqlite-lock-control";
-const DB_FILE = "/catch.sqlite3";
+const LOCK_NAME = "sqlite-opfs-lock";
+const CHANNEL_NAME = "sqlite-lock-control";
+const DB_FILE = "/app.sqlite3";
 
 type WorkerRequest =
   | { id: number; type: "init" }
@@ -62,7 +62,7 @@ async function openRawHandle(): Promise<StorageBackend> {
   try {
     if (!poolUtil) {
       poolUtil = await sqlite3Ref.installOpfsSAHPoolVfs({
-        directory: "/catch-db",
+        directory: "/db",
         initialCapacity: 6,
         preserveOnInitFailure: true,
       });

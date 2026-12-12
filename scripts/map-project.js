@@ -22,7 +22,7 @@ async function graphql(query, variables = {}) {
     headers: {
       Authorization: `Bearer ${GITHUB_API_KEY}`,
       "Content-Type": "application/json",
-      "User-Agent": "catch-project-mapper",
+      "User-Agent": "upstream-project-mapper",
     },
     body: JSON.stringify({ query, variables }),
   });

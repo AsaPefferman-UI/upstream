@@ -1,6 +1,6 @@
-# Local-First Data, Sync & API Architecture (`catch`)
+# Local-First Data, Sync & API Architecture (`Upstream`)
 
-> **Scope:** Production-grade, local-first architecture for `catch` — modeling the **Local System (SQLite Official WASM + OPFS + FTS5)**, the **Synchronization Module (Outbox, 3-Way Conflict Merge, Offline Queue, Streaming & Delta Pagination)**, the **Remote Backend (GitHub GraphQL + REST APIs)**, the **RxJS ↔ Lit Reactivity Bridge**, **Multi-Word `#` Inline Popover Completion**, and **Decluttered Zero-Dependency Multimedia Uploads**.
+> **Scope:** Production-grade, local-first architecture for `Upstream` — modeling the **Local System (SQLite Official WASM + OPFS + FTS5)**, the **Synchronization Module (Outbox, 3-Way Conflict Merge, Offline Queue, Streaming & Delta Pagination)**, the **Remote Backend (GitHub GraphQL + REST APIs)**, the **RxJS ↔ Lit Reactivity Bridge**, **Multi-Word `#` Inline Popover Completion**, and **Decluttered Zero-Dependency Multimedia Uploads**.
 >
 > **Empirically Verified Live Against:** GitHub GraphQL & REST APIs (`chuanqisun/paper-db-dev` + Dev Project `#9` for mutations; read-only verification on Prod Project `#7` for `orderBy`, `query: "updated:>=YYYY-MM-DD"`, and rate-limit costs).
 
@@ -16,7 +16,7 @@ flowchart TB
         UI["Lit Components<br/>(Master-Detail Table, Omnibox Popover, Editor)"]
         RX["RxJS Query & Telemetry Layer<br/>liveQuery$() · syncStatus$"]
         DB["SQLite WASM Worker<br/>(@sqlite.org/sqlite-wasm · opfs-sahpool · FTS5)"]
-        OPFS["Browser OPFS<br/>/catch-db/catch.sqlite3 · /catch-media/*"]
+        OPFS["Browser OPFS<br/>/db/app.sqlite3 · /media/*"]
     end
 
     subgraph SYNC["2. Synchronization Module (Middle Layer)"]
@@ -47,6 +47,7 @@ flowchart TB
 ```
 
 ### Core Guarantees
+
 1. **Optimal UX (Optimistic-First):** Every user create, edit, link, or screenshot paste commits to local OPFS SQLite in `<2 ms`. The UI assumes success immediately; remote failures never destroy user work and surface gracefully with **Retry** or **Revert to Server State**.
 2. **Real-Time Illusion Without Waste:** Cold boot reads OPFS in `0 ms`. Metadata (`labels`, `project_fields`, `project_views`) is prefetched once on startup. Subsequent refreshes cost **1 GraphQL point (~300 ms)** via live-verified `updated:>=YYYY-MM-DD` delta queries.
 3. **Zero Silent Data Loss:** GitHub's GraphQL API is last-write-wins (no optimistic concurrency). Our Sync Module guards every update with a **base-snapshot 3-way field merge**, auto-merging disjoint edits silently and surfacing true same-field conflicts non-destructively.
@@ -59,6 +60,7 @@ flowchart TB
 ### 2.1 High-Performance OPFS Configuration (`opfs-sahpool`)
 
 `@sqlite.org/sqlite-wasm` provides two OPFS virtual filesystems:
+
 - `opfs`: Supports multi-tab access but requires `SharedArrayBuffer`, forcing strict `COOP`/`COEP` response headers (fragile on static hosts and incompatible with some third-party embeds).
 - **`opfs-sahpool` (Selected):** Pre-allocates synchronous OPFS file handles (`FileSystemSyncAccessHandle`) inside a dedicated Web Worker.
   - **Highest write/read performance** of all browser SQLite VFS options.
@@ -66,10 +68,12 @@ flowchart TB
   - **FTS5 compiled natively** into the official WASM binary.
 
 #### Multi-Tab Lock Guard
+
 Because `opfs-sahpool` holds an exclusive lock per database file, the worker acquires a Web Lock on boot:
+
 ```ts
 // Inside src/db/sqlite.worker.ts
-navigator.locks.request("catch-sqlite-opfs-lock", { ifAvailable: true }, async (lock) => {
+navigator.locks.request("sqlite-opfs-lock", { ifAvailable: true }, async (lock) => {
   if (!lock) {
     postMessage({ type: "lock-unavailable" });
     return;
@@ -79,9 +83,11 @@ navigator.locks.request("catch-sqlite-opfs-lock", { ifAvailable: true }, async (
   await new Promise(() => {});
 });
 ```
-If a second tab opens, it displays a calm banner (`"catch is open in another tab"`) with a `"Take Over Here"` action (via `BroadcastChannel` asking the older tab to close its handle cleanly).
+
+If a second tab opens, it displays a calm banner (`"Another tab is currently open"`) with a `"Take Over Here"` action (via `BroadcastChannel` asking the older tab to close its handle cleanly).
 
 #### Vite 8 Config & Performance PRAGMAs
+
 ```ts
 // vite.config.ts
 export default defineConfig({
@@ -91,7 +97,7 @@ export default defineConfig({
 ```
 
 ```ts
-// Inside sqlite.worker.ts after opening poolUtil.OpfsSAHPoolDb('/catch.sqlite3')
+// Inside sqlite.worker.ts after opening poolUtil.OpfsSAHPoolDb('/app.sqlite3')
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA temp_store = MEMORY;
@@ -100,7 +106,9 @@ db.exec(`
   PRAGMA busy_timeout = 3000;
 `);
 ```
+
 **Performance Rules:**
+
 - Wrap multi-row sync imports in a single `BEGIN IMMEDIATE ... COMMIT` transaction (upserting 100 items + FTS5 triggers takes `<5 ms`).
 - Reuse prepared statements (`db.prepare(...)`) for bulk upserts and FTS5 autocomplete queries.
 - Never transfer entire SQLite tables across `postMessage` — send only the queried slice (`LIMIT 60`) or compact row projections.
@@ -229,7 +237,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
   repo_path    TEXT NOT NULL UNIQUE,    -- e.g. assets/2026/12/a1b2c3d4e5f6.png
   mime_type    TEXT NOT NULL,
   byte_size    INTEGER NOT NULL,
-  opfs_path    TEXT NOT NULL,           -- /catch-media/a1b2c3d4e5f6.png
+  opfs_path    TEXT NOT NULL,           -- /media/a1b2c3d4e5f6.png
   remote_url   TEXT NOT NULL DEFAULT '',-- https://github.com/{o}/{r}/blob/{branch}/assets/...?raw=true
   upload_state TEXT NOT NULL DEFAULT 'local_only', -- 'local_only' | 'uploading' | 'uploaded' | 'error'
   created_at   TEXT NOT NULL
@@ -237,6 +245,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
 ```
 
 ### 2.3 FTS5 Virtual Table & Triggers
+
 ```sql
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
   title,
@@ -276,6 +285,7 @@ END;
 Following `docs/agent-instructions/component.instructions.md`, components stay granular (`observe(stream$)` right at the affected binding) and never observe whole-page templates.
 
 ### 3.1 Table-Invalidation Bus (`liveQuery$`)
+
 Every SQLite write inside the Web Worker goes through a single transaction helper `runWrite(tables, fn)` which, on `COMMIT`, sends `{ type: 'tables-changed', tables: ['items', 'outbox'] }` to the main thread.
 
 ```ts
@@ -283,11 +293,7 @@ Every SQLite write inside the Web Worker goes through a single transaction helpe
 import { combineLatest, filter, from, Observable, shareReplay, startWith, switchMap } from "rxjs";
 import { dbClient, type TableName } from "./db-client";
 
-export function liveQuery$<T>(
-  tables: readonly TableName[],
-  sql: string,
-  params$: Observable<readonly unknown[]> = from([[] as const]),
-): Observable<T[]> {
+export function liveQuery$<T>(tables: readonly TableName[], sql: string, params$: Observable<readonly unknown[]> = from([[] as const])): Observable<T[]> {
   const watched = new Set(tables);
   const tick$ = dbClient.tableChanges$.pipe(
     filter((changed) => changed.some((t) => watched.has(t))),
@@ -307,18 +313,17 @@ export function liveQuery$<T>(
 // Examples of reactive streams consumed directly by Lit components via observe():
 export const labels$ = liveQuery$<LabelRow>(["labels"], "SELECT * FROM labels ORDER BY name ASC");
 export const fields$ = liveQuery$<FieldRow>(["project_fields"], "SELECT * FROM project_fields");
-export const outgoingCount$ = liveQuery$<{ c: number }>(
-  ["outbox"],
-  "SELECT COUNT(*) AS c FROM outbox WHERE status IN ('queued','in_flight')",
-).pipe(map((rows) => rows[0]?.c ?? 0));
+export const outgoingCount$ = liveQuery$<{ c: number }>(["outbox"], "SELECT COUNT(*) AS c FROM outbox WHERE status IN ('queued','in_flight')").pipe(
+  map((rows) => rows[0]?.c ?? 0),
+);
 
-export const conflictCount$ = liveQuery$<{ c: number }>(
-  ["items"],
-  "SELECT COUNT(*) AS c FROM items WHERE sync_status = 'conflict'",
-).pipe(map((rows) => rows[0]?.c ?? 0));
+export const conflictCount$ = liveQuery$<{ c: number }>(["items"], "SELECT COUNT(*) AS c FROM items WHERE sync_status = 'conflict'").pipe(
+  map((rows) => rows[0]?.c ?? 0),
+);
 ```
 
 Because **both** local user writes AND remote sync pulls write into SQLite and emit `tableChanges$`, the UI has a **single unidirectional data flow**:
+
 - **Reads:** `SQLite -> liveQuery$() -> Lit observe()`
 - **Writes:** `Lit Action Subject -> Local SQLite Transaction (item + outbox) -> Sync Module Push -> SQLite Reconcile -> liveQuery$()`
 
@@ -329,6 +334,7 @@ Because **both** local user writes AND remote sync pulls write into SQLite and e
 A naive outbox fails when a tab closes mid-request, when a user edits an unsynced item twice, or when an offline item references another offline item. Here is the exact state machine preventing every failure class:
 
 ### 4.1 Step-Checkpointed `CREATE_ITEM` State Machine
+
 Creating an item on GitHub spans up to 4 network steps. After **every** sub-step succeeds, the Sync Module immediately persists the remote ID into `outbox.checkpoint_json` (and `items`) inside SQLite:
 
 ```mermaid
@@ -342,16 +348,20 @@ stateDiagram-v2
 ```
 
 - **Crash Recovery:** If the browser crashes after `ISSUE_CREATED` (e.g., issue `#419` was created on GitHub, but not yet added to Project `#9`), on next boot the Outbox resumes at `ISSUE_CREATED` using `checkpoint_json.issueId` and runs `addProjectV2ItemById` — **never creating a duplicate issue!**
-- **Network Timeout During `createIssue`:** Embed a tiny invisible HTML comment fingerprint `<!-- catch-id:<local_id> -->` (optional, or title+timestamp check) OR on retry after an ambiguous network drop at `INIT`, check the latest 5 repo issues for a matching `local_id` before issuing a second `createIssue`.
+- **Network Timeout During `createIssue`:** Embed a tiny invisible HTML comment fingerprint `<!-- upstream-id:<local_id> -->` (optional, or title+timestamp check) OR on retry after an ambiguous network drop at `INIT`, check the latest 5 repo issues for a matching `local_id` before issuing a second `createIssue`.
 
 ### 4.2 Operation Coalescing (Preventing Queue Bloat & Races)
+
 When the user edits an item locally inside a single SQLite transaction:
+
 1. **Editing a `pending_create` item:** Update the `items` row AND update the existing queued `CREATE_ITEM` outbox row's `payload_json` in place. Never enqueue a separate `UPDATE_ITEM` behind a `CREATE_ITEM`!
 2. **Editing a `pending_update` item:** Merge newly modified field names into `items.dirty_fields_json` (set union) and update the single queued `UPDATE_ITEM` row in place. 10 rapid keystrokes/edits offline produce **1 single push**, not 10!
 3. **Editing while an outbox job is `in_flight`:** Leave the `in_flight` job untouched and insert a new `queued` `UPDATE_ITEM` with `depends_on_id = in_flight.id` so the newer edit pushes cleanly right after the current HTTP request completes.
 
 ### 4.3 Offline Cross-References Between Two Unsynced Items
+
 Suppose offline the user creates Item A (`local_id = "u1"`, no `#number` yet) and immediately creates Item B (`local_id = "u2"`) linking to Item A via `#`:
+
 - Locally, Item B stores `[[local:u1]]` (or `#local:u1`, displayed in the editor as a clean pill `@Draft: <title>`) and sets `outbox(u2).depends_on_id = outbox(u1).id`.
 - When connectivity returns, the Outbox drains in `id` / dependency order:
   1. `u1` pushes first and receives real `issue_number = 419`.
@@ -359,6 +369,7 @@ Suppose offline the user creates Item A (`local_id = "u1"`, no `#number` yet) an
   3. `u2` pushes with `#419`, so GitHub natively links `#420 → #419`!
 
 ### 4.4 Optimistic Revert & Permanent Error Surfacing
+
 - **Transient Errors** (`TypeError: Failed to fetch`, HTTP `429`, `502`, `503`, `504`): Keep job `queued`, set `next_retry_at` using jittered exponential backoff (`2s → 5s → 15s → 45s`, respecting GitHub's `Retry-After` header). UI stays calm (`Offline` or `Retrying in 15s`).
 - **Permanent Errors** (`401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `422 Unprocessable Entity`, GraphQL `FORBIDDEN`): Mark outbox row `status = 'failed'`, mark `items.sync_status = 'error'`, store exact message in `items.sync_error`.
 - **Graceful Recovery Actions in UI:**
@@ -370,9 +381,11 @@ Suppose offline the user creates Item A (`local_id = "u1"`, no `#number` yet) an
 ## 5. Conflict Modeling: Field-Level 3-Way Merge
 
 ### 5.1 Does GitHub's API Prevent Conflicts?
+
 **No.** GitHub's GraphQL `updateIssue` and `updateProjectV2ItemFieldValue` are **unconditional last-write-wins (LWW)** — they accept no `expectedUpdatedAt` or ETag precondition. Pushing blindly would silently clobber edits made on GitHub.com (e.g., changing a ticket's `Status` on your phone while offline on your laptop).
 
 ### 5.2 Field-Level 3-Way Merge Algorithm
+
 Every synced item stores `base_snapshot_json` (last confirmed GitHub state) and `dirty_fields_json` (exact set of fields the user modified locally).
 
 Tracked independent fields (11 discrete mergeable units):
@@ -389,13 +402,13 @@ Before executing any `UPDATE_ITEM` push (and whenever a Pull receives a newer `r
      - **Exception for set-valued fields (`labels`, `domains`):** Compute a **3-way set merge** (`(remote \ (base \ local)) ∪ (local \ base)`): if user added `MAS.S61` while server added `Research`, **both additions survive with zero conflict!**
      - **True scalar/text conflict** (e.g., both edited `body` or `title` differently):
        1. Auto-apply all non-conflicting remote fields to SQLite immediately.
-       2. Pause *only* this item: set `items.sync_status = 'conflict'`, store `conflict_remote_json = JSON.stringify(remote)`, set `outbox.status = 'blocked_conflict'` (**other items in the outbox continue draining unblocked!**).
+       2. Pause _only_ this item: set `items.sync_status = 'conflict'`, store `conflict_remote_json = JSON.stringify(remote)`, set `outbox.status = 'blocked_conflict'` (**other items in the outbox continue draining unblocked!**).
        3. Surface a calm inline indicator (`⚠ 1 conflict`) in the Sync bar and on that row's Detail Pane with 3 clear choices:
           - **Keep Mine** (pushes `local` over `remote`, updates `base_snapshot_json`)
           - **Take GitHub's** (applies `remote`, clears `dirty_fields` & outbox)
           - **Manual Merge** (shows side-by-side field diff for the conflicting field(s), saves merged result & pushes)
 
-**Result:** In ~95%+ of concurrent-edit scenarios (changing status/labels on GitHub while editing description/domains in `catch`), the user **never experiences a conflict**; in the rare true text collision, **zero data is ever silently overwritten**.
+**Result:** In ~95%+ of concurrent-edit scenarios (changing status/labels on GitHub while editing description/domains in `Upstream`), the user **never experiences a conflict**; in the rare true text collision, **zero data is ever silently overwritten**.
 
 ---
 
@@ -403,16 +416,17 @@ Before executing any `UPDATE_ITEM` push (and whenever a Pull receives a newer `r
 
 ### 6.1 Unobtrusive Sync Triggers (Real-Time Feel, Minimal Data)
 
-| Trigger | Action | Network Cost | Why |
-| --- | --- | ---: | --- |
-| **App Startup (`T = 0 ms`)** | Boot UI immediately from OPFS SQLite | `0` | Instant load even offline |
-| **Startup Background Sync** | 1× `BootstrapMetadata` + 1× Warm Delta Pull (or Cold Streaming Pull) + Outbox Drain | `2 pts` (warm) | Keeps tags, fields & items fresh with ~0.04% quota |
-| **Local Write (Online)** | Immediate OPFS write + `300 ms` debounced Outbox Drain | `3 pts` / item | Feels instantaneous; reconciles `#number` in ~1.5 s |
-| **Tab Regains Focus (`visibilitychange`)** | If `> 60 s` since last pull & online → 1× Warm Delta Pull | `1 pt` | Picks up edits made on GitHub.com automatically |
-| **Network Reconnect (`window.online`)** | Pull Delta → 3-Way Merge → Drain Outbox sequentially | `1 + 3N pts` | Smooth offline → online reconciliation |
-| **Manual User Control** | `Sync Now` button (forces full reconcile) + `Pause Auto-Sync` toggle | User-triggered | Full transparency & user agency |
+| Trigger                                    | Action                                                                              |   Network Cost | Why                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- | -------------: | --------------------------------------------------- |
+| **App Startup (`T = 0 ms`)**               | Boot UI immediately from OPFS SQLite                                                |            `0` | Instant load even offline                           |
+| **Startup Background Sync**                | 1× `BootstrapMetadata` + 1× Warm Delta Pull (or Cold Streaming Pull) + Outbox Drain | `2 pts` (warm) | Keeps tags, fields & items fresh with ~0.04% quota  |
+| **Local Write (Online)**                   | Immediate OPFS write + `300 ms` debounced Outbox Drain                              | `3 pts` / item | Feels instantaneous; reconciles `#number` in ~1.5 s |
+| **Tab Regains Focus (`visibilitychange`)** | If `> 60 s` since last pull & online → 1× Warm Delta Pull                           |         `1 pt` | Picks up edits made on GitHub.com automatically     |
+| **Network Reconnect (`window.online`)**    | Pull Delta → 3-Way Merge → Drain Outbox sequentially                                |   `1 + 3N pts` | Smooth offline → online reconciliation              |
+| **Manual User Control**                    | `Sync Now` button (forces full reconcile) + `Pause Auto-Sync` toggle                | User-triggered | Full transparency & user agency                     |
 
 ### 6.2 Offline Flow & Smooth Reconnection Protocol
+
 - **Detection:** Combine `navigator.onLine` with actual `fetch` network failures (`TypeError` / `AbortError`). Never mark an item `error` on a network disconnect — transition the Sync Module into `connection = 'offline'` (`phase = 'paused_offline'`).
 - **Offline UX:**
   - All reading, FTS5 search, `#` autocomplete, creating, editing, and pasting images into OPFS continue with zero interruption.
@@ -431,7 +445,7 @@ export interface SyncStatus {
   phase: "idle" | "pulling_meta" | "pulling_items" | "pushing" | "paused_offline" | "error";
   autoSyncPaused: boolean;
   outgoing: {
-    total: number;        // Total pending outbox items (creates + updates + media)
+    total: number; // Total pending outbox items (creates + updates + media)
     creates: number;
     updates: number;
     mediaUploads: number;
@@ -441,8 +455,8 @@ export interface SyncStatus {
   incoming: {
     active: boolean;
     fetchedCount: number; // Live streaming counter e.g. 200
-    totalCount: number;   // Remote total e.g. 418
-    lastAdded: number;    // Quantitative summary from last pull
+    totalCount: number; // Remote total e.g. 418
+    lastAdded: number; // Quantitative summary from last pull
     lastUpdated: number;
     lastRemoved: number;
   };
@@ -453,6 +467,7 @@ export interface SyncStatus {
 ```
 
 **Compact Topbar Indicator States (Zero Visual Clutter):**
+
 - Idle & clean: `SQLite · 418 items · Synced 2m ago`
 - Pulling cold stream: `↓ 200 / 418 pulling…`
 - Pushing outbox: `↑ 3 syncing…`
@@ -479,28 +494,102 @@ Live prototyping against Production Project `#7` (`418` items) uncovered two cri
    - **Safe Watermark Rule:** Compute `sinceDate = formatUTCDate(lastItemsSyncAt - 24h)` (1-day overlap absorbs UTC boundary edge cases) and send **one** GraphQL query:
      ```graphql
      query WarmDeltaSync($owner: String!, $projectNumber: Int!, $deltaQuery: String!) {
-       rateLimit { cost remaining resetAt }
+       rateLimit {
+         cost
+         remaining
+         resetAt
+       }
        user(login: $owner) {
          projectV2(number: $projectNumber) {
-           all: items(first: 1) { totalCount }
+           all: items(first: 1) {
+             totalCount
+           }
            delta: items(first: 100, query: $deltaQuery) {
              totalCount
-             pageInfo { hasNextPage endCursor }
+             pageInfo {
+               hasNextPage
+               endCursor
+             }
              nodes {
-               id fullDatabaseId type isArchived updatedAt
+               id
+               fullDatabaseId
+               type
+               isArchived
+               updatedAt
                content {
                  __typename
-                 ... on Issue { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
-                 ... on DraftIssue { id title body updatedAt }
-                 ... on PullRequest { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
+                 ... on Issue {
+                   id
+                   number
+                   title
+                   body
+                   state
+                   url
+                   updatedAt
+                   labels(first: 20) {
+                     nodes {
+                       name
+                     }
+                   }
+                 }
+                 ... on DraftIssue {
+                   id
+                   title
+                   body
+                   updatedAt
+                 }
+                 ... on PullRequest {
+                   id
+                   number
+                   title
+                   body
+                   state
+                   url
+                   updatedAt
+                   labels(first: 20) {
+                     nodes {
+                       name
+                     }
+                   }
+                 }
                }
                fieldValues(first: 20) {
                  nodes {
                    __typename
-                   ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
-                   ... on ProjectV2ItemFieldMultiSelectValue { options { name } field { ... on ProjectV2FieldCommon { name } } }
-                   ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
-                   ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+                   ... on ProjectV2ItemFieldSingleSelectValue {
+                     name
+                     field {
+                       ... on ProjectV2FieldCommon {
+                         name
+                       }
+                     }
+                   }
+                   ... on ProjectV2ItemFieldMultiSelectValue {
+                     options {
+                       name
+                     }
+                     field {
+                       ... on ProjectV2FieldCommon {
+                         name
+                       }
+                     }
+                   }
+                   ... on ProjectV2ItemFieldTextValue {
+                     text
+                     field {
+                       ... on ProjectV2FieldCommon {
+                         name
+                       }
+                     }
+                   }
+                   ... on ProjectV2ItemFieldNumberValue {
+                     number
+                     field {
+                       ... on ProjectV2FieldCommon {
+                         name
+                       }
+                     }
+                   }
                  }
                }
              }
@@ -512,7 +601,9 @@ Live prototyping against Production Project `#7` (`418` items) uncovered two cri
    - **Deletion / Archive Sweep (Only When Needed):** Compare `all.totalCount` with `localSyncedCount` after applying `delta`. Only if `all.totalCount < localSyncedCount` (meaning an item was removed or archived on GitHub) run a lightweight ID-only sweep (`items(first: 100) { nodes { id } }`, cost `1`/page, `~500 ms`/100 items) to prune deleted `project_item_id`s from SQLite!
 
 ### 7.2 Layer 2 — Smooth Local Table Pagination (Zero Bottom-of-Page Wait)
+
 Because the entire dataset sits in local OPFS SQLite, the Master Table never triggers network requests on scroll:
+
 - **Prefetch Windowing (`LIMIT 60` + `IntersectionObserver` Sentinel):**
   - Render an initial slice of `60` rows from SQLite (`<1 ms`).
   - Place an invisible sentinel row at **~70% scroll depth** (18 rows before the bottom).
@@ -524,10 +615,12 @@ Because the entire dataset sits in local OPFS SQLite, the Master Table never tri
 ## 8. Editor & Multi-Word `#` Inline Popover Completion
 
 ### 8.1 Editor Choice: CodeMirror 6 (With Thin Abstraction Boundary)
-- **CodeMirror 6** remains the recommended V1 editor because GitHub Issues *are* Markdown: 100% lossless GFM round-trip, native fenced code block syntax highlighting (`@codemirror/lang-markdown` + `@codemirror/language-data`), custom inline widgets (`Decoration.replace`) for decluttered image previews, and direct DOM event control (`paste`, `drop`).
+
+- **CodeMirror 6** remains the recommended V1 editor because GitHub Issues _are_ Markdown: 100% lossless GFM round-trip, native fenced code block syntax highlighting (`@codemirror/lang-markdown` + `@codemirror/language-data`), custom inline widgets (`Decoration.replace`) for decluttered image previews, and direct DOM event control (`paste`, `drop`).
 - Keep the editor behind a clean `<description-editor>` component contract so **Wordgard (`wordgard.net`)** can be evaluated later if rich WYSIWYG editing ever outweighs raw Markdown fidelity.
 
 ### 8.2 Space-Tolerant Modal `#` Inline Popover Completion
+
 Standard autocomplete plugins eject as soon as the user presses `Space`, breaking title searches like `#fictional device` or `#neural sketch`.
 
 **Solution: Dedicated CodeMirror 6 `StateField` + `showTooltip` Facet (Modal Completion Session):**
@@ -544,6 +637,7 @@ stateDiagram-v2
 ```
 
 #### Implementation Contract in CodeMirror 6
+
 1. **`hashSessionField` (`StateField<{ from: number; query: string; activeIdx: number } | null>`):**
    - Activates when a transaction inserts `#` preceded by BOL or whitespace/opening punctuation (`(`, `[`).
    - While active, **stays active across any character including `Space`** — only deactivates on:
@@ -567,23 +661,24 @@ stateDiagram-v2
 
 ### 9.1 Full 2026 Research Findings on Programmatic GitHub Issue Attachments
 
-| Mechanism | Official Support? | Usable Directly From Browser SPA? | Notes |
-| --- | --- | --- | --- |
-| **`gh --attach` CLI (Sept 2026, `gh v2.99.0+`)** | **Yes** (official GitHub release) | **No** (CLI binary only; requires local shell/daemon) | Uploads PNG/JPEG/GIF/WebP/SVG/MP4/MOV/WebM to `github.com/user-attachments/assets/...` and rewrites local paths in Markdown. |
-| **GitHub REST / GraphQL Issue Attachment API** | **No** (does not exist) | **No** | Live GraphQL Mutation introspection confirmed **zero** `upload`/`attach` mutations; official REST Issues API accepts Markdown text only. |
-| **`uploads.github.com/user-attachments/assets`** | **No** (undocumented internal route) | **Unsupported / fragile** | Unversioned internal endpoint used by web/CLI; unsupported for custom browser apps and subject to breaking changes or CORS restrictions. |
-| **Repo `assets/` via Official REST Contents API / `createCommitOnBranch`** *(Selected)* | **Yes** (100% official & documented) | **Yes** (live-verified `OPTIONS 204`, `Access-Control-Allow-Origin: *`) | Zero external dependencies; works with existing `repo` PAT; files stay git-portable inside `paper-db` / `paper-db-dev`. |
-| **GitHub Releases Assets API** | **Yes** (official) | Partial (private asset downloads need PAT) | Avoids git repo history growth, but requires maintaining a dedicated dummy release. |
+| Mechanism                                                                               | Official Support?                    | Usable Directly From Browser SPA?                                       | Notes                                                                                                                                    |
+| --------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **`gh --attach` CLI (Sept 2026, `gh v2.99.0+`)**                                        | **Yes** (official GitHub release)    | **No** (CLI binary only; requires local shell/daemon)                   | Uploads PNG/JPEG/GIF/WebP/SVG/MP4/MOV/WebM to `github.com/user-attachments/assets/...` and rewrites local paths in Markdown.             |
+| **GitHub REST / GraphQL Issue Attachment API**                                          | **No** (does not exist)              | **No**                                                                  | Live GraphQL Mutation introspection confirmed **zero** `upload`/`attach` mutations; official REST Issues API accepts Markdown text only. |
+| **`uploads.github.com/user-attachments/assets`**                                        | **No** (undocumented internal route) | **Unsupported / fragile**                                               | Unversioned internal endpoint used by web/CLI; unsupported for custom browser apps and subject to breaking changes or CORS restrictions. |
+| **Repo `assets/` via Official REST Contents API / `createCommitOnBranch`** _(Selected)_ | **Yes** (100% official & documented) | **Yes** (live-verified `OPTIONS 204`, `Access-Control-Allow-Origin: *`) | Zero external dependencies; works with existing `repo` PAT; files stay git-portable inside `paper-db` / `paper-db-dev`.                  |
+| **GitHub Releases Assets API**                                                          | **Yes** (official)                   | Partial (private asset downloads need PAT)                              | Avoids git repo history growth, but requires maintaining a dedicated dummy release.                                                      |
 
-> **Verdict:** Because `catch` is a pure browser SPA with zero backend server and zero external storage dependencies, storing pasted media inside `assets/YYYY/MM/<sha256-12>.<ext>` via the **official GitHub REST Contents API** (or GraphQL `createCommitOnBranch` when batching multiple images into 1 commit!) + **OPFS local blob cache** is the cleanest, 100% sanctioned, zero-dependency architecture. *(If a local helper companion CLI is ever added later, `gh --attach` can be plugged in behind the same `MediaUploader` interface.)*
+> **Verdict:** Because `Upstream` is a pure browser SPA with zero backend server and zero external storage dependencies, storing pasted media inside `assets/YYYY/MM/<sha256-12>.<ext>` via the **official GitHub REST Contents API** (or GraphQL `createCommitOnBranch` when batching multiple images into 1 commit!) + **OPFS local blob cache** is the cleanest, 100% sanctioned, zero-dependency architecture. _(If a local helper companion CLI is ever added later, `gh --attach` can be plugged in behind the same `MediaUploader` interface.)_
 
 ### 9.2 Decluttered Media UX — ZERO Base64 Ever Shown to the User
 
 Base64 strings are huge and unreadable; **base64 must NEVER touch the Markdown buffer, SQLite text columns, or GitHub issue bodies.**
 
 #### How Paste Works End-to-End
+
 1. **Paste / Drop (`0 ms`):** CodeMirror's `domEventHandlers({ paste, drop })` intercepts `image/*` blobs (compressing photos optionally via `OffscreenCanvas` WebP/PNG if `> 2 MB`).
-2. **Content-Addressed OPFS Save:** Compute `sha256` prefix (`a1b2c3d4e5f6`), write binary bytes to `/catch-media/a1b2c3d4e5f6.png` in OPFS, insert a row into `media_assets` (`upload_state = 'local_only'`), and enqueue `UPLOAD_MEDIA` in `outbox`.
+2. **Content-Addressed OPFS Save:** Compute `sha256` prefix (`a1b2c3d4e5f6`), write binary bytes to `/media/a1b2c3d4e5f6.png` in OPFS, insert a row into `media_assets` (`upload_state = 'local_only'`), and enqueue `UPLOAD_MEDIA` in `outbox`.
 3. **Clean Short Markdown Token (Zero Base64):** Insert only a short, clean link into the editor text:
    - While offline / uploading: `![screenshot](opfs://a1b2c3d4e5f6.png)`
    - After upload completes (rewritten automatically before `createIssue` / `updateIssue`):
@@ -601,9 +696,9 @@ Base64 strings are huge and unreadable; **base64 must NEVER touch the Markdown b
      Content-Type: application/json
      ```
      (or GraphQL `createCommitOnBranch` if uploading multiple pasted images for the same issue in 1 atomic commit!), then discards the base64 buffer immediately.
-6. **Private-Repo Image Rendering (Both GitHub.com and `catch`):**
+6. **Private-Repo Image Rendering (Both GitHub.com and `Upstream`):**
    - **On GitHub.com:** `https://github.com/{owner}/{repo}/blob/{defaultBranch}/assets/...?raw=true` renders inline natively for authenticated GitHub web sessions even on private repos.
-   - **Inside `catch`:** Our `resolveMediaBlobUrl(url)` helper checks OPFS `/catch-media/<filename>` first (`0 ms`), and on cache miss (e.g., an image pasted from another device) fetches `GET https://api.github.com/repos/{owner}/{repo}/contents/assets/...` with `Authorization: Bearer <PAT>` and `Accept: application/vnd.github.raw`, caches it into OPFS, and returns a local `URL.createObjectURL(blob)`.
+   - **Inside `Upstream`:** Our `resolveMediaBlobUrl(url)` helper checks OPFS `/media/<filename>` first (`0 ms`), and on cache miss (e.g., an image pasted from another device) fetches `GET https://api.github.com/repos/{owner}/{repo}/contents/assets/...` with `Authorization: Bearer <PAT>` and `Accept: application/vnd.github.raw`, caches it into OPFS, and returns a local `URL.createObjectURL(blob)`.
 
 ---
 

@@ -1,948 +1,1345 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <title>Concept D — Unified Omnibox Popover + Master-Detail | catch</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #000000;
-      --bg-subtle: #0b0b0b;
-      --bg-hover: #161616;
-      --fg: #f5f5f5;
-      --fg-muted: #8a8a8a;
-      --fg-dim: #525252;
-      --line: #202020;
-      --line-strong: #3a3a3a;
-      --accent: #3b82f6; /* Single accent: strictly for primary workflow CTA */
-      --accent-fg: #ffffff;
-      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
-      --xs: 11px; --sm: 13px; --base: 14px;
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0; height: 100dvh; overflow: hidden;
-      background: var(--bg); color: var(--fg);
-      font-family: var(--font-sans); font-size: var(--base); line-height: 1.42;
-      -webkit-font-smoothing: antialiased;
-    }
-    button, input, textarea, select { font: inherit; color: inherit; background: transparent; }
-    mark { background: #262626; color: #ffffff; padding: 0 2px; }
-    kbd {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--fg-muted);
-      border: 1px solid var(--line-strong);
-      padding: 0 4px;
-    }
-
-    /* =========================================================
-       App Shell: Unified Omnibox Header + Facet Strip + Master-Detail
-       ========================================================= */
-    .shell {
-      display: grid;
-      grid-template-rows: 48px 36px 1fr;
-      height: 100dvh;
-
-      & .topbar {
-        display: flex;
-        align-items: center;
-        gap: var(--s4);
-        padding: 0 var(--s5);
-        border-bottom: 1px solid var(--line);
-
-        & .brand {
-          font-weight: 600;
-          white-space: nowrap;
-          letter-spacing: -0.01em;
-          & small {
-            font-family: var(--font-mono);
-            font-size: 10px;
-            font-weight: 400;
-            color: var(--fg-muted);
-            margin-left: 6px;
-          }
-        }
-
-        /* Single Unified Search + Capture Input (CSS Anchor Target) */
-        & .omnibox {
-          anchor-name: --omnibox-anchor;
-          flex: 1;
-          max-width: 680px;
-          display: flex;
-          align-items: center;
-          gap: var(--s2);
-          border-bottom: 1px solid var(--line-strong);
-          padding: 4px 0;
-
-          &:focus-within { border-bottom-color: var(--fg); }
-
-          & .prompt {
-            font-family: var(--font-mono);
-            font-size: var(--xs);
-            color: var(--fg-muted);
-          }
-
-          & input {
-            flex: 1;
-            border: none;
-            outline: none;
-            font-size: var(--base);
-            &::placeholder { color: var(--fg-dim); }
-          }
-
-          & .hint {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            font-family: var(--font-mono);
-            font-size: 10px;
-            color: var(--fg-dim);
-            white-space: nowrap;
-          }
-        }
-
-        & .topbar-right {
-          margin-left: auto;
-          display: flex;
-          align-items: center;
-          gap: var(--s3);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-          white-space: nowrap;
-
-          & .sync-btn {
-            border: none;
-            padding: 3px 6px;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
-            &:hover { color: var(--fg); background: var(--bg-hover); }
-            & .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--fg); }
-            &[data-state="pending"] .dot { background: var(--accent); }
-          }
-        }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Concept D — Unified Omnibox Popover + Master-Detail | Upstream</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg-subtle: #0b0b0b;
+        --bg-hover: #161616;
+        --fg: #f5f5f5;
+        --fg-muted: #8a8a8a;
+        --fg-dim: #525252;
+        --line: #202020;
+        --line-strong: #3a3a3a;
+        --accent: #3b82f6; /* Single accent: strictly for primary workflow CTA */
+        --accent-fg: #ffffff;
+        --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --s1: 4px;
+        --s2: 8px;
+        --s3: 12px;
+        --s4: 16px;
+        --s5: 24px;
+        --xs: 11px;
+        --sm: 13px;
+        --base: 14px;
       }
 
-      /* Slim View/Category Facet Bar */
-      & .facetbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 var(--s5);
-        border-bottom: 1px solid var(--line);
-        background: var(--bg-subtle);
-        font-size: var(--xs);
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: var(--base);
+        line-height: 1.42;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+      }
+      mark {
+        background: #262626;
+        color: #ffffff;
+        padding: 0 2px;
+      }
+      kbd {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-muted);
+        border: 1px solid var(--line-strong);
+        padding: 0 4px;
+      }
 
-        & .views {
-          display: flex;
-          align-items: center;
-          gap: 2px;
+      /* =========================================================
+       App Shell: Unified Omnibox Header + Facet Strip + Master-Detail
+       ========================================================= */
+      .shell {
+        display: grid;
+        grid-template-rows: 48px 36px 1fr;
+        height: 100dvh;
 
-          & button {
-            border: none;
-            padding: 4px 10px;
-            color: var(--fg-muted);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: baseline;
-            gap: 5px;
-
-            &:hover { color: var(--fg); background: var(--bg-hover); }
-            &[aria-pressed="true"] {
-              color: var(--fg);
-              font-weight: 600;
-              border-bottom: 2px solid var(--fg);
-            }
-            & .cnt { font-family: var(--font-mono); font-size: 10px; color: var(--fg-dim); }
-          }
-        }
-
-        & .facet-right {
+        & .topbar {
           display: flex;
           align-items: center;
           gap: var(--s4);
-          font-family: var(--font-mono);
-          font-size: var(--xs);
-          color: var(--fg-muted);
-
-          & .samples { display: flex; gap: var(--s2); align-items: center; }
-
-          & select {
-            border: none;
-            color: var(--fg-muted);
-            background: var(--bg-subtle);
-            font-size: var(--xs);
-            outline: none;
-            cursor: pointer;
-            &:hover { color: var(--fg); }
-          }
-        }
-      }
-
-      /* Master-Detail Split */
-      & .master-detail {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 440px;
-        min-height: 0;
-      }
-    }
-
-    /* =========================================================
-       Anchored Popover: Dual-Function Quick Search & Create Menu
-       ========================================================= */
-    [popover].quick-menu {
-      margin: 0;
-      padding: 0;
-      background: var(--bg);
-      color: var(--fg);
-      border: 1px solid var(--line-strong);
-      /* Modern CSS Anchor Positioning with JS fallback */
-      position: fixed;
-      position-anchor: --omnibox-anchor;
-      top: anchor(bottom);
-      left: anchor(left);
-      width: anchor-size(width);
-      max-height: 420px;
-      overflow-y: auto;
-
-      & .qm-head {
-        display: flex;
-        justify-content: space-between;
-        padding: 6px var(--s3);
-        border-bottom: 1px solid var(--line);
-        background: var(--bg-subtle);
-        font-family: var(--font-mono);
-        font-size: 10px;
-        color: var(--fg-muted);
-      }
-
-      & .qm-list {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-
-        & .qm-opt {
-          padding: 8px var(--s3);
+          padding: 0 var(--s5);
           border-bottom: 1px solid var(--line);
-          cursor: pointer;
-          display: flex;
-          justify-content: space-between;
-          align-items: baseline;
-          gap: var(--s3);
 
-          &:hover, &[aria-selected="true"] {
-            background: var(--bg-hover);
-          }
-
-          &[aria-selected="true"] {
-            border-left: 2px solid var(--fg);
-            padding-left: calc(var(--s3) - 2px);
-          }
-
-          &.is-create {
-            border-left: 2px solid transparent;
-            &[aria-selected="true"] {
-              border-left-color: var(--accent);
-              background: var(--bg-hover);
-            }
-            & .create-tag {
+          & .brand {
+            font-weight: 600;
+            white-space: nowrap;
+            letter-spacing: -0.01em;
+            & small {
               font-family: var(--font-mono);
               font-size: 10px;
-              color: var(--accent);
-              font-weight: 600;
+              font-weight: 400;
+              color: var(--fg-muted);
+              margin-left: 6px;
             }
           }
 
-          & .qm-main {
-            min-width: 0;
+          /* Single Unified Search + Capture Input (CSS Anchor Target) */
+          & .omnibox {
+            anchor-name: --omnibox-anchor;
             flex: 1;
-            & .qm-title {
-              font-size: var(--sm);
-              font-weight: 500;
-              white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
+            max-width: 680px;
+            display: flex;
+            align-items: center;
+            gap: var(--s2);
+            border-bottom: 1px solid var(--line-strong);
+            padding: 4px 0;
+
+            &:focus-within {
+              border-bottom-color: var(--fg);
             }
-            & .qm-sub {
+
+            & .prompt {
+              font-family: var(--font-mono);
               font-size: var(--xs);
               color: var(--fg-muted);
+            }
+
+            & input {
+              flex: 1;
+              border: none;
+              outline: none;
+              font-size: var(--base);
+              &::placeholder {
+                color: var(--fg-dim);
+              }
+            }
+
+            & .hint {
+              display: flex;
+              align-items: center;
+              gap: 4px;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              color: var(--fg-dim);
               white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
-              margin-top: 2px;
             }
           }
 
-          & .qm-meta {
+          & .topbar-right {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: var(--s3);
             font-family: var(--font-mono);
-            font-size: 10px;
+            font-size: var(--xs);
             color: var(--fg-muted);
             white-space: nowrap;
-            flex-shrink: 0;
+
+            & .sync-btn {
+              border: none;
+              padding: 3px 6px;
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              cursor: pointer;
+              &:hover {
+                color: var(--fg);
+                background: var(--bg-hover);
+              }
+              & .dot {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--fg);
+              }
+              &[data-state="pending"] .dot {
+                background: var(--accent);
+              }
+            }
           }
         }
-      }
 
-      & .qm-foot {
-        display: flex;
-        justify-content: space-between;
-        padding: 5px var(--s3);
-        background: var(--bg-subtle);
-        font-family: var(--font-mono);
-        font-size: 10px;
-        color: var(--fg-dim);
-      }
-    }
-
-    /* =========================================================
-       Master Pane: High-Density Keyboard-Navigable Table Viewer
-       ========================================================= */
-    .master-pane {
-      overflow-y: auto;
-      outline: none;
-
-      & table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: var(--sm);
-
-        & thead th {
-          position: sticky;
-          top: 0;
-          z-index: 2;
-          background: var(--bg);
+        /* Slim View/Category Facet Bar */
+        & .facetbar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 0 var(--s5);
           border-bottom: 1px solid var(--line);
-          padding: 7px var(--s3);
-          text-align: left;
-          font-family: var(--font-mono);
+          background: var(--bg-subtle);
           font-size: var(--xs);
-          font-weight: 500;
-          color: var(--fg-muted);
 
-          &:first-child { padding-left: var(--s5); width: 60px; }
-          &:last-child { padding-right: var(--s5); width: 72px; text-align: right; }
-        }
+          & .views {
+            display: flex;
+            align-items: center;
+            gap: 2px;
 
-        & tbody tr {
-          border-bottom: 1px solid var(--line);
-          cursor: pointer;
+            & button {
+              border: none;
+              padding: 4px 10px;
+              color: var(--fg-muted);
+              cursor: pointer;
+              display: inline-flex;
+              align-items: baseline;
+              gap: 5px;
 
-          &:hover { background: var(--bg-hover); }
-          &[aria-selected="true"] {
-            background: var(--bg-subtle);
-            & td:first-child {
-              box-shadow: inset 2px 0 0 var(--fg); /* hairline indicator, no drop shadow */
-              color: var(--fg);
-              font-weight: 600;
+              &:hover {
+                color: var(--fg);
+                background: var(--bg-hover);
+              }
+              &[aria-pressed="true"] {
+                color: var(--fg);
+                font-weight: 600;
+                border-bottom: 2px solid var(--fg);
+              }
+              & .cnt {
+                font-family: var(--font-mono);
+                font-size: 10px;
+                color: var(--fg-dim);
+              }
             }
           }
 
-          & td {
+          & .facet-right {
+            display: flex;
+            align-items: center;
+            gap: var(--s4);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+
+            & .samples {
+              display: flex;
+              gap: var(--s2);
+              align-items: center;
+            }
+
+            & select {
+              border: none;
+              color: var(--fg-muted);
+              background: var(--bg-subtle);
+              font-size: var(--xs);
+              outline: none;
+              cursor: pointer;
+              &:hover {
+                color: var(--fg);
+              }
+            }
+          }
+        }
+
+        /* Master-Detail Split */
+        & .master-detail {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 440px;
+          min-height: 0;
+        }
+      }
+
+      /* =========================================================
+       Anchored Popover: Dual-Function Quick Search & Create Menu
+       ========================================================= */
+      [popover].quick-menu {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        /* Modern CSS Anchor Positioning with JS fallback */
+        position: fixed;
+        position-anchor: --omnibox-anchor;
+        top: anchor(bottom);
+        left: anchor(left);
+        width: anchor-size(width);
+        max-height: 420px;
+        overflow-y: auto;
+
+        & .qm-head {
+          display: flex;
+          justify-content: space-between;
+          padding: 6px var(--s3);
+          border-bottom: 1px solid var(--line);
+          background: var(--bg-subtle);
+          font-family: var(--font-mono);
+          font-size: 10px;
+          color: var(--fg-muted);
+        }
+
+        & .qm-list {
+          list-style: none;
+          margin: 0;
+          padding: 0;
+
+          & .qm-opt {
             padding: 8px var(--s3);
-            vertical-align: middle;
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: var(--s3);
+
+            &:hover,
+            &[aria-selected="true"] {
+              background: var(--bg-hover);
+            }
+
+            &[aria-selected="true"] {
+              border-left: 2px solid var(--fg);
+              padding-left: calc(var(--s3) - 2px);
+            }
+
+            &.is-create {
+              border-left: 2px solid transparent;
+              &[aria-selected="true"] {
+                border-left-color: var(--accent);
+                background: var(--bg-hover);
+              }
+              & .create-tag {
+                font-family: var(--font-mono);
+                font-size: 10px;
+                color: var(--accent);
+                font-weight: 600;
+              }
+            }
+
+            & .qm-main {
+              min-width: 0;
+              flex: 1;
+              & .qm-title {
+                font-size: var(--sm);
+                font-weight: 500;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+              & .qm-sub {
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                margin-top: 2px;
+              }
+            }
+
+            & .qm-meta {
+              font-family: var(--font-mono);
+              font-size: 10px;
+              color: var(--fg-muted);
+              white-space: nowrap;
+              flex-shrink: 0;
+            }
+          }
+        }
+
+        & .qm-foot {
+          display: flex;
+          justify-content: space-between;
+          padding: 5px var(--s3);
+          background: var(--bg-subtle);
+          font-family: var(--font-mono);
+          font-size: 10px;
+          color: var(--fg-dim);
+        }
+      }
+
+      /* =========================================================
+       Master Pane: High-Density Keyboard-Navigable Table Viewer
+       ========================================================= */
+      .master-pane {
+        overflow-y: auto;
+        outline: none;
+
+        & table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: var(--sm);
+
+          & thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            background: var(--bg);
+            border-bottom: 1px solid var(--line);
+            padding: 7px var(--s3);
+            text-align: left;
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            font-weight: 500;
+            color: var(--fg-muted);
 
             &:first-child {
               padding-left: var(--s5);
-              font-family: var(--font-mono);
-              font-size: var(--xs);
-              color: var(--fg-muted);
+              width: 60px;
             }
             &:last-child {
               padding-right: var(--s5);
+              width: 72px;
               text-align: right;
-              font-family: var(--font-mono);
-              font-size: var(--xs);
-              color: var(--fg-muted);
             }
           }
 
-          & .cell-title {
-            font-weight: 500;
-            color: var(--fg);
+          & tbody tr {
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
+
+            &:hover {
+              background: var(--bg-hover);
+            }
+            &[aria-selected="true"] {
+              background: var(--bg-subtle);
+              & td:first-child {
+                box-shadow: inset 2px 0 0 var(--fg); /* hairline indicator, no drop shadow */
+                color: var(--fg);
+                font-weight: 600;
+              }
+            }
+
+            & td {
+              padding: 8px var(--s3);
+              vertical-align: middle;
+
+              &:first-child {
+                padding-left: var(--s5);
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+              &:last-child {
+                padding-right: var(--s5);
+                text-align: right;
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+            }
+
+            & .cell-title {
+              font-weight: 500;
+              color: var(--fg);
+            }
+            & .cell-url {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-dim);
+              max-width: 220px;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            & .cell-mono {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+              white-space: nowrap;
+            }
           }
-          & .cell-url {
+        }
+      }
+
+      /* =========================================================
+       Detail Pane: Item Reader <-> Creation Step (Morphing)
+       ========================================================= */
+      .detail-pane {
+        border-left: 1px solid var(--line);
+        overflow-y: auto;
+        padding: var(--s5);
+        display: flex;
+        flex-direction: column;
+        gap: var(--s4);
+        background: var(--bg-subtle);
+
+        & .d-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+
+          & a {
+            color: var(--fg);
+            text-transform: none;
+            letter-spacing: 0;
+          }
+        }
+
+        & h1 {
+          margin: 0;
+          font-size: 18px;
+          font-weight: 600;
+          letter-spacing: -0.01em;
+        }
+
+        & .kv-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: var(--xs);
+          & tr {
+            border-bottom: 1px solid var(--line);
+          }
+          & th {
+            text-align: left;
+            padding: 6px var(--s3) 6px 0;
+            font-family: var(--font-mono);
+            color: var(--fg-muted);
+            font-weight: 400;
+            width: 92px;
+            vertical-align: top;
+          }
+          & td {
+            padding: 6px 0;
+            word-break: break-word;
+          }
+        }
+
+        & .md-body {
+          font-size: var(--sm);
+          line-height: 1.6;
+          white-space: pre-wrap;
+
+          & .ref-chip {
             font-family: var(--font-mono);
             font-size: var(--xs);
-            color: var(--fg-dim);
-            max-width: 220px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            border: 1px solid var(--line-strong);
+            padding: 0 5px;
+            cursor: pointer;
+            &:hover {
+              border-color: var(--fg);
+            }
           }
-          & .cell-mono {
+          & img.att {
+            display: block;
+            margin-top: var(--s3);
+            max-width: 100%;
+            border: 1px solid var(--line-strong);
+          }
+        }
+
+        & .backlinks {
+          border-top: 1px solid var(--line);
+          padding-top: var(--s3);
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+
+          & .bl-h {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: var(--fg-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+          }
+          & button.bl-item {
+            border: none;
+            padding: 2px 0;
+            text-align: left;
+            font-size: var(--xs);
+            cursor: pointer;
+            display: flex;
+            gap: var(--s2);
+            &:hover {
+              text-decoration: underline;
+            }
+            & .mono {
+              font-family: var(--font-mono);
+              color: var(--fg-muted);
+            }
+          }
+        }
+
+        /* Creation Form Inside Detail Pane */
+        & .field {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          & label {
             font-family: var(--font-mono);
             font-size: var(--xs);
             color: var(--fg-muted);
-            white-space: nowrap;
+          }
+          & input,
+          & select {
+            width: 100%;
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 4px 0;
+            font-size: var(--sm);
+            outline: none;
+            &:focus {
+              border-bottom-color: var(--fg);
+            }
+          }
+          & select {
+            background: var(--bg-subtle);
           }
         }
+
+        & .cm-editor {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+
+          & .cm-bar {
+            display: flex;
+            justify-content: space-between;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: var(--fg-muted);
+          }
+
+          & textarea {
+            width: 100%;
+            min-height: 106px;
+            border: 1px solid var(--line-strong);
+            background: var(--bg);
+            padding: var(--s2) var(--s3);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            line-height: 1.5;
+            resize: vertical;
+            outline: none;
+            &:focus {
+              border-color: var(--fg);
+            }
+          }
+
+          & .hash-menu {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 100%;
+            z-index: 30;
+            background: var(--bg);
+            border: 1px solid var(--fg);
+            max-height: 170px;
+            overflow-y: auto;
+            & button {
+              width: 100%;
+              border: none;
+              border-bottom: 1px solid var(--line);
+              padding: 6px var(--s3);
+              text-align: left;
+              font-size: var(--xs);
+              cursor: pointer;
+              display: flex;
+              justify-content: space-between;
+              &:hover,
+              &[data-active="true"] {
+                background: var(--bg-hover);
+              }
+              & .mono {
+                font-family: var(--font-mono);
+                color: var(--fg-muted);
+              }
+            }
+          }
+
+          & .att-strip {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            & .att-item {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              border: 1px solid var(--line-strong);
+              padding: 2px 6px;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              & img {
+                width: 32px;
+                height: 20px;
+                object-fit: cover;
+              }
+            }
+          }
+        }
+
+        & .preview-strip {
+          border-top: 1px solid var(--line);
+          padding-top: var(--s3);
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--fg-muted);
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+        }
+
+        & .d-foot {
+          margin-top: auto;
+          padding-top: var(--s3);
+          border-top: 1px solid var(--line);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
       }
-    }
 
-    /* =========================================================
-       Detail Pane: Item Reader <-> Creation Step (Morphing)
-       ========================================================= */
-    .detail-pane {
-      border-left: 1px solid var(--line);
-      overflow-y: auto;
-      padding: var(--s5);
-      display: flex;
-      flex-direction: column;
-      gap: var(--s4);
-      background: var(--bg-subtle);
-
-      & .d-head {
+      /* Shared Flat Primitives */
+      .seg {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-family: var(--font-mono);
-        font-size: var(--xs);
-        color: var(--fg-muted);
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-
-        & a { color: var(--fg); text-transform: none; letter-spacing: 0; }
-      }
-
-      & h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-
-      & .kv-table {
-        width: 100%; border-collapse: collapse; font-size: var(--xs);
-        & tr { border-bottom: 1px solid var(--line); }
-        & th { text-align: left; padding: 6px var(--s3) 6px 0; font-family: var(--font-mono); color: var(--fg-muted); font-weight: 400; width: 92px; vertical-align: top; }
-        & td { padding: 6px 0; word-break: break-word; }
-      }
-
-      & .md-body {
-        font-size: var(--sm);
-        line-height: 1.6;
-        white-space: pre-wrap;
-
-        & .ref-chip {
+        gap: 4px;
+        flex-wrap: wrap;
+        & button {
+          border: 1px solid var(--line-strong);
+          padding: 2px 8px;
           font-family: var(--font-mono);
           font-size: var(--xs);
-          border: 1px solid var(--line-strong);
-          padding: 0 5px;
+          color: var(--fg-muted);
           cursor: pointer;
-          &:hover { border-color: var(--fg); }
-        }
-        & img.att { display: block; margin-top: var(--s3); max-width: 100%; border: 1px solid var(--line-strong); }
-      }
-
-      & .backlinks {
-        border-top: 1px solid var(--line);
-        padding-top: var(--s3);
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-
-        & .bl-h { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; }
-        & button.bl-item {
-          border: none; padding: 2px 0; text-align: left; font-size: var(--xs); cursor: pointer;
-          display: flex; gap: var(--s2);
-          &:hover { text-decoration: underline; }
-          & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
-        }
-      }
-
-      /* Creation Form Inside Detail Pane */
-      & .field {
-        display: flex; flex-direction: column; gap: 4px;
-        & label { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-        & input, & select {
-          width: 100%; border: none; border-bottom: 1px solid var(--line-strong); padding: 4px 0; font-size: var(--sm); outline: none;
-          &:focus { border-bottom-color: var(--fg); }
-        }
-        & select { background: var(--bg-subtle); }
-      }
-
-      & .cm-editor {
-        position: relative;
-        display: flex; flex-direction: column; gap: 6px;
-
-        & .cm-bar {
-          display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted);
-        }
-
-        & textarea {
-          width: 100%; min-height: 106px;
-          border: 1px solid var(--line-strong); background: var(--bg);
-          padding: var(--s2) var(--s3); font-family: var(--font-mono); font-size: var(--xs); line-height: 1.5;
-          resize: vertical; outline: none;
-          &:focus { border-color: var(--fg); }
-        }
-
-        & .hash-menu {
-          position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
-          background: var(--bg); border: 1px solid var(--fg); max-height: 170px; overflow-y: auto;
-          & button {
-            width: 100%; border: none; border-bottom: 1px solid var(--line);
-            padding: 6px var(--s3); text-align: left; font-size: var(--xs); cursor: pointer;
-            display: flex; justify-content: space-between;
-            &:hover, &[data-active="true"] { background: var(--bg-hover); }
-            & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
+          &:hover {
+            color: var(--fg);
           }
-        }
-
-        & .att-strip {
-          display: flex; gap: 6px; flex-wrap: wrap;
-          & .att-item {
-            display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); padding: 2px 6px;
-            font-family: var(--font-mono); font-size: 10px;
-            & img { width: 32px; height: 20px; object-fit: cover; }
+          &[aria-pressed="true"] {
+            background: var(--fg);
+            color: var(--bg);
+            border-color: var(--fg);
+            font-weight: 600;
           }
         }
       }
-
-      & .preview-strip {
-        border-top: 1px solid var(--line);
-        padding-top: var(--s3);
-        font-family: var(--font-mono);
-        font-size: 11px;
+      .btn-ghost {
+        border: 1px solid var(--line-strong);
+        padding: 4px 10px;
+        font-size: var(--xs);
         color: var(--fg-muted);
-        display: flex; flex-direction: column; gap: 3px;
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+          border-color: var(--fg);
+        }
+      }
+      .btn-link {
+        border: none;
+        padding: 0;
+        font-size: var(--xs);
+        color: var(--fg-muted);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+        }
+      }
+      .btn-primary {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+        padding: 6px 14px;
+        font-size: var(--sm);
+        font-weight: 600;
+        cursor: pointer;
+        &:hover {
+          opacity: 0.9;
+        }
       }
 
-      & .d-foot {
-        margin-top: auto;
-        padding-top: var(--s3);
-        border-top: 1px solid var(--line);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
+      dialog {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        padding: var(--s5);
+        width: min(500px, 92vw);
+        &::backdrop {
+          background: rgba(0, 0, 0, 0.8);
+        }
+        & h2 {
+          margin: 0 0 var(--s4);
+          font-size: 16px;
+        }
+        & pre {
+          margin: 0;
+          padding: var(--s3);
+          background: var(--bg-subtle);
+          border: 1px solid var(--line);
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          white-space: pre-wrap;
+        }
+        & form {
+          display: flex;
+          flex-direction: column;
+          gap: var(--s3);
+        }
+        & label {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          & input {
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 5px 0;
+            color: var(--fg);
+            outline: none;
+          }
+        }
+        & .dlg-foot {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-top: var(--s4);
+        }
       }
-    }
 
-    /* Shared Flat Primitives */
-    .seg {
-      display: flex; gap: 4px; flex-wrap: wrap;
-      & button {
-        border: 1px solid var(--line-strong); padding: 2px 8px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-        &:hover { color: var(--fg); }
-        &[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+      .hidden {
+        display: none !important;
       }
-    }
-    .btn-ghost {
-      border: 1px solid var(--line-strong); padding: 4px 10px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-      &:hover { color: var(--fg); border-color: var(--fg); }
-    }
-    .btn-link {
-      border: none; padding: 0; font-size: var(--xs); color: var(--fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
-      &:hover { color: var(--fg); }
-    }
-    .btn-primary {
-      border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
-      padding: 6px 14px; font-size: var(--sm); font-weight: 600; cursor: pointer;
-      &:hover { opacity: 0.9; }
-    }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <!-- Top Bar with Single Unified Search/Create Omnibox -->
+      <header class="topbar">
+        <div class="brand">Upstream <small>CONCEPT D · OMNIBOX + MASTER-DETAIL</small></div>
 
-    dialog {
-      background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
-      padding: var(--s5); width: min(500px, 92vw);
-      &::backdrop { background: rgba(0, 0, 0, 0.8); }
-      & h2 { margin: 0 0 var(--s4); font-size: 16px; }
-      & pre { margin: 0; padding: var(--s3); background: var(--bg-subtle); border: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--xs); white-space: pre-wrap; }
-      & form { display: flex; flex-direction: column; gap: var(--s3); }
-      & label { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
-        & input { border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; color: var(--fg); outline: none; }
-      }
-      & .dlg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s4); }
-    }
-
-    .hidden { display: none !important; }
-  </style>
-</head>
-<body>
-  <div class="shell">
-    <!-- Top Bar with Single Unified Search/Create Omnibox -->
-    <header class="topbar">
-      <div class="brand">catch <small>CONCEPT D · OMNIBOX + MASTER-DETAIL</small></div>
-
-      <div class="omnibox" id="omnibox-wrap">
-        <span class="prompt">&gt;</span>
-        <input
-          id="omnibox-input"
-          type="search"
-          autocomplete="off"
-          role="combobox"
-          aria-expanded="false"
-          aria-controls="quick-menu"
-          aria-autocomplete="list"
-          placeholder="Search SQLite FTS5 or paste URL / DOI / thought to create..."
-        />
-        <span class="hint"><kbd>/</kbd> <kbd>↑↓</kbd> <kbd>↵</kbd></span>
-      </div>
-
-      <div class="topbar-right">
-        <button id="sync-btn" class="sync-btn" data-state="synced" title="Sync local SQLite with GitHub">
-          <span class="dot"></span>
-          <span id="sync-label">SQLite · 7 items · Synced</span>
-        </button>
-        <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
-      </div>
-    </header>
-
-    <!-- Slim View/Category Facet Bar -->
-    <nav class="facetbar" aria-label="Views and filters">
-      <div class="views" id="view-tabs"></div>
-      <div class="facet-right">
-        <div class="samples">
-          <span style="color:var(--fg-dim);">Demo in Omnibox:</span>
-          <button class="btn-link" data-demo="https://doi.org/10.1145/3706598.3714154">Paper DOI</button>
-          <button class="btn-link" data-demo="Haptic rotary dial UROP for steering prompts">UROP Idea</button>
-          <button class="btn-link" data-demo="https://cactuscompute.com/">Duplicate URL</button>
-          <button class="btn-link" data-demo="sketch">Search "sketch"</button>
+        <div class="omnibox" id="omnibox-wrap">
+          <span class="prompt">&gt;</span>
+          <input
+            id="omnibox-input"
+            type="search"
+            autocomplete="off"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="quick-menu"
+            aria-autocomplete="list"
+            placeholder="Search SQLite FTS5 or paste URL / DOI / thought to create..."
+          />
+          <span class="hint"><kbd>/</kbd> <kbd>↑↓</kbd> <kbd>↵</kbd></span>
         </div>
-        <select id="status-filter" aria-label="Filter by status">
-          <option value="ALL">Status: All</option>
-          <option value="Todo">Todo</option>
-          <option value="In Progress">In Progress</option>
-          <option value="Reference">Reference</option>
-          <option value="Done">Done</option>
-        </select>
+
+        <div class="topbar-right">
+          <button id="sync-btn" class="sync-btn" data-state="synced" title="Sync local SQLite with GitHub">
+            <span class="dot"></span>
+            <span id="sync-label">SQLite · 7 items · Synced</span>
+          </button>
+          <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
+        </div>
+      </header>
+
+      <!-- Slim View/Category Facet Bar -->
+      <nav class="facetbar" aria-label="Views and filters">
+        <div class="views" id="view-tabs"></div>
+        <div class="facet-right">
+          <div class="samples">
+            <span style="color: var(--fg-dim)">Demo in Omnibox:</span>
+            <button class="btn-link" data-demo="https://doi.org/10.1145/3706598.3714154">Paper DOI</button>
+            <button class="btn-link" data-demo="Haptic rotary dial UROP for steering prompts">UROP Idea</button>
+            <button class="btn-link" data-demo="https://cactuscompute.com/">Duplicate URL</button>
+            <button class="btn-link" data-demo="sketch">Search "sketch"</button>
+          </div>
+          <select id="status-filter" aria-label="Filter by status">
+            <option value="ALL">Status: All</option>
+            <option value="Todo">Todo</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Reference">Reference</option>
+            <option value="Done">Done</option>
+          </select>
+        </div>
+      </nav>
+
+      <!-- Base Page: Master-Detail Table Viewer -->
+      <main class="master-detail">
+        <section class="master-pane" id="master-pane" tabindex="0" aria-label="Items table">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Title</th>
+                <th>Labels</th>
+                <th>Status</th>
+                <th>URL / DOI</th>
+                <th>Links</th>
+              </tr>
+            </thead>
+            <tbody id="master-tbody"></tbody>
+          </table>
+        </section>
+
+        <aside class="detail-pane" id="detail-pane" aria-label="Item details or creation sheet"></aside>
+      </main>
+    </div>
+
+    <!-- Single Anchored Popover: Quick Search Results + Create Action -->
+    <div id="quick-menu" popover="manual" class="quick-menu" role="listbox" aria-label="Quick search and capture">
+      <div class="qm-head">
+        <span id="qm-status">SQLite FTS5 · 0.5 ms</span>
+        <span><kbd>↑↓</kbd> navigate · <kbd>↵</kbd> select/create · <kbd>Esc</kbd> close</span>
       </div>
-    </nav>
-
-    <!-- Base Page: Master-Detail Table Viewer -->
-    <main class="master-detail">
-      <section class="master-pane" id="master-pane" tabindex="0" aria-label="Items table">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Title</th>
-              <th>Labels</th>
-              <th>Status</th>
-              <th>URL / DOI</th>
-              <th>Links</th>
-            </tr>
-          </thead>
-          <tbody id="master-tbody"></tbody>
-        </table>
-      </section>
-
-      <aside class="detail-pane" id="detail-pane" aria-label="Item details or creation sheet"></aside>
-    </main>
-  </div>
-
-  <!-- Single Anchored Popover: Quick Search Results + Create Action -->
-  <div id="quick-menu" popover="manual" class="quick-menu" role="listbox" aria-label="Quick search and capture">
-    <div class="qm-head">
-      <span id="qm-status">SQLite FTS5 · 0.5 ms</span>
-      <span><kbd>↑↓</kbd> navigate · <kbd>↵</kbd> select/create · <kbd>Esc</kbd> close</span>
+      <ul class="qm-list" id="qm-list"></ul>
+      <div class="qm-foot">
+        <span>14 labels &amp; 20 fields prefetched locally</span>
+        <span id="qm-count"></span>
+      </div>
     </div>
-    <ul class="qm-list" id="qm-list"></ul>
-    <div class="qm-foot">
-      <span>14 labels &amp; 20 fields prefetched locally</span>
-      <span id="qm-count"></span>
-    </div>
-  </div>
 
-  <!-- Preview Confirmation Dialog -->
-  <dialog id="preview-dlg">
-    <h2>Confirm GitHub + SQLite Write</h2>
-    <pre id="preview-pre"></pre>
-    <div class="dlg-foot">
-      <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
-      <button class="btn-primary" id="dlg-confirm-btn">Confirm &amp; Sync</button>
-    </div>
-  </dialog>
-
-  <!-- Settings Dialog -->
-  <dialog id="settings-dlg">
-    <h2>GitHub &amp; SQLite OPFS Settings</h2>
-    <form method="dialog">
-      <label>GitHub PAT (localStorage)<input type="password" value="ghp_••••••••••••" /></label>
-      <label>Owner<input type="text" value="chuanqisun" /></label>
-      <label>Repo<input type="text" value="paper-db-dev" /></label>
-      <label>Project Number<input type="number" value="9" /></label>
-      <div id="perm-out" style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">OPFS DB: /catch-db/catch.sqlite3 · Syncs once on startup.</div>
+    <!-- Preview Confirmation Dialog -->
+    <dialog id="preview-dlg">
+      <h2>Confirm GitHub + SQLite Write</h2>
+      <pre id="preview-pre"></pre>
       <div class="dlg-foot">
-        <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
-        <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn-ghost">Cancel</button>
-          <button type="submit" class="btn-primary">Save</button>
-        </div>
+        <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
+        <button class="btn-primary" id="dlg-confirm-btn">Confirm &amp; Sync</button>
       </div>
-    </form>
-  </dialog>
+    </dialog>
 
-  <script>
-    const ALL_LABELS = ["Idea", "Inspiration", "Research", "UROP", "Tech", "Paper", "MAS.834", "MAS.S61", "MAS.863", "MAS.S60", "MAS.S63", "Log", "Life", "Prompt"];
-    const VIEWS = ["ALL", "Research", "UROP", "Inspiration", "Idea", "Tech", "Paper"];
+    <!-- Settings Dialog -->
+    <dialog id="settings-dlg">
+      <h2>GitHub &amp; SQLite OPFS Settings</h2>
+      <form method="dialog">
+        <label>GitHub PAT (localStorage)<input type="password" value="ghp_••••••••••••" /></label>
+        <label>Owner<input type="text" value="chuanqisun" /></label>
+        <label>Repo<input type="text" value="paper-db-dev" /></label>
+        <label>Project Number<input type="number" value="9" /></label>
+        <div id="perm-out" style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)">
+          OPFS DB: /db/app.sqlite3 · Syncs once on startup.
+        </div>
+        <div class="dlg-foot">
+          <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
+          <div style="display: flex; gap: 8px">
+            <button type="submit" class="btn-ghost">Cancel</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
 
-    let ITEMS = [
-      { number: 418, title: "Code Money", status: "Reference", labels: ["Idea"], body: "Programmable visual primitives for micro-grants and workshop budgets. Connects with #404.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 417, title: "A fictional device to steer AI models in realtime", status: "Reference", labels: ["Idea", "UROP"], body: "Physical speculative controller exploring tactile affordances for steering live diffusion and LLM outputs. Inspired by #392.", link: "", doi: "", pub: "", domains: ["Art", "Fab", "GenAI"], size: "M", mission: 4, creative: 5, sync: "synced" },
-      { number: 415, title: "Cactus Compute", status: "Reference", labels: ["Tech"], body: "Ultra-fast on-device inference runtime for mobile and edge hardware. Useful for offline prototypes like #417.", link: "https://cactuscompute.com/", doi: "", pub: "", domains: ["CS", "GenAI"], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 414, title: "Apple Depth Pro 2", status: "Reference", labels: ["Tech"], body: "Monocular metric depth estimation in a single forward pass.", link: "https://apple.github.io/ml-sharp/", doi: "", pub: "", domains: ["CV"], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 404, title: "Agent Behavioral Conditioning", status: "In Progress", labels: ["Research", "Idea"], body: "Investigating interactive reward shaping loops for creative coding agents. Related reading: #392 and #380.", link: "", doi: "", pub: "", domains: ["GenAI", "UI/UX"], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 392, title: "AI-Instruments: Embodying Prompts as Instruments", status: "Reference", labels: ["Paper"], body: "CHI 2025 paper proposing embodied prompt instruments that abstract GUI commands into reusable tools.", link: "", doi: "https://doi.org/10.1145/3706598.3713924", pub: "2025-04-25", domains: ["GenAI", "UI/UX"], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 380, title: "A Neural Representation of Sketch Drawings", status: "Reference", labels: ["Paper", "MAS.S61"], body: "Sketch-RNN sequence-to-sequence variational autoencoder for vector stroke drawings.", link: "", doi: "https://doi.org/10.48550/arXiv.1704.03477", pub: "2017-04-11", domains: ["Art", "GenAI"], size: "", mission: null, creative: null, sync: "synced" }
-    ];
+    <script>
+      const ALL_LABELS = [
+        "Idea",
+        "Inspiration",
+        "Research",
+        "UROP",
+        "Tech",
+        "Paper",
+        "MAS.834",
+        "MAS.S61",
+        "MAS.863",
+        "MAS.S60",
+        "MAS.S63",
+        "Log",
+        "Life",
+        "Prompt",
+      ];
+      const VIEWS = ["ALL", "Research", "UROP", "Inspiration", "Idea", "Tech", "Paper"];
 
-    const state = {
-      activeView: "ALL",
-      statusFilter: "ALL",
-      selectedNum: 417,
-      detailMode: "read", // 'read' | 'create'
-      menuOpen: false,
-      menuOptions: [],    // [{ kind: 'item'|'create', item?, query?, label, sub, meta }]
-      menuActiveIdx: 0,
-      draft: {
-        cat: "Idea", title: "", body: "", status: "Reference",
-        labels: ["Idea"], link: "", doi: "", pub: "",
-        size: "M", domains: ["GenAI", "UI/UX"], mission: 4, creative: 5,
-        attachments: [], aiNote: ""
-      },
-      hashStart: -1,
-      hashIdx: 0
-    };
+      let ITEMS = [
+        {
+          number: 418,
+          title: "Code Money",
+          status: "Reference",
+          labels: ["Idea"],
+          body: "Programmable visual primitives for micro-grants and workshop budgets. Connects with #404.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 417,
+          title: "A fictional device to steer AI models in realtime",
+          status: "Reference",
+          labels: ["Idea", "UROP"],
+          body: "Physical speculative controller exploring tactile affordances for steering live diffusion and LLM outputs. Inspired by #392.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: ["Art", "Fab", "GenAI"],
+          size: "M",
+          mission: 4,
+          creative: 5,
+          sync: "synced",
+        },
+        {
+          number: 415,
+          title: "Cactus Compute",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "Ultra-fast on-device inference runtime for mobile and edge hardware. Useful for offline prototypes like #417.",
+          link: "https://cactuscompute.com/",
+          doi: "",
+          pub: "",
+          domains: ["CS", "GenAI"],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 414,
+          title: "Apple Depth Pro 2",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "Monocular metric depth estimation in a single forward pass.",
+          link: "https://apple.github.io/ml-sharp/",
+          doi: "",
+          pub: "",
+          domains: ["CV"],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 404,
+          title: "Agent Behavioral Conditioning",
+          status: "In Progress",
+          labels: ["Research", "Idea"],
+          body: "Investigating interactive reward shaping loops for creative coding agents. Related reading: #392 and #380.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: ["GenAI", "UI/UX"],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 392,
+          title: "AI-Instruments: Embodying Prompts as Instruments",
+          status: "Reference",
+          labels: ["Paper"],
+          body: "CHI 2025 paper proposing embodied prompt instruments that abstract GUI commands into reusable tools.",
+          link: "",
+          doi: "https://doi.org/10.1145/3706598.3713924",
+          pub: "2025-04-25",
+          domains: ["GenAI", "UI/UX"],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 380,
+          title: "A Neural Representation of Sketch Drawings",
+          status: "Reference",
+          labels: ["Paper", "MAS.S61"],
+          body: "Sketch-RNN sequence-to-sequence variational autoencoder for vector stroke drawings.",
+          link: "",
+          doi: "https://doi.org/10.48550/arXiv.1704.03477",
+          pub: "2017-04-11",
+          domains: ["Art", "GenAI"],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+      ];
 
-    const $ = (id) => document.getElementById(id);
-    const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
-
-    function makeShot() {
-      const c = document.createElement("canvas");
-      c.width = 320; c.height = 140;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#101010"; ctx.fillRect(0, 0, 320, 140);
-      ctx.strokeStyle = "#f5f5f5"; ctx.strokeRect(10, 10, 300, 120);
-      ctx.fillStyle = "#8a8a8a"; ctx.font = "11px monospace";
-      ctx.fillText("Pasted Screenshot · OPFS -> assets/", 22, 36);
-      ctx.beginPath();
-      for (let x = 22; x < 298; x += 5) {
-        const y = 86 + Math.sin(x * 0.06) * 26;
-        x === 22 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      return c.toDataURL("image/png");
-    }
-
-    function highlight(text, tokens) {
-      let out = text.replace(/</g, "&lt;");
-      tokens.forEach((t) => {
-        if (t.length < 2) return;
-        const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
-        out = out.replace(re, "<mark>$1</mark>");
-      });
-      return out;
-    }
-
-    function getFilteredTableItems() {
-      return ITEMS.filter((it) => {
-        if (state.activeView !== "ALL" && !it.labels.includes(state.activeView)) return false;
-        if (state.statusFilter !== "ALL" && it.status !== state.statusFilter) return false;
-        return true;
-      });
-    }
-
-    /* =========================================================
-       Anchored Popover Positioning & Dual-Function Quick Menu
-       ========================================================= */
-    function positionMenuFallback() {
-      const menu = $("quick-menu");
-      if (!CSS.supports("top", "anchor(bottom)")) {
-        const rect = $("omnibox-wrap").getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 1}px`;
-        menu.style.left = `${rect.left}px`;
-        menu.style.width = `${rect.width}px`;
-      }
-    }
-
-    function openQuickMenu() {
-      const menu = $("quick-menu");
-      positionMenuFallback();
-      if (!state.menuOpen) {
-        menu.showPopover();
-        state.menuOpen = true;
-        $("omnibox-input").setAttribute("aria-expanded", "true");
-      }
-      renderQuickMenu();
-    }
-
-    function closeQuickMenu() {
-      if (!state.menuOpen) return;
-      $("quick-menu").hidePopover();
-      state.menuOpen = false;
-      $("omnibox-input").setAttribute("aria-expanded", "false");
-    }
-
-    function renderQuickMenu() {
-      const raw = $("omnibox-input").value.trim();
-      const ql = raw.toLowerCase();
-      const tokens = ql.split(/\s+/).filter(Boolean);
-
-      const exactDup = raw
-        ? ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase())))
-        : null;
-
-      const matches = ITEMS.filter((it) => {
-        if (!tokens.length) return true;
-        const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
-      }).slice(0, 6);
-
-      const createOption = {
-        kind: "create",
-        query: raw,
-        exactDup,
-        label: raw ? `Create new item from "${raw.slice(0, 52)}${raw.length > 52 ? "…" : ""}"` : "Create blank item…",
-        sub: exactDup
-          ? `⚠ Exact URL/DOI already exists in #${exactDup.number} — select above to inspect, or create anyway`
-          : raw.includes("doi.org")
-            ? "AI preview: Paper · will extract DOI & publication date"
-            : raw.startsWith("http")
-              ? "AI preview: Tech / Inspiration · will extract URL & summary"
-              : raw.toLowerCase().includes("urop")
-                ? "AI preview: UROP · will suggest Size, Domains, Mission & Creative"
-                : "AI will classify category, suggest tags & open Creation Sheet",
-        meta: "NEW →"
+      const state = {
+        activeView: "ALL",
+        statusFilter: "ALL",
+        selectedNum: 417,
+        detailMode: "read", // 'read' | 'create'
+        menuOpen: false,
+        menuOptions: [], // [{ kind: 'item'|'create', item?, query?, label, sub, meta }]
+        menuActiveIdx: 0,
+        draft: {
+          cat: "Idea",
+          title: "",
+          body: "",
+          status: "Reference",
+          labels: ["Idea"],
+          link: "",
+          doi: "",
+          pub: "",
+          size: "M",
+          domains: ["GenAI", "UI/UX"],
+          mission: 4,
+          creative: 5,
+          attachments: [],
+          aiNote: "",
+        },
+        hashStart: -1,
+        hashIdx: 0,
       };
 
-      // Put Create option first when query has no matches (or looks like a fresh URL/DOI with no exact dup)
-      const looksLikeNewDrop = Boolean(raw && !exactDup && (matches.length === 0 || raw.startsWith("http") || raw.length > 28));
-      const itemOpts = matches.map((it) => ({
-        kind: "item",
-        item: it,
-        isExact: Boolean(exactDup && exactDup.number === it.number),
-        tokens
-      }));
+      const $ = (id) => document.getElementById(id);
+      const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
 
-      state.menuOptions = looksLikeNewDrop ? [createOption, ...itemOpts] : [...itemOpts, createOption];
-      state.menuActiveIdx = Math.max(0, Math.min(state.menuActiveIdx, state.menuOptions.length - 1));
+      function makeShot() {
+        const c = document.createElement("canvas");
+        c.width = 320;
+        c.height = 140;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#101010";
+        ctx.fillRect(0, 0, 320, 140);
+        ctx.strokeStyle = "#f5f5f5";
+        ctx.strokeRect(10, 10, 300, 120);
+        ctx.fillStyle = "#8a8a8a";
+        ctx.font = "11px monospace";
+        ctx.fillText("Pasted Screenshot · OPFS -> assets/", 22, 36);
+        ctx.beginPath();
+        for (let x = 22; x < 298; x += 5) {
+          const y = 86 + Math.sin(x * 0.06) * 26;
+          x === 22 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        return c.toDataURL("image/png");
+      }
 
-      $("qm-status").textContent = raw
-        ? `SQLite FTS5 · ${matches.length} match${matches.length === 1 ? "" : "es"} · 0.5 ms`
-        : `Recent items (${matches.length}) · type to filter or paste URL to create`;
-      $("qm-count").textContent = `${state.menuOptions.length} actions`;
+      function highlight(text, tokens) {
+        let out = text.replace(/</g, "&lt;");
+        tokens.forEach((t) => {
+          if (t.length < 2) return;
+          const re = new RegExp(`(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "ig");
+          out = out.replace(re, "<mark>$1</mark>");
+        });
+        return out;
+      }
 
-      const ul = $("qm-list");
-      ul.innerHTML = "";
-      state.menuOptions.forEach((opt, idx) => {
-        const li = document.createElement("li");
-        li.className = "qm-opt" + (opt.kind === "create" ? " is-create" : "");
-        li.setAttribute("role", "option");
-        li.setAttribute("aria-selected", String(idx === state.menuActiveIdx));
+      function getFilteredTableItems() {
+        return ITEMS.filter((it) => {
+          if (state.activeView !== "ALL" && !it.labels.includes(state.activeView)) return false;
+          if (state.statusFilter !== "ALL" && it.status !== state.statusFilter) return false;
+          return true;
+        });
+      }
 
-        if (opt.kind === "create") {
-          li.innerHTML = `
+      /* =========================================================
+       Anchored Popover Positioning & Dual-Function Quick Menu
+       ========================================================= */
+      function positionMenuFallback() {
+        const menu = $("quick-menu");
+        if (!CSS.supports("top", "anchor(bottom)")) {
+          const rect = $("omnibox-wrap").getBoundingClientRect();
+          menu.style.top = `${rect.bottom + 1}px`;
+          menu.style.left = `${rect.left}px`;
+          menu.style.width = `${rect.width}px`;
+        }
+      }
+
+      function openQuickMenu() {
+        const menu = $("quick-menu");
+        positionMenuFallback();
+        if (!state.menuOpen) {
+          menu.showPopover();
+          state.menuOpen = true;
+          $("omnibox-input").setAttribute("aria-expanded", "true");
+        }
+        renderQuickMenu();
+      }
+
+      function closeQuickMenu() {
+        if (!state.menuOpen) return;
+        $("quick-menu").hidePopover();
+        state.menuOpen = false;
+        $("omnibox-input").setAttribute("aria-expanded", "false");
+      }
+
+      function renderQuickMenu() {
+        const raw = $("omnibox-input").value.trim();
+        const ql = raw.toLowerCase();
+        const tokens = ql.split(/\s+/).filter(Boolean);
+
+        const exactDup = raw ? ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase()))) : null;
+
+        const matches = ITEMS.filter((it) => {
+          if (!tokens.length) return true;
+          const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        }).slice(0, 6);
+
+        const createOption = {
+          kind: "create",
+          query: raw,
+          exactDup,
+          label: raw ? `Create new item from "${raw.slice(0, 52)}${raw.length > 52 ? "…" : ""}"` : "Create blank item…",
+          sub: exactDup
+            ? `⚠ Exact URL/DOI already exists in #${exactDup.number} — select above to inspect, or create anyway`
+            : raw.includes("doi.org")
+              ? "AI preview: Paper · will extract DOI & publication date"
+              : raw.startsWith("http")
+                ? "AI preview: Tech / Inspiration · will extract URL & summary"
+                : raw.toLowerCase().includes("urop")
+                  ? "AI preview: UROP · will suggest Size, Domains, Mission & Creative"
+                  : "AI will classify category, suggest tags & open Creation Sheet",
+          meta: "NEW →",
+        };
+
+        // Put Create option first when query has no matches (or looks like a fresh URL/DOI with no exact dup)
+        const looksLikeNewDrop = Boolean(raw && !exactDup && (matches.length === 0 || raw.startsWith("http") || raw.length > 28));
+        const itemOpts = matches.map((it) => ({
+          kind: "item",
+          item: it,
+          isExact: Boolean(exactDup && exactDup.number === it.number),
+          tokens,
+        }));
+
+        state.menuOptions = looksLikeNewDrop ? [createOption, ...itemOpts] : [...itemOpts, createOption];
+        state.menuActiveIdx = Math.max(0, Math.min(state.menuActiveIdx, state.menuOptions.length - 1));
+
+        $("qm-status").textContent = raw
+          ? `SQLite FTS5 · ${matches.length} match${matches.length === 1 ? "" : "es"} · 0.5 ms`
+          : `Recent items (${matches.length}) · type to filter or paste URL to create`;
+        $("qm-count").textContent = `${state.menuOptions.length} actions`;
+
+        const ul = $("qm-list");
+        ul.innerHTML = "";
+        state.menuOptions.forEach((opt, idx) => {
+          const li = document.createElement("li");
+          li.className = "qm-opt" + (opt.kind === "create" ? " is-create" : "");
+          li.setAttribute("role", "option");
+          li.setAttribute("aria-selected", String(idx === state.menuActiveIdx));
+
+          if (opt.kind === "create") {
+            li.innerHTML = `
             <div class="qm-main">
               <div class="qm-title"><span class="create-tag">+ CREATE</span> ${opt.label.replace(/</g, "&lt;")}</div>
               <div class="qm-sub">${opt.sub}</div>
             </div>
             <div class="qm-meta">${opt.meta}</div>
           `;
-        } else {
-          const it = opt.item;
-          li.innerHTML = `
+          } else {
+            const it = opt.item;
+            li.innerHTML = `
             <div class="qm-main">
               <div class="qm-title">${highlight(it.title, opt.tokens)}${opt.isExact ? " [EXACT URL MATCH]" : ""}</div>
               <div class="qm-sub">${highlight(it.body.slice(0, 86), opt.tokens)}</div>
             </div>
             <div class="qm-meta">#${it.number} · ${it.labels[0] || it.status}</div>
           `;
+          }
+
+          li.onmouseenter = () => {
+            state.menuActiveIdx = idx;
+            ul.querySelectorAll(".qm-opt").forEach((el, i) => el.setAttribute("aria-selected", String(i === idx)));
+          };
+          li.onmousedown = (e) => {
+            e.preventDefault();
+            executeMenuOption(opt);
+          };
+          ul.appendChild(li);
+        });
+      }
+
+      function executeMenuOption(opt) {
+        if (!opt) return;
+        closeQuickMenu();
+        if (opt.kind === "item") {
+          state.detailMode = "read";
+          state.selectedNum = opt.item.number;
+          state.activeView = "ALL";
+          state.statusFilter = "ALL";
+          $("status-filter").value = "ALL";
+          renderAll();
+          // Scroll selected row into view
+          const row = $("master-tbody").querySelector(`tr[data-num="${opt.item.number}"]`);
+          if (row) row.scrollIntoView({ block: "nearest" });
+        } else {
+          startCreateFlow(opt.query);
         }
+      }
 
-        li.onmouseenter = () => {
-          state.menuActiveIdx = idx;
-          ul.querySelectorAll(".qm-opt").forEach((el, i) => el.setAttribute("aria-selected", String(i === idx)));
-        };
-        li.onmousedown = (e) => {
-          e.preventDefault();
-          executeMenuOption(opt);
-        };
-        ul.appendChild(li);
-      });
-    }
-
-    function executeMenuOption(opt) {
-      if (!opt) return;
-      closeQuickMenu();
-      if (opt.kind === "item") {
-        state.detailMode = "read";
-        state.selectedNum = opt.item.number;
-        state.activeView = "ALL";
-        state.statusFilter = "ALL";
-        $("status-filter").value = "ALL";
+      function startCreateFlow(raw) {
+        const text = (raw || "").trim();
+        state.detailMode = "create";
+        state.draft.attachments = [];
+        if (text.includes("doi.org") || text.includes("arxiv")) {
+          state.draft.cat = "Paper";
+          state.draft.labels = ["Paper"];
+          state.draft.status = "Reference";
+          state.draft.title = "Spatial Sketch Instruments";
+          state.draft.body = "Direct-manipulation ink bindings for spatial computing interfaces. Extends #380 and #392.";
+          state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.pub = "2025-04-25";
+          state.draft.link = "";
+          state.draft.aiNote = "AI classified as Paper (0.97) · extracted canonical DOI & date";
+        } else if (text.startsWith("http")) {
+          state.draft.cat = "Tech";
+          state.draft.labels = ["Tech"];
+          state.draft.status = "Reference";
+          state.draft.title = text.includes("cactus") ? "Cactus Compute" : "New Technical Reference";
+          state.draft.body = `Reference captured from ${text}\n\nRelated: #417`;
+          state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+          state.draft.aiNote = "AI classified as Tech (0.94) · extracted URL";
+        } else if (text.toLowerCase().includes("urop")) {
+          state.draft.cat = "UROP";
+          state.draft.labels = ["UROP", "Idea"];
+          state.draft.status = "Reference";
+          state.draft.title = "Haptic Prompt Steering Dial";
+          state.draft.body = `${text}\n\nBuilds on #417 and #392.`;
+          state.draft.link = "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+          state.draft.size = "M";
+          state.draft.domains = ["Fab", "EE", "GenAI", "UI/UX"];
+          state.draft.mission = 4;
+          state.draft.creative = 5;
+          state.draft.aiNote = "AI classified as UROP (0.91) · suggested Size M, Domains, Mission 4, Creative 5";
+        } else {
+          state.draft.cat = "Idea";
+          state.draft.labels = ["Idea"];
+          state.draft.status = "Reference";
+          state.draft.title = text || "";
+          state.draft.body = "";
+          state.draft.link = "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+          state.draft.aiNote = text ? "AI classified as Idea (0.88)" : "Blank capture ready";
+        }
         renderAll();
-        // Scroll selected row into view
-        const row = $("master-tbody").querySelector(`tr[data-num="${opt.item.number}"]`);
-        if (row) row.scrollIntoView({ block: "nearest" });
-      } else {
-        startCreateFlow(opt.query);
+        setTimeout(() => $("d-title")?.focus(), 0);
       }
-    }
 
-    function startCreateFlow(raw) {
-      const text = (raw || "").trim();
-      state.detailMode = "create";
-      state.draft.attachments = [];
-      if (text.includes("doi.org") || text.includes("arxiv")) {
-        state.draft.cat = "Paper"; state.draft.labels = ["Paper"]; state.draft.status = "Reference";
-        state.draft.title = "Spatial Sketch Instruments";
-        state.draft.body = "Direct-manipulation ink bindings for spatial computing interfaces. Extends #380 and #392.";
-        state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.pub = "2025-04-25"; state.draft.link = "";
-        state.draft.aiNote = "AI classified as Paper (0.97) · extracted canonical DOI & date";
-      } else if (text.startsWith("http")) {
-        state.draft.cat = "Tech"; state.draft.labels = ["Tech"]; state.draft.status = "Reference";
-        state.draft.title = text.includes("cactus") ? "Cactus Compute" : "New Technical Reference";
-        state.draft.body = `Reference captured from ${text}\n\nRelated: #417`;
-        state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.doi = ""; state.draft.pub = "";
-        state.draft.aiNote = "AI classified as Tech (0.94) · extracted URL";
-      } else if (text.toLowerCase().includes("urop")) {
-        state.draft.cat = "UROP"; state.draft.labels = ["UROP", "Idea"]; state.draft.status = "Reference";
-        state.draft.title = "Haptic Prompt Steering Dial";
-        state.draft.body = `${text}\n\nBuilds on #417 and #392.`;
-        state.draft.link = ""; state.draft.doi = ""; state.draft.pub = "";
-        state.draft.size = "M"; state.draft.domains = ["Fab", "EE", "GenAI", "UI/UX"];
-        state.draft.mission = 4; state.draft.creative = 5;
-        state.draft.aiNote = "AI classified as UROP (0.91) · suggested Size M, Domains, Mission 4, Creative 5";
-      } else {
-        state.draft.cat = "Idea"; state.draft.labels = ["Idea"]; state.draft.status = "Reference";
-        state.draft.title = text || "";
-        state.draft.body = "";
-        state.draft.link = ""; state.draft.doi = ""; state.draft.pub = "";
-        state.draft.aiNote = text ? "AI classified as Idea (0.88)" : "Blank capture ready";
-      }
-      renderAll();
-      setTimeout(() => $("d-title")?.focus(), 0);
-    }
-
-    /* =========================================================
+      /* =========================================================
        Base Master-Detail Rendering
        ========================================================= */
-    function renderAll() {
-      // Facet views bar
-      $("view-tabs").innerHTML = VIEWS.map((v) => {
-        const cnt = v === "ALL" ? ITEMS.length : ITEMS.filter((i) => i.labels.includes(v)).length;
-        return `<button data-v="${v}" aria-pressed="${state.activeView === v}">${v === "ALL" ? "All" : v}<span class="cnt">${cnt}</span></button>`;
-      }).join("");
-      $("view-tabs").querySelectorAll("button").forEach((b) => {
-        b.onclick = () => { state.activeView = b.dataset.v; renderAll(); };
-      });
+      function renderAll() {
+        // Facet views bar
+        $("view-tabs").innerHTML = VIEWS.map((v) => {
+          const cnt = v === "ALL" ? ITEMS.length : ITEMS.filter((i) => i.labels.includes(v)).length;
+          return `<button data-v="${v}" aria-pressed="${state.activeView === v}">${v === "ALL" ? "All" : v}<span class="cnt">${cnt}</span></button>`;
+        }).join("");
+        $("view-tabs")
+          .querySelectorAll("button")
+          .forEach((b) => {
+            b.onclick = () => {
+              state.activeView = b.dataset.v;
+              renderAll();
+            };
+          });
 
-      // Master table
-      const rows = getFilteredTableItems();
-      const tbody = $("master-tbody");
-      tbody.innerHTML = "";
-      rows.forEach((it) => {
-        const outC = extractRefs(it.body).length;
-        const inC = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
-        const tr = document.createElement("tr");
-        tr.dataset.num = String(it.number);
-        tr.setAttribute("aria-selected", String(state.detailMode === "read" && it.number === state.selectedNum));
-        tr.innerHTML = `
+        // Master table
+        const rows = getFilteredTableItems();
+        const tbody = $("master-tbody");
+        tbody.innerHTML = "";
+        rows.forEach((it) => {
+          const outC = extractRefs(it.body).length;
+          const inC = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
+          const tr = document.createElement("tr");
+          tr.dataset.num = String(it.number);
+          tr.setAttribute("aria-selected", String(state.detailMode === "read" && it.number === state.selectedNum));
+          tr.innerHTML = `
           <td>#${it.number}${it.sync === "pending" ? "*" : ""}</td>
           <td class="cell-title">${it.title}</td>
           <td class="cell-mono">${it.labels.join(", ")}</td>
@@ -950,50 +1347,52 @@
           <td class="cell-url">${it.doi || it.link || "—"}</td>
           <td>${outC}↗ ${inC}↙</td>
         `;
-        tr.onclick = () => {
-          state.detailMode = "read";
-          state.selectedNum = it.number;
-          renderAll();
-        };
-        tbody.appendChild(tr);
-      });
+          tr.onclick = () => {
+            state.detailMode = "read";
+            state.selectedNum = it.number;
+            renderAll();
+          };
+          tbody.appendChild(tr);
+        });
 
-      renderDetailPane(rows);
-    }
+        renderDetailPane(rows);
+      }
 
-    function renderDetailPane(visibleRows) {
-      const pane = $("detail-pane");
+      function renderDetailPane(visibleRows) {
+        const pane = $("detail-pane");
 
-      if (state.detailMode === "read") {
-        const it = ITEMS.find((x) => x.number === state.selectedNum) || visibleRows[0];
-        if (!it) {
-          pane.innerHTML = `<div style="color:var(--fg-muted); font-size:var(--sm);">No items match current filter.</div>`;
-          return;
-        }
-        const outgoing = extractRefs(it.body).map((n) => ITEMS.find((x) => x.number === n)).filter(Boolean);
-        const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
+        if (state.detailMode === "read") {
+          const it = ITEMS.find((x) => x.number === state.selectedNum) || visibleRows[0];
+          if (!it) {
+            pane.innerHTML = `<div style="color:var(--fg-muted); font-size:var(--sm);">No items match current filter.</div>`;
+            return;
+          }
+          const outgoing = extractRefs(it.body)
+            .map((n) => ITEMS.find((x) => x.number === n))
+            .filter(Boolean);
+          const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
 
-        const meta = [
-          ["Status", it.status],
-          ["Labels", it.labels.join(", ") || "—"],
-          ["Sync", it.sync === "pending" ? "pending_create (outbox)" : "synced · SQLite OPFS"]
-        ];
-        if (it.link) meta.push(["Link", `<a href="${it.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.link}</a>`]);
-        if (it.doi) meta.push(["DOI", `<a href="${it.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.doi}</a>`]);
-        if (it.pub) meta.push(["Published", it.pub]);
-        if (it.size) meta.push(["Size", it.size]);
-        if (it.domains.length) meta.push(["Domains", it.domains.join(", ")]);
-        if (it.mission) meta.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
+          const meta = [
+            ["Status", it.status],
+            ["Labels", it.labels.join(", ") || "—"],
+            ["Sync", it.sync === "pending" ? "pending_create (outbox)" : "synced · SQLite OPFS"],
+          ];
+          if (it.link) meta.push(["Link", `<a href="${it.link}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.link}</a>`]);
+          if (it.doi) meta.push(["DOI", `<a href="${it.doi}" target="_blank" rel="noreferrer" style="color:var(--fg);">${it.doi}</a>`]);
+          if (it.pub) meta.push(["Published", it.pub]);
+          if (it.size) meta.push(["Size", it.size]);
+          if (it.domains.length) meta.push(["Domains", it.domains.join(", ")]);
+          if (it.mission) meta.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
 
-        const bodyHtml = it.body
-          .replace(/</g, "&lt;")
-          .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
-          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-            const att = state.draft.attachments.find((a) => src.includes(a.name));
-            return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
-          });
+          const bodyHtml = it.body
+            .replace(/</g, "&lt;")
+            .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
+            .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+              const att = state.draft.attachments.find((a) => src.includes(a.name));
+              return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+            });
 
-        pane.innerHTML = `
+          pane.innerHTML = `
           <div class="d-head">
             <span>DETAIL · #${it.number}</span>
             <a href="https://github.com/users/chuanqisun/projects/9" target="_blank" rel="noreferrer">Open in Kanban #9 ↗</a>
@@ -1008,16 +1407,20 @@
             ${incoming.map((o) => `<button class="bl-item" data-jump="${o.number}"><span class="mono">#${o.number}</span><span>${o.title}</span></button>`).join("") || `<span style="font-size:var(--xs);color:var(--fg-dim);">None yet</span>`}
           </div>
         `;
-        pane.querySelectorAll("[data-jump]").forEach((b) => {
-          b.onclick = () => { state.selectedNum = Number(b.dataset.jump); state.activeView = "ALL"; renderAll(); };
-        });
-        return;
-      }
+          pane.querySelectorAll("[data-jump]").forEach((b) => {
+            b.onclick = () => {
+              state.selectedNum = Number(b.dataset.jump);
+              state.activeView = "ALL";
+              renderAll();
+            };
+          });
+          return;
+        }
 
-      // Creation Step inside Detail Pane
-      const d = state.draft;
-      const refs = extractRefs(d.body);
-      pane.innerHTML = `
+        // Creation Step inside Detail Pane
+        const d = state.draft;
+        const refs = extractRefs(d.body);
+        pane.innerHTML = `
         <div class="d-head">
           <span>NEW ITEM · CREATION STEP</span>
           <button class="btn-link" id="cancel-create">Cancel (Esc)</button>
@@ -1056,19 +1459,27 @@
             ${["Todo", "In Progress", "Reference", "Done"].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${s}</option>`).join("")}
           </select>
         </div>
-        ${(d.cat === "Tech" || d.cat === "Inspiration") ? `<div class="field"><label for="d-link">Link URL</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
-        ${d.cat === "Paper" ? `
+        ${d.cat === "Tech" || d.cat === "Inspiration" ? `<div class="field"><label for="d-link">Link URL</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
+        ${
+          d.cat === "Paper"
+            ? `
           <div class="field"><label for="d-doi">DOI (Canonical URL)</label><input id="d-doi" type="text" value="${d.doi}" placeholder="https://doi.org/..." /></div>
           <div class="field"><label for="d-pub">Published on</label><input id="d-pub" type="text" value="${d.pub}" placeholder="YYYY-MM-DD or YYYY" /></div>
-        ` : ""}
-        ${d.cat === "UROP" ? `
+        `
+            : ""
+        }
+        ${
+          d.cat === "UROP"
+            ? `
           <div class="field"><label>Size</label><div class="seg" id="d-size">${["S", "M", "L"].map((s) => `<button type="button" data-v="${s}" aria-pressed="${s === d.size}">${s}</button>`).join("")}</div></div>
           <div class="field"><label>Domains</label><div class="seg" id="d-doms">${["Art", "Fab", "EE", "GenAI", "CV", "CS", "NLP", "UI/UX", "Team"].map((x) => `<button type="button" data-v="${x}" aria-pressed="${d.domains.includes(x)}">${x}</button>`).join("")}</div></div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-            <div class="field"><label>Mission (1–5)</label><div class="seg" id="d-mis">${[1,2,3,4,5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
-            <div class="field"><label>Creative (1–5)</label><div class="seg" id="d-cre">${[1,2,3,4,5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
+            <div class="field"><label>Mission (1–5)</label><div class="seg" id="d-mis">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
+            <div class="field"><label>Creative (1–5)</label><div class="seg" id="d-cre">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
           </div>
-        ` : ""}
+        `
+            : ""
+        }
         <div class="preview-strip">
           <span>TRANSPARENT WRITE SUMMARY</span>
           <span>SQLite OPFS insert → paper-db-dev → Kanban #9</span>
@@ -1080,235 +1491,341 @@
         </div>
       `;
 
-      $("cancel-create").onclick = () => { state.detailMode = "read"; renderAll(); };
-      pane.querySelectorAll("#d-cats button").forEach((b) => {
-        b.onclick = () => {
-          d.cat = b.dataset.cat;
-          const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
-          d.labels = [...req[d.cat]];
-          renderDetailPane(visibleRows);
+        $("cancel-create").onclick = () => {
+          state.detailMode = "read";
+          renderAll();
         };
-      });
-      pane.querySelectorAll("#d-labels button").forEach((b) => {
-        b.onclick = () => {
-          const l = b.dataset.l;
-          d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
-          renderDetailPane(visibleRows);
-        };
-      });
-      $("d-title").oninput = (e) => { d.title = e.target.value; };
-      $("d-status").onchange = (e) => { d.status = e.target.value; };
-      if ($("d-link")) $("d-link").oninput = (e) => { d.link = e.target.value; };
-      if ($("d-doi")) $("d-doi").oninput = (e) => { d.doi = e.target.value; };
-      if ($("d-pub")) $("d-pub").oninput = (e) => { d.pub = e.target.value; };
-      if ($("d-size")) $("d-size").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.size = b.dataset.v; renderDetailPane(visibleRows); }; });
-      if ($("d-mis")) $("d-mis").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.mission = Number(b.dataset.v); renderDetailPane(visibleRows); }; });
-      if ($("d-cre")) $("d-cre").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.creative = Number(b.dataset.v); renderDetailPane(visibleRows); }; });
-      if ($("d-doms")) $("d-doms").querySelectorAll("button").forEach((b) => {
-        b.onclick = () => {
-          const v = b.dataset.v;
-          d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
-          renderDetailPane(visibleRows);
-        };
-      });
-
-      const ta = $("d-body");
-      const hmenu = $("d-hash-menu");
-      function updateHash() {
-        const pos = ta.selectionStart;
-        const m = ta.value.slice(0, pos).match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
-        if (!m) { hmenu.classList.add("hidden"); state.hashStart = -1; return; }
-        state.hashStart = pos - m[1].length - 1;
-        const q = m[1].toLowerCase();
-        const hits = ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 5);
-        if (!hits.length) { hmenu.classList.add("hidden"); return; }
-        state.hashIdx = Math.min(state.hashIdx, hits.length - 1);
-        hmenu.classList.remove("hidden");
-        hmenu.innerHTML = hits.map((h, i) => `<button type="button" data-n="${h.number}" data-active="${i === state.hashIdx}"><span><span class="mono">#${h.number}</span> ${h.title}</span><span class="mono">${h.labels[0]}</span></button>`).join("");
-        hmenu.querySelectorAll("button").forEach((b) => { b.onmousedown = (e) => { e.preventDefault(); applyHash(Number(b.dataset.n)); }; });
-      }
-      function applyHash(num) {
-        const pos = ta.selectionStart;
-        const start = state.hashStart >= 0 ? state.hashStart : pos;
-        ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
-        d.body = ta.value;
-        hmenu.classList.add("hidden");
-        ta.focus();
-      }
-      ta.oninput = () => { d.body = ta.value; updateHash(); };
-      ta.onkeydown = (e) => {
-        if (hmenu.classList.contains("hidden")) return;
-        const btns = [...hmenu.querySelectorAll("button")];
-        if (e.key === "ArrowDown") { e.preventDefault(); state.hashIdx = (state.hashIdx + 1) % btns.length; updateHash(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); state.hashIdx = (state.hashIdx - 1 + btns.length) % btns.length; updateHash(); }
-        else if (e.key === "Enter") { e.preventDefault(); applyHash(Number(btns[state.hashIdx].dataset.n)); }
-        else if (e.key === "Escape") { hmenu.classList.add("hidden"); }
-      };
-      ta.onpaste = (e) => {
-        const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-        if (img) {
-          e.preventDefault();
-          const r = new FileReader();
-          r.onload = () => {
-            const name = `paste-${Math.random().toString(16).slice(2, 7)}.png`;
-            d.attachments.push({ name, dataUrl: r.result });
-            d.body = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+        pane.querySelectorAll("#d-cats button").forEach((b) => {
+          b.onclick = () => {
+            d.cat = b.dataset.cat;
+            const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
+            d.labels = [...req[d.cat]];
             renderDetailPane(visibleRows);
           };
-          r.readAsDataURL(img.getAsFile());
-        }
-      };
+        });
+        pane.querySelectorAll("#d-labels button").forEach((b) => {
+          b.onclick = () => {
+            const l = b.dataset.l;
+            d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
+            renderDetailPane(visibleRows);
+          };
+        });
+        $("d-title").oninput = (e) => {
+          d.title = e.target.value;
+        };
+        $("d-status").onchange = (e) => {
+          d.status = e.target.value;
+        };
+        if ($("d-link"))
+          $("d-link").oninput = (e) => {
+            d.link = e.target.value;
+          };
+        if ($("d-doi"))
+          $("d-doi").oninput = (e) => {
+            d.doi = e.target.value;
+          };
+        if ($("d-pub"))
+          $("d-pub").oninput = (e) => {
+            d.pub = e.target.value;
+          };
+        if ($("d-size"))
+          $("d-size")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.size = b.dataset.v;
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-mis"))
+          $("d-mis")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.mission = Number(b.dataset.v);
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-cre"))
+          $("d-cre")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.creative = Number(b.dataset.v);
+                renderDetailPane(visibleRows);
+              };
+            });
+        if ($("d-doms"))
+          $("d-doms")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                const v = b.dataset.v;
+                d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
+                renderDetailPane(visibleRows);
+              };
+            });
 
-      $("btn-hash").onclick = () => { ta.focus(); ta.value += " #"; ta.selectionStart = ta.selectionEnd = ta.value.length; d.body = ta.value; updateHash(); };
-      $("btn-shot").onclick = () => {
-        const name = `shot-${Math.random().toString(16).slice(2, 7)}.png`;
-        d.attachments.push({ name, dataUrl: makeShot() });
-        d.body = d.body.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
-        renderDetailPane(visibleRows);
-      };
-
-      $("open-preview").onclick = () => {
-        $("preview-pre").textContent = JSON.stringify({
-          pipeline: "SQLite OPFS -> RxJS Outbox -> GitHub GraphQL",
-          issue: { repo: "chuanqisun/paper-db-dev", title: d.title, body: d.body, labels: d.labels },
-          crossReferences: extractRefs(d.body).map((n) => `#${n}`),
-          mediaUploads: d.attachments.map((a) => `PUT assets/2026/12/${a.name}`),
-          fields: {
-            Status: d.status,
-            ...(d.cat === "Paper" ? { DOI: d.doi, "Published on": d.pub } : {}),
-            ...(d.cat === "Tech" || d.cat === "Inspiration" ? { Link: d.link } : {}),
-            ...(d.cat === "UROP" ? { Size: d.size, Domains: d.domains, Mission: d.mission, Creative: d.creative } : {})
+        const ta = $("d-body");
+        const hmenu = $("d-hash-menu");
+        function updateHash() {
+          const pos = ta.selectionStart;
+          const m = ta.value.slice(0, pos).match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
+          if (!m) {
+            hmenu.classList.add("hidden");
+            state.hashStart = -1;
+            return;
           }
-        }, null, 2);
-        $("preview-dlg").showModal();
-      };
-      $("commit-create").onclick = commitDraft;
-    }
+          state.hashStart = pos - m[1].length - 1;
+          const q = m[1].toLowerCase();
+          const hits = ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 5);
+          if (!hits.length) {
+            hmenu.classList.add("hidden");
+            return;
+          }
+          state.hashIdx = Math.min(state.hashIdx, hits.length - 1);
+          hmenu.classList.remove("hidden");
+          hmenu.innerHTML = hits
+            .map(
+              (h, i) =>
+                `<button type="button" data-n="${h.number}" data-active="${i === state.hashIdx}"><span><span class="mono">#${h.number}</span> ${h.title}</span><span class="mono">${h.labels[0]}</span></button>`,
+            )
+            .join("");
+          hmenu.querySelectorAll("button").forEach((b) => {
+            b.onmousedown = (e) => {
+              e.preventDefault();
+              applyHash(Number(b.dataset.n));
+            };
+          });
+        }
+        function applyHash(num) {
+          const pos = ta.selectionStart;
+          const start = state.hashStart >= 0 ? state.hashStart : pos;
+          ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
+          d.body = ta.value;
+          hmenu.classList.add("hidden");
+          ta.focus();
+        }
+        ta.oninput = () => {
+          d.body = ta.value;
+          updateHash();
+        };
+        ta.onkeydown = (e) => {
+          if (hmenu.classList.contains("hidden")) return;
+          const btns = [...hmenu.querySelectorAll("button")];
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.hashIdx = (state.hashIdx + 1) % btns.length;
+            updateHash();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.hashIdx = (state.hashIdx - 1 + btns.length) % btns.length;
+            updateHash();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            applyHash(Number(btns[state.hashIdx].dataset.n));
+          } else if (e.key === "Escape") {
+            hmenu.classList.add("hidden");
+          }
+        };
+        ta.onpaste = (e) => {
+          const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+          if (img) {
+            e.preventDefault();
+            const r = new FileReader();
+            r.onload = () => {
+              const name = `paste-${Math.random().toString(16).slice(2, 7)}.png`;
+              d.attachments.push({ name, dataUrl: r.result });
+              d.body = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+              renderDetailPane(visibleRows);
+            };
+            r.readAsDataURL(img.getAsFile());
+          }
+        };
 
-    function commitDraft() {
-      $("preview-dlg").close();
-      const d = state.draft;
-      const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
-      const created = {
-        number: nextNum, title: d.title || "Untitled", status: d.status,
-        labels: [...d.labels], body: d.body, link: d.link, doi: d.doi, pub: d.pub,
-        domains: d.cat === "UROP" ? [...d.domains] : [], size: d.cat === "UROP" ? d.size : "",
-        mission: d.cat === "UROP" ? d.mission : null, creative: d.cat === "UROP" ? d.creative : null,
-        sync: "pending"
-      };
-      ITEMS.unshift(created);
-      state.selectedNum = nextNum;
-      state.detailMode = "read";
-      $("omnibox-input").value = "";
-      $("sync-btn").dataset.state = "pending";
-      $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Syncing 1…`;
-      renderAll();
-      setTimeout(() => {
-        created.sync = "synced";
-        $("sync-btn").dataset.state = "synced";
-        $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Synced`;
+        $("btn-hash").onclick = () => {
+          ta.focus();
+          ta.value += " #";
+          ta.selectionStart = ta.selectionEnd = ta.value.length;
+          d.body = ta.value;
+          updateHash();
+        };
+        $("btn-shot").onclick = () => {
+          const name = `shot-${Math.random().toString(16).slice(2, 7)}.png`;
+          d.attachments.push({ name, dataUrl: makeShot() });
+          d.body = d.body.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+          renderDetailPane(visibleRows);
+        };
+
+        $("open-preview").onclick = () => {
+          $("preview-pre").textContent = JSON.stringify(
+            {
+              pipeline: "SQLite OPFS -> RxJS Outbox -> GitHub GraphQL",
+              issue: { repo: "chuanqisun/paper-db-dev", title: d.title, body: d.body, labels: d.labels },
+              crossReferences: extractRefs(d.body).map((n) => `#${n}`),
+              mediaUploads: d.attachments.map((a) => `PUT assets/2026/12/${a.name}`),
+              fields: {
+                Status: d.status,
+                ...(d.cat === "Paper" ? { DOI: d.doi, "Published on": d.pub } : {}),
+                ...(d.cat === "Tech" || d.cat === "Inspiration" ? { Link: d.link } : {}),
+                ...(d.cat === "UROP" ? { Size: d.size, Domains: d.domains, Mission: d.mission, Creative: d.creative } : {}),
+              },
+            },
+            null,
+            2,
+          );
+          $("preview-dlg").showModal();
+        };
+        $("commit-create").onclick = commitDraft;
+      }
+
+      function commitDraft() {
+        $("preview-dlg").close();
+        const d = state.draft;
+        const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
+        const created = {
+          number: nextNum,
+          title: d.title || "Untitled",
+          status: d.status,
+          labels: [...d.labels],
+          body: d.body,
+          link: d.link,
+          doi: d.doi,
+          pub: d.pub,
+          domains: d.cat === "UROP" ? [...d.domains] : [],
+          size: d.cat === "UROP" ? d.size : "",
+          mission: d.cat === "UROP" ? d.mission : null,
+          creative: d.cat === "UROP" ? d.creative : null,
+          sync: "pending",
+        };
+        ITEMS.unshift(created);
+        state.selectedNum = nextNum;
+        state.detailMode = "read";
+        $("omnibox-input").value = "";
+        $("sync-btn").dataset.state = "pending";
+        $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Syncing 1…`;
         renderAll();
-      }, 850);
-    }
+        setTimeout(() => {
+          created.sync = "synced";
+          $("sync-btn").dataset.state = "synced";
+          $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Synced`;
+          renderAll();
+        }, 850);
+      }
 
-    /* =========================================================
+      /* =========================================================
        Keyboard Navigation (Omnibox Popover + Master Table)
        ========================================================= */
-    const omni = $("omnibox-input");
-    omni.addEventListener("focus", openQuickMenu);
-    omni.addEventListener("input", () => { state.menuActiveIdx = 0; openQuickMenu(); });
-    omni.addEventListener("blur", () => { setTimeout(closeQuickMenu, 120); });
-    omni.addEventListener("keydown", (e) => {
-      if (!state.menuOpen && (e.key === "ArrowDown" || e.key === "Enter")) { openQuickMenu(); return; }
-      if (!state.menuOpen) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        state.menuActiveIdx = (state.menuActiveIdx + 1) % state.menuOptions.length;
-        renderQuickMenu();
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        state.menuActiveIdx = (state.menuActiveIdx - 1 + state.menuOptions.length) % state.menuOptions.length;
-        renderQuickMenu();
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        executeMenuOption(state.menuOptions[state.menuActiveIdx]);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        closeQuickMenu();
-        omni.blur();
-      }
-    });
-
-    // Global keyboard shortcuts: / or Cmd+K -> Omnibox; j/k or Up/Down -> Master Table; Esc -> exit Create
-    document.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        omni.focus();
-        omni.select();
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && state.detailMode === "create") {
-        e.preventDefault();
-        commitDraft();
-        return;
-      }
-      const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
-      if (e.key === "Escape" && state.detailMode === "create" && !state.menuOpen) {
-        state.detailMode = "read";
-        renderAll();
-        return;
-      }
-      if (inInput) return;
-
-      if (e.key === "/") {
-        e.preventDefault();
-        omni.focus();
-        return;
-      }
-      if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
-        e.preventDefault();
-        const rows = getFilteredTableItems();
-        if (!rows.length) return;
-        const curIdx = rows.findIndex((r) => r.number === state.selectedNum);
-        const delta = (e.key === "ArrowDown" || e.key === "j") ? 1 : -1;
-        const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + rows.length) % rows.length;
-        state.detailMode = "read";
-        state.selectedNum = rows[nextIdx].number;
-        renderAll();
-        const tr = $("master-tbody").querySelector(`tr[data-num="${state.selectedNum}"]`);
-        if (tr) tr.scrollIntoView({ block: "nearest" });
-      }
-    });
-
-    window.addEventListener("resize", () => { if (state.menuOpen) positionMenuFallback(); });
-
-    $("status-filter").onchange = (e) => { state.statusFilter = e.target.value; renderAll(); };
-    $("dlg-confirm-btn").onclick = commitDraft;
-    $("sync-btn").onclick = () => {
-      $("sync-btn").dataset.state = "pending";
-      $("sync-label").textContent = "Syncing…";
-      setTimeout(() => {
-        $("sync-btn").dataset.state = "synced";
-        $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Synced`;
-      }, 500);
-    };
-    $("test-perm").onclick = () => { $("perm-out").textContent = "✓ Verified PAT · paper-db-dev (ADMIN) · Project #9 (write)"; };
-
-    document.querySelectorAll("[data-demo]").forEach((b) => {
-      b.onclick = () => {
-        omni.value = b.dataset.demo;
+      const omni = $("omnibox-input");
+      omni.addEventListener("focus", openQuickMenu);
+      omni.addEventListener("input", () => {
         state.menuActiveIdx = 0;
-        omni.focus();
         openQuickMenu();
+      });
+      omni.addEventListener("blur", () => {
+        setTimeout(closeQuickMenu, 120);
+      });
+      omni.addEventListener("keydown", (e) => {
+        if (!state.menuOpen && (e.key === "ArrowDown" || e.key === "Enter")) {
+          openQuickMenu();
+          return;
+        }
+        if (!state.menuOpen) return;
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          state.menuActiveIdx = (state.menuActiveIdx + 1) % state.menuOptions.length;
+          renderQuickMenu();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          state.menuActiveIdx = (state.menuActiveIdx - 1 + state.menuOptions.length) % state.menuOptions.length;
+          renderQuickMenu();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          executeMenuOption(state.menuOptions[state.menuActiveIdx]);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          closeQuickMenu();
+          omni.blur();
+        }
+      });
+
+      // Global keyboard shortcuts: / or Cmd+K -> Omnibox; j/k or Up/Down -> Master Table; Esc -> exit Create
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          omni.focus();
+          omni.select();
+          return;
+        }
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && state.detailMode === "create") {
+          e.preventDefault();
+          commitDraft();
+          return;
+        }
+        const inInput = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+        if (e.key === "Escape" && state.detailMode === "create" && !state.menuOpen) {
+          state.detailMode = "read";
+          renderAll();
+          return;
+        }
+        if (inInput) return;
+
+        if (e.key === "/") {
+          e.preventDefault();
+          omni.focus();
+          return;
+        }
+        if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
+          e.preventDefault();
+          const rows = getFilteredTableItems();
+          if (!rows.length) return;
+          const curIdx = rows.findIndex((r) => r.number === state.selectedNum);
+          const delta = e.key === "ArrowDown" || e.key === "j" ? 1 : -1;
+          const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + rows.length) % rows.length;
+          state.detailMode = "read";
+          state.selectedNum = rows[nextIdx].number;
+          renderAll();
+          const tr = $("master-tbody").querySelector(`tr[data-num="${state.selectedNum}"]`);
+          if (tr) tr.scrollIntoView({ block: "nearest" });
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        if (state.menuOpen) positionMenuFallback();
+      });
+
+      $("status-filter").onchange = (e) => {
+        state.statusFilter = e.target.value;
+        renderAll();
       };
-    });
+      $("dlg-confirm-btn").onclick = commitDraft;
+      $("sync-btn").onclick = () => {
+        $("sync-btn").dataset.state = "pending";
+        $("sync-label").textContent = "Syncing…";
+        setTimeout(() => {
+          $("sync-btn").dataset.state = "synced";
+          $("sync-label").textContent = `SQLite · ${ITEMS.length} items · Synced`;
+        }, 500);
+      };
+      $("test-perm").onclick = () => {
+        $("perm-out").textContent = "✓ Verified PAT · paper-db-dev (ADMIN) · Project #9 (write)";
+      };
 
-    if (!("commandForElement" in HTMLButtonElement.prototype)) {
-      $("open-settings").onclick = () => $("settings-dlg").showModal();
-      $("close-preview").onclick = () => $("preview-dlg").close();
-    }
+      document.querySelectorAll("[data-demo]").forEach((b) => {
+        b.onclick = () => {
+          omni.value = b.dataset.demo;
+          state.menuActiveIdx = 0;
+          omni.focus();
+          openQuickMenu();
+        };
+      });
 
-    renderAll();
-  </script>
-</body>
+      if (!("commandForElement" in HTMLButtonElement.prototype)) {
+        $("open-settings").onclick = () => $("settings-dlg").showModal();
+        $("close-preview").onclick = () => $("preview-dlg").close();
+      }
+
+      renderAll();
+    </script>
+  </body>
 </html>

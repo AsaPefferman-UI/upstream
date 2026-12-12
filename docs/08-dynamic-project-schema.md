@@ -1,6 +1,6 @@
-# Dynamic GitHub ProjectV2 Schema Architecture (`catch`)
+# Dynamic GitHub ProjectV2 Schema Architecture (`Upstream`)
 
-> **Research Task 3.1:** Evaluate whether `catch` can generalize to **any** GitHub ProjectV2 by discovering views, filters, and custom fields dynamically from GitHub's GraphQL API—eliminating hardcoded categories (`Research`, `UROP`, `Inspiration`, `Idea`, `Tech`, `Paper`) and custom field names (`Status`, `Size`, `Domains`, `Mission`, `Creative`, `DOI`, `Published on`, `Link`).
+> **Research Task 3.1:** Evaluate whether `Upstream` can generalize to **any** GitHub ProjectV2 by discovering views, filters, and custom fields dynamically from GitHub's GraphQL API—eliminating hardcoded categories (`Research`, `UROP`, `Inspiration`, `Idea`, `Tech`, `Paper`) and custom field names (`Status`, `Size`, `Domains`, `Mission`, `Creative`, `DOI`, `Published on`, `Link`).
 >
 > **Scope:** Grounded in a complete audit of `src/` and existing design docs ([`01-mapping-project.md`](./01-mapping-project.md), [`02-current-schema.md`](./02-current-schema.md), [`03-experience-vision.md`](./03-experience-vision.md), [`05-api-design.md`](./05-api-design.md), [`06-data-sync-and-api-design.md`](./06-data-sync-and-api-design.md)) plus GitHub GraphQL `ProjectV2` schema specifications.
 
@@ -10,11 +10,11 @@
 
 **Short answer:** **Structurally yes; semantically no—and that boundary dictates the right architecture.**
 
-GitHub's GraphQL API exposes enough metadata to discover **100% of a project's structural schema**: every writable custom field type (`TEXT`, `NUMBER`, `DATE`, `SINGLE_SELECT`, `MULTI_SELECT`, `ITERATION`), every option's ID/name/color/description, every view's name/number/layout/filter string, and every view's visible columns, grouping, and sorting rules. In fact, `catch` _already_ queries `fields` and `views` during `BootstrapMetadata`—it simply discards most of that metadata and routes everything through 8 hardcoded fields and 6 hardcoded categories.
+GitHub's GraphQL API exposes enough metadata to discover **100% of a project's structural schema**: every writable custom field type (`TEXT`, `NUMBER`, `DATE`, `SINGLE_SELECT`, `MULTI_SELECT`, `ITERATION`), every option's ID/name/color/description, every view's name/number/layout/filter string, and every view's visible columns, grouping, and sorting rules. In fact, `Upstream` _already_ queries `fields` and `views` during `BootstrapMetadata`—it simply discards most of that metadata and routes everything through 8 hardcoded fields and 6 hardcoded categories.
 
 However, GitHub's API **does not expose personal workflow semantics**: numeric constraints (`Mission`/`Creative` as 1–5 vs. legacy `99`), semantic subtypes of `TEXT` fields (`DOI` vs. `Link` vs. `Published on`), multi-label defaults (`UROP` also defaulting to `Idea` + `Size: M`), per-view status restrictions (`Paper` restricted to `Reference`), input auto-classification rules (routing pasted DOIs/URLs to the right view and field), or which of a project's 12 views are active vs. archived (`DONE/Tangible Interface`, `DONE/HTMAA`).
 
-**Recommendation:** Adopt **Option B — Dynamic Schema Core + Optional Lightweight Workspace Overlay**, delivered in **3 incremental phases** (starting with dynamic views/filters, then generic field storage/sync, then dynamic Concept E UI + optional overlay). This makes `catch` resilient to schema changes in `paper-db`, immediately usable on _any_ GitHub ProjectV2 with zero config, preserves Concept E's monochrome density and speed, and directly unlocks future Gemini Decision API integration using GitHub's own self-documenting field and label descriptions.
+**Recommendation:** Adopt **Option B — Dynamic Schema Core + Optional Lightweight Workspace Overlay**, delivered in **3 incremental phases** (starting with dynamic views/filters, then generic field storage/sync, then dynamic Concept E UI + optional overlay). This makes `Upstream` resilient to schema changes in `paper-db`, immediately usable on _any_ GitHub ProjectV2 with zero config, preserves Concept E's monochrome density and speed, and directly unlocks future Gemini Decision API integration using GitHub's own self-documenting field and label descriptions.
 
 ---
 
@@ -24,7 +24,7 @@ However, GitHub's API **does not expose personal workflow semantics**: numeric c
 
 All project structure can be fetched in the existing **1-point `BootstrapMetadata` query** by expanding `fields` and `views`:
 
-| GraphQL Type / Path                                           | Exposed Fields                                                                                                                                                                                                                                                                                        | What `catch` Can Derive Dynamically                                                                    | Current Status in `src/github/queries.ts`                                               |
+| GraphQL Type / Path                                           | Exposed Fields                                                                                                                                                                                                                                                                                        | What `Upstream` Can Derive Dynamically                                                                 | Current Status in `src/github/queries.ts`                                               |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `ProjectV2.fields` (`ProjectV2FieldConfiguration` union)      | `ProjectV2FieldCommon { id name dataType }`                                                                                                                                                                                                                                                           | Complete field catalog keyed by immutable `field.id`                                                   | Queried, but only `SINGLE_SELECT` / `MULTI_SELECT` options used                         |
 | `... on ProjectV2SingleSelectField`                           | `options { id name color description }`                                                                                                                                                                                                                                                               | Dropdown/segmented choices, colors, and AI-ready descriptions                                          | Queried                                                                                 |
@@ -58,7 +58,7 @@ Concrete gaps exposed directly by comparing `docs/01-mapping-project.md` (raw Gr
 
 1. **No Field Subtypes or Validation Constraints:**
    - `DOI`, `Link`, and `Published on` are all identically `dataType: "TEXT"`. GraphQL cannot tell you `DOI` expects a canonical `https://doi.org/...` URL, `Link` is a clickable URL, or `Published on` expects `YYYY-MM-DD | YYYY`.
-   - `Mission` and `Creative` are bare `dataType: "NUMBER"`. GitHub has no `min`, `max`, `step`, or integer constraint—indeed, 29 items in Project `#7` carry a legacy `99` sentinel that `catch` intentionally constrains to `1–5` buttons.
+   - `Mission` and `Creative` are bare `dataType: "NUMBER"`. GitHub has no `min`, `max`, `step`, or integer constraint—indeed, 29 items in Project `#7` carry a legacy `99` sentinel that `Upstream` intentionally constrains to `1–5` buttons.
 2. **No Active vs. Archived View Distinction:**
    - Prod Project `#7` has **12 views** (`Kanban`, `Paper`, `Research`, `DONE/Tangible Interface`, `DONE/HTMAA`, `Inspiration`, `Ideas`, `Tech`, `Log`, `Life`, `Prompts`, `UROP`), of which only 6 are active capture tabs (`02-current-schema.md`: _"you might see additional views, but we are not really tracking them"_). GraphQL exposes no "pinned" or "archived view" flag.
 3. **No Per-View Creation Defaults or Workflow Rules:**
@@ -74,7 +74,7 @@ Concrete gaps exposed directly by comparing `docs/01-mapping-project.md` (raw Gr
 
 ---
 
-## 3. Exhaustive Hardcoding Inventory in `catch`
+## 3. Exhaustive Hardcoding Inventory in `Upstream`
 
 Every place in the current codebase that assumes the 6 categories (`Research`, `UROP`, `Inspiration`, `Idea`, `Tech`, `Paper`) or the 8 custom fields (`Status`, `Size`, `Domains`, `Mission`, `Creative`, `DOI`, `Published on`, `Link`):
 
@@ -102,7 +102,7 @@ Every place in the current codebase that assumes the 6 categories (`Research`, `
 | **UI**     | `src/components/topbar.component.ts` & `src/editor/hash-completion.ts`    | Minor: `topbar` checks `it.link`/`it.doi` for `[EXACT]` badge (L150–151) and displays `it.labels[0] \|\| it.status` (L230); `hash-completion` displays `item.labels[0] \|\| item.status` (L179)                                                                                                                                                                                                                                                          | Trivial to switch to `extractedUrls` + primary facet summary                                                                                                                   |
 | **Tests**  | `src/db/db.test.ts`, `src/sync/sync.test.ts`, `src/sync/live-dev.test.ts` | Fixtures and assertions built on `createEmptyDraft("UROP" \| "Paper" \| ...)` and the 8 fields                                                                                                                                                                                                                                                                                                                                                           | Must be updated alongside domain/storage refactor                                                                                                                              |
 
-**Key observation:** The coupling is surprisingly clean and concentrated—not scattered through CodeMirror, OPFS media, SQLite Worker plumbing, or RxJS `liveQuery$`. Even more notably, **if the user simply adds ONE new field (e.g., `Due Date`) or ONE new view to Project `#7` today, `catch` silently drops that field and hides that view.**
+**Key observation:** The coupling is surprisingly clean and concentrated—not scattered through CodeMirror, OPFS media, SQLite Worker plumbing, or RxJS `liveQuery$`. Even more notably, **if the user simply adds ONE new field (e.g., `Due Date`) or ONE new view to Project `#7` today, `Upstream` silently drops that field and hides that view.**
 
 ---
 
@@ -337,7 +337,7 @@ Stored per `(owner, projectNumber)` in `sync_meta` (or imported/edited in a coll
 
 **Why this separation is clean:**
 
-- Delete the entire overlay JSON and `catch` **still works seamlessly on Project `#7`, Project `#9`, or any stranger's GitHub ProjectV2.**
+- Delete the entire overlay JSON and `Upstream` **still works seamlessly on Project `#7`, Project `#9`, or any stranger's GitHub ProjectV2.**
 - Zero `paper-db` identifiers exist inside `src/db/`, `src/sync/`, `src/github/`, or core UI components.
 - Every future user (or the author starting a second project) can customize workflow quirks declaratively without forking TypeScript.
 
@@ -349,21 +349,21 @@ Stored per `(owner, projectNumber)` in `sync_meta` (or imported/edited in a coll
 
 Be honest about product intent before writing code:
 
-- **If `catch` is strictly a single-user tool for `paper-db` over the next 3–6 months** and your top priority is shipping **Gemini AI capture/classification** or **semantic embeddings** (`docs/03-experience-vision.md`), **do NOT stop for a full Option B rewrite today.** Ship **Phase 1 only** (dynamic views + filter parser) or stay on Option C until you actually add new field types or connect a second project.
-- **If you want `catch` to work across multiple GitHub Projects, survive GitHub UI schema edits cleanly, or be shared/open-sourced**, execute **Option B in 3 independent, always-green phases** (each passing `npm run check` and live `paper-db-dev` verification):
+- **If `Upstream` is strictly a single-user tool for `paper-db` over the next 3–6 months** and your top priority is shipping **Gemini AI capture/classification** or **semantic embeddings** (`docs/03-experience-vision.md`), **do NOT stop for a full Option B rewrite today.** Ship **Phase 1 only** (dynamic views + filter parser) or stay on Option C until you actually add new field types or connect a second project.
+- **If you want `Upstream` to work across multiple GitHub Projects, survive GitHub UI schema edits cleanly, or be shared/open-sourced**, execute **Option B in 3 independent, always-green phases** (each passing `npm run check` and live `paper-db-dev` verification):
 
 ### Phase 1 — Dynamic Views, Filter AST & View-Scoped Metadata _(Lowest Risk, Immediate Value)_
 
 - **GraphQL:** Extend `BOOTSTRAP_QUERY` to fetch `views { fields/visibleFields, sortByFields, groupByFields }` (verify `fields` vs. `visibleFields` live on Project `#9`) and persist them on `project_views`.
 - **Domain:** Add `src/domain/view-filter.ts` — pure tokenizer, AST parser, in-memory item matcher (for dynamic deep-link view resolution), and filter-to-draft inverter.
 - **DB & UI:** Drive `FacetbarComponent` tabs, `viewCounts$`, and `queryItemList` from `project_views` (with `More ▾` overflow and per-project hidden-view list in `sync_meta`).
-- **Outcome:** Adding or renaming a view in GitHub immediately reflects in `catch`; zero `items` table migration yet.
+- **Outcome:** Adding or renaming a view in GitHub immediately reflects in `Upstream`; zero `items` table migration yet.
 
 ### Phase 2 — Generic Field Engine (SQLite + Sync + 6 Writable Data Types) _(Core Generalization)_
 
 - **SQLite (`schema_version = 2`):** Add `fields_json`, `fields_search_text`, `item_field_values`, and `item_urls`; update `items_fts` triggers; add `config_json` to `project_fields`. On schema version bump, simply clear synced cache and trigger a cold streaming pull (local unsynced drafts migrated cleanly from old columns into `fields_json` before dropping legacy columns).
 - **GitHub & Sync:** Extend `ITEM_NODE_FRAGMENT` with `DateValue`, `IterationValue`, and `field.id`; add `date` and `iterationId` to `ProjectV2FieldValue`; rewrite `mapper.ts`, `merge.ts`, and `outbox.ts` to key strictly by `field.id` and dispatch by `field.dataType` (giving every `MULTI_SELECT` automatic 3-way set merge).
-- **Outcome:** `catch` can now pull, search, deduplicate, edit, 3-way merge, and push **any** GitHub ProjectV2's full custom schema with zero hardcoded field names.
+- **Outcome:** `Upstream` can now pull, search, deduplicate, edit, 3-way merge, and push **any** GitHub ProjectV2's full custom schema with zero hardcoded field names.
 
 ### Phase 3 — Dynamic Concept E UI + Optional Workspace Overlay _(Full Generalization)_
 
@@ -383,4 +383,4 @@ Be honest about product intent before writing code:
 2. **`DRAFT_ISSUE` & Multi-Repo Projects:** `ProjectV2` can include `DRAFT_ISSUE`s (no `issueId`, no `labels`) and issues from repositories other than `config.repo`. Ensure dynamic `DetailFormComponent` disables issue-level `Labels` cleanly when editing a `DRAFT_ISSUE`, and keep `config.repo` auto-populated (but overridable) when `projectV2.repositories.length === 1`.
 3. **GraphQL Query Node-Limit Budget:** Expanding `BOOTSTRAP_QUERY` with `views(first: 30) { fields(first: 30) ... }` stays well under GitHub's 500,000-node cap (`30 × 30 = 900` nodes, still cost `1`). Keep `ITEM_NODE_FRAGMENT` at `fieldValues(first: 20)` (or `30` if a project has many custom fields) to preserve the 2-point page cost verified in `docs/05-api-design.md`.
 4. **Conflict Manual Merge UI:** Generalizing `ItemSnapshot` is also the right moment to upgrade `DetailReaderComponent`'s manual-merge editor so colliding `SINGLE_SELECT`, `DATE`, `NUMBER`, and `ITERATION` fields render their proper type-aware widget instead of raw `<input type="text">`.
-5. **Strict Concept E Restraint:** Resist turning `catch` into a Kanban board or Gantt roadmap renderer just because `ProjectV2View.layout` returns `BOARD_LAYOUT` or `ROADMAP_LAYOUT`. `catch`'s superpower is a `<1 ms`, keyboard-first, dense capture & retrieval workbench—use `layout`, `visibleFields`, `filter`, and `sortByFields` to make that single Master-Detail interface smarter, not heavier.
+5. **Strict Concept E Restraint:** Resist turning `Upstream` into a Kanban board or Gantt roadmap renderer just because `ProjectV2View.layout` returns `BOARD_LAYOUT` or `ROADMAP_LAYOUT`. `Upstream`'s superpower is a `<1 ms`, keyboard-first, dense capture & retrieval workbench—use `layout`, `visibleFields`, `filter`, and `sortByFields` to make that single Master-Detail interface smarter, not heavier.

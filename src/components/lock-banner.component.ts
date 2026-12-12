@@ -18,7 +18,7 @@ export const LockBannerComponent = component((props: LockBannerProps) => {
       if (state === "locked-by-other-tab") {
         return html`
           <div class="lock-banner-component" role="status">
-            <span class="msg">catch is open in another tab (OPFS SQLite exclusive lock).</span>
+            <span class="msg">Another tab is currently open (OPFS SQLite exclusive lock).</span>
             <button type="button" class="btn-ghost" @click=${props.onTakeOver}>Take Over Here</button>
           </div>
         `;

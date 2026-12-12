@@ -1,84 +1,134 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="dark" />
-  <title>Concept B — Omnibar &amp; Morphing Inspector | catch</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #000000;
-      --bg-subtle: #0b0b0b;
-      --bg-hover: #151515;
-      --fg: #f5f5f5;
-      --fg-muted: #8a8a8a;
-      --fg-dim: #525252;
-      --line: #202020;
-      --line-strong: #3a3a3a;
-      --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
-      --accent-fg: #ffffff;
-      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
-      --xs: 11px; --sm: 13px; --base: 14px; --lg: 16px;
-    }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Concept B — Omnibar &amp; Morphing Inspector | Upstream</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --bg-subtle: #0b0b0b;
+        --bg-hover: #151515;
+        --fg: #f5f5f5;
+        --fg-muted: #8a8a8a;
+        --fg-dim: #525252;
+        --line: #202020;
+        --line-strong: #3a3a3a;
+        --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
+        --accent-fg: #ffffff;
+        --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --s1: 4px;
+        --s2: 8px;
+        --s3: 12px;
+        --s4: 16px;
+        --s5: 24px;
+        --xs: 11px;
+        --sm: 13px;
+        --base: 14px;
+        --lg: 16px;
+      }
 
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0; height: 100dvh; overflow: hidden;
-      background: var(--bg); color: var(--fg);
-      font-family: var(--font-sans); font-size: var(--base); line-height: 1.45;
-      -webkit-font-smoothing: antialiased;
-    }
-    button, input, textarea, select { font: inherit; color: inherit; background: transparent; }
-    mark { background: #262626; color: #ffffff; padding: 0 2px; }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100dvh;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: var(--base);
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+      }
+      mark {
+        background: #262626;
+        color: #ffffff;
+        padding: 0 2px;
+      }
 
-    /* =========================================================
+      /* =========================================================
        Omnibar Shell: Unified Search/Drop Header + 2-Pane Split
        ========================================================= */
-    .omni-shell {
-      display: grid;
-      grid-template-rows: auto 1fr;
-      height: 100dvh;
+      .omni-shell {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100dvh;
 
-      & .omni-header {
-        border-bottom: 1px solid var(--line-strong);
-        padding: var(--s3) var(--s5);
-        display: flex;
-        flex-direction: column;
-        gap: var(--s2);
-
-        & .omni-row {
+        & .omni-header {
+          border-bottom: 1px solid var(--line-strong);
+          padding: var(--s3) var(--s5);
           display: flex;
-          align-items: center;
-          gap: var(--s4);
+          flex-direction: column;
+          gap: var(--s2);
 
-          & .brand {
-            font-weight: 600;
-            white-space: nowrap;
-            & small { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); font-weight: 400; margin-left: 6px; }
-          }
-
-          & .omni-box {
-            flex: 1;
+          & .omni-row {
             display: flex;
             align-items: center;
-            gap: var(--s3);
-            border-bottom: 1px solid var(--line-strong);
-            padding-bottom: 4px;
+            gap: var(--s4);
 
-            &:focus-within { border-bottom-color: var(--fg); }
-
-            & input {
-              flex: 1;
-              border: none;
-              outline: none;
-              font-size: var(--lg);
-              &::placeholder { color: var(--fg-dim); }
+            & .brand {
+              font-weight: 600;
+              white-space: nowrap;
+              & small {
+                font-family: var(--font-mono);
+                font-size: 10px;
+                color: var(--fg-muted);
+                font-weight: 400;
+                margin-left: 6px;
+              }
             }
 
-            & .omni-hint {
+            & .omni-box {
+              flex: 1;
+              display: flex;
+              align-items: center;
+              gap: var(--s3);
+              border-bottom: 1px solid var(--line-strong);
+              padding-bottom: 4px;
+
+              &:focus-within {
+                border-bottom-color: var(--fg);
+              }
+
+              & input {
+                flex: 1;
+                border: none;
+                outline: none;
+                font-size: var(--lg);
+                &::placeholder {
+                  color: var(--fg-dim);
+                }
+              }
+
+              & .omni-hint {
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+                white-space: nowrap;
+              }
+            }
+
+            & .header-right {
+              display: flex;
+              align-items: center;
+              gap: var(--s3);
               font-family: var(--font-mono);
               font-size: var(--xs);
               color: var(--fg-muted);
@@ -86,460 +136,808 @@
             }
           }
 
-          & .header-right {
+          & .omni-sub {
             display: flex;
             align-items: center;
-            gap: var(--s3);
-            font-family: var(--font-mono);
+            justify-content: space-between;
+            gap: var(--s4);
             font-size: var(--xs);
-            color: var(--fg-muted);
-            white-space: nowrap;
+
+            & .facets {
+              display: flex;
+              gap: 4px;
+              flex-wrap: wrap;
+
+              & button {
+                border: none;
+                padding: 2px 8px;
+                color: var(--fg-muted);
+                cursor: pointer;
+                &:hover {
+                  color: var(--fg);
+                  background: var(--bg-hover);
+                }
+                &[aria-pressed="true"] {
+                  background: var(--fg);
+                  color: var(--bg);
+                  font-weight: 600;
+                }
+              }
+            }
+
+            & .omni-actions {
+              display: flex;
+              align-items: center;
+              gap: var(--s3);
+              font-family: var(--font-mono);
+            }
           }
         }
 
-        & .omni-sub {
+        & .split {
+          display: grid;
+          grid-template-columns: minmax(0, 1.15fr) minmax(420px, 0.85fr);
+          min-height: 0;
+        }
+      }
+
+      /* =========================================================
+       Left Pane: Always-On Local SQLite FTS5 Index
+       ========================================================= */
+      .index-pane {
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+
+        & .capture-prompt {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: var(--s4);
-          font-size: var(--xs);
+          padding: var(--s3) var(--s5);
+          border-bottom: 1px solid var(--line);
+          background: var(--bg-subtle);
+          font-size: var(--sm);
 
-          & .facets {
-            display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
+          & .mono {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+          }
+        }
 
-            & button {
-              border: none;
-              padding: 2px 8px;
-              color: var(--fg-muted);
-              cursor: pointer;
-              &:hover { color: var(--fg); background: var(--bg-hover); }
-              &[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
+        & table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: var(--sm);
+
+          & thead th {
+            position: sticky;
+            top: 0;
+            background: var(--bg);
+            border-bottom: 1px solid var(--line);
+            padding: 7px var(--s3);
+            text-align: left;
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            font-weight: 500;
+            color: var(--fg-muted);
+            &:first-child {
+              padding-left: var(--s5);
+              width: 60px;
+            }
+            &:last-child {
+              padding-right: var(--s5);
+              width: 70px;
+              text-align: right;
             }
           }
 
-          & .omni-actions {
-            display: flex;
-            align-items: center;
-            gap: var(--s3);
-            font-family: var(--font-mono);
+          & tbody tr {
+            border-bottom: 1px solid var(--line);
+            cursor: pointer;
+            &:hover {
+              background: var(--bg-hover);
+            }
+            &[aria-selected="true"] {
+              background: var(--bg-subtle);
+              border-left: 2px solid var(--fg);
+            }
+
+            & td {
+              padding: 9px var(--s3);
+              vertical-align: top;
+              &:first-child {
+                padding-left: var(--s5);
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+              &:last-child {
+                padding-right: var(--s5);
+                text-align: right;
+                font-family: var(--font-mono);
+                font-size: var(--xs);
+                color: var(--fg-muted);
+              }
+            }
+
+            & .t {
+              font-weight: 500;
+            }
+            & .snip {
+              font-size: var(--xs);
+              color: var(--fg-muted);
+              margin-top: 2px;
+            }
+            & .mono {
+              font-family: var(--font-mono);
+              font-size: var(--xs);
+              color: var(--fg-muted);
+            }
           }
         }
       }
 
-      & .split {
-        display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(420px, 0.85fr);
-        min-height: 0;
-      }
-    }
-
-    /* =========================================================
-       Left Pane: Always-On Local SQLite FTS5 Index
-       ========================================================= */
-    .index-pane {
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-
-      & .capture-prompt {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: var(--s3) var(--s5);
-        border-bottom: 1px solid var(--line);
-        background: var(--bg-subtle);
-        font-size: var(--sm);
-
-        & .mono { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-      }
-
-      & table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: var(--sm);
-
-        & thead th {
-          position: sticky; top: 0; background: var(--bg);
-          border-bottom: 1px solid var(--line);
-          padding: 7px var(--s3); text-align: left;
-          font-family: var(--font-mono); font-size: var(--xs); font-weight: 500; color: var(--fg-muted);
-          &:first-child { padding-left: var(--s5); width: 60px; }
-          &:last-child { padding-right: var(--s5); width: 70px; text-align: right; }
-        }
-
-        & tbody tr {
-          border-bottom: 1px solid var(--line);
-          cursor: pointer;
-          &:hover { background: var(--bg-hover); }
-          &[aria-selected="true"] { background: var(--bg-subtle); border-left: 2px solid var(--fg); }
-
-          & td {
-            padding: 9px var(--s3);
-            vertical-align: top;
-            &:first-child { padding-left: var(--s5); font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-            &:last-child { padding-right: var(--s5); text-align: right; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-          }
-
-          & .t { font-weight: 500; }
-          & .snip { font-size: var(--xs); color: var(--fg-muted); margin-top: 2px; }
-          & .mono { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-        }
-      }
-    }
-
-    /* =========================================================
+      /* =========================================================
        Right Pane: Morphing Inspector <-> AI Capture Sheet
        ========================================================= */
-    .right-pane {
-      border-left: 1px solid var(--line);
-      overflow-y: auto;
-      padding: var(--s5);
-      display: flex;
-      flex-direction: column;
-      gap: var(--s4);
-      background: var(--bg-subtle);
-
-      & .pane-bar {
+      .right-pane {
+        border-left: 1px solid var(--line);
+        overflow-y: auto;
+        padding: var(--s5);
         display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-family: var(--font-mono);
+        flex-direction: column;
+        gap: var(--s4);
+        background: var(--bg-subtle);
+
+        & .pane-bar {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+        }
+
+        & h2 {
+          margin: 0;
+          font-size: 18px;
+          font-weight: 600;
+        }
+
+        & .kv-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: var(--xs);
+          & tr {
+            border-bottom: 1px solid var(--line);
+          }
+          & th {
+            text-align: left;
+            padding: 6px var(--s3) 6px 0;
+            font-family: var(--font-mono);
+            color: var(--fg-muted);
+            font-weight: 400;
+            width: 96px;
+            vertical-align: top;
+          }
+          & td {
+            padding: 6px 0;
+            word-break: break-word;
+          }
+        }
+
+        & .md-view {
+          font-size: var(--sm);
+          line-height: 1.6;
+          white-space: pre-wrap;
+
+          & .ref-chip {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            border: 1px solid var(--line-strong);
+            padding: 1px 5px;
+            cursor: pointer;
+            &:hover {
+              border-color: var(--fg);
+            }
+          }
+          & img.att {
+            display: block;
+            margin-top: var(--s3);
+            max-width: 100%;
+            border: 1px solid var(--line-strong);
+          }
+        }
+
+        & .graph-box {
+          border-top: 1px solid var(--line);
+          padding-top: var(--s3);
+          display: flex;
+          flex-direction: column;
+          gap: var(--s2);
+
+          & .g-head {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+          }
+          & button.g-link {
+            border: none;
+            padding: 2px 0;
+            text-align: left;
+            font-size: var(--xs);
+            cursor: pointer;
+            display: flex;
+            gap: var(--s2);
+            &:hover {
+              text-decoration: underline;
+            }
+            & span.mono {
+              font-family: var(--font-mono);
+              color: var(--fg-muted);
+            }
+          }
+        }
+
+        /* Capture Sheet Controls */
+        & .field-col {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          & label {
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            color: var(--fg-muted);
+          }
+          & input,
+          & textarea,
+          & select {
+            width: 100%;
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 5px 0;
+            outline: none;
+            &:focus {
+              border-bottom-color: var(--fg);
+            }
+          }
+          & select {
+            background: var(--bg-subtle);
+          }
+        }
+
+        & .editor-wrap {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+
+          & .ed-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            color: var(--fg-muted);
+          }
+
+          & textarea {
+            width: 100%;
+            min-height: 110px;
+            border: 1px solid var(--line-strong);
+            background: var(--bg);
+            padding: var(--s3);
+            font-family: var(--font-mono);
+            font-size: var(--xs);
+            line-height: 1.55;
+            resize: vertical;
+            outline: none;
+          }
+
+          & .hash-pop {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 100%;
+            z-index: 20;
+            background: var(--bg);
+            border: 1px solid var(--fg);
+            max-height: 180px;
+            overflow-y: auto;
+            & button {
+              width: 100%;
+              border: none;
+              border-bottom: 1px solid var(--line);
+              padding: 6px var(--s3);
+              text-align: left;
+              font-size: var(--xs);
+              cursor: pointer;
+              display: flex;
+              justify-content: space-between;
+              &:hover,
+              &[data-active="true"] {
+                background: var(--bg-hover);
+              }
+              & .mono {
+                font-family: var(--font-mono);
+                color: var(--fg-muted);
+              }
+            }
+          }
+
+          & .thumbs {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            & .thumb {
+              display: flex;
+              align-items: center;
+              gap: 6px;
+              border: 1px solid var(--line-strong);
+              padding: 3px 6px;
+              font-family: var(--font-mono);
+              font-size: 10px;
+              & img {
+                width: 34px;
+                height: 22px;
+                object-fit: cover;
+              }
+            }
+          }
+        }
+
+        & .mirror-mini {
+          border-top: 1px solid var(--line);
+          padding-top: var(--s3);
+          font-family: var(--font-mono);
+          font-size: 11px;
+          color: var(--fg-muted);
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+        }
+
+        & .sheet-foot {
+          margin-top: auto;
+          padding-top: var(--s3);
+          border-top: 1px solid var(--line);
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+      }
+
+      .seg {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        & button {
+          border: 1px solid var(--line-strong);
+          padding: 2px 8px;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          cursor: pointer;
+          &:hover {
+            color: var(--fg);
+          }
+          &[aria-pressed="true"] {
+            background: var(--fg);
+            color: var(--bg);
+            border-color: var(--fg);
+            font-weight: 600;
+          }
+        }
+      }
+      .btn-ghost {
+        border: 1px solid var(--line-strong);
+        padding: 4px 10px;
         font-size: var(--xs);
         color: var(--fg-muted);
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-      }
-
-      & h2 { margin: 0; font-size: 18px; font-weight: 600; }
-
-      & .kv-table {
-        width: 100%; border-collapse: collapse; font-size: var(--xs);
-        & tr { border-bottom: 1px solid var(--line); }
-        & th { text-align: left; padding: 6px var(--s3) 6px 0; font-family: var(--font-mono); color: var(--fg-muted); font-weight: 400; width: 96px; vertical-align: top; }
-        & td { padding: 6px 0; word-break: break-word; }
-      }
-
-      & .md-view {
-        font-size: var(--sm);
-        line-height: 1.6;
-        white-space: pre-wrap;
-
-        & .ref-chip {
-          font-family: var(--font-mono); font-size: var(--xs);
-          border: 1px solid var(--line-strong); padding: 1px 5px; cursor: pointer;
-          &:hover { border-color: var(--fg); }
-        }
-        & img.att { display: block; margin-top: var(--s3); max-width: 100%; border: 1px solid var(--line-strong); }
-      }
-
-      & .graph-box {
-        border-top: 1px solid var(--line);
-        padding-top: var(--s3);
-        display: flex; flex-direction: column; gap: var(--s2);
-
-        & .g-head { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-        & button.g-link {
-          border: none; padding: 2px 0; text-align: left; font-size: var(--xs); cursor: pointer;
-          display: flex; gap: var(--s2);
-          &:hover { text-decoration: underline; }
-          & span.mono { font-family: var(--font-mono); color: var(--fg-muted); }
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+          border-color: var(--fg);
         }
       }
-
-      /* Capture Sheet Controls */
-      & .field-col {
-        display: flex; flex-direction: column; gap: 4px;
-        & label { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
-        & input, & textarea, & select {
-          width: 100%; border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; outline: none;
-          &:focus { border-bottom-color: var(--fg); }
-        }
-        & select { background: var(--bg-subtle); }
-      }
-
-      & .editor-wrap {
-        position: relative;
-        display: flex; flex-direction: column; gap: 6px;
-
-        & .ed-bar {
-          display: flex; justify-content: space-between; align-items: center;
-          font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted);
-        }
-
-        & textarea {
-          width: 100%; min-height: 110px;
-          border: 1px solid var(--line-strong); background: var(--bg);
-          padding: var(--s3); font-family: var(--font-mono); font-size: var(--xs); line-height: 1.55;
-          resize: vertical; outline: none;
-        }
-
-        & .hash-pop {
-          position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
-          background: var(--bg); border: 1px solid var(--fg); max-height: 180px; overflow-y: auto;
-          & button {
-            width: 100%; border: none; border-bottom: 1px solid var(--line);
-            padding: 6px var(--s3); text-align: left; font-size: var(--xs); cursor: pointer;
-            display: flex; justify-content: space-between;
-            &:hover, &[data-active="true"] { background: var(--bg-hover); }
-            & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
-          }
-        }
-
-        & .thumbs {
-          display: flex; gap: 6px; flex-wrap: wrap;
-          & .thumb {
-            display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); padding: 3px 6px;
-            font-family: var(--font-mono); font-size: 10px;
-            & img { width: 34px; height: 22px; object-fit: cover; }
-          }
-        }
-      }
-
-      & .mirror-mini {
-        border-top: 1px solid var(--line);
-        padding-top: var(--s3);
-        font-family: var(--font-mono);
-        font-size: 11px;
+      .btn-link {
+        border: none;
+        padding: 0;
+        font-size: var(--xs);
         color: var(--fg-muted);
-        display: flex; flex-direction: column; gap: 3px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+        &:hover {
+          color: var(--fg);
+        }
+      }
+      .btn-primary {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+        padding: 6px 14px;
+        font-size: var(--sm);
+        font-weight: 600;
+        cursor: pointer;
+        &:hover {
+          opacity: 0.9;
+        }
       }
 
-      & .sheet-foot {
-        margin-top: auto;
-        padding-top: var(--s3);
-        border-top: 1px solid var(--line);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
+      dialog {
+        background: var(--bg);
+        color: var(--fg);
+        border: 1px solid var(--line-strong);
+        padding: var(--s5);
+        width: min(480px, 92vw);
+        &::backdrop {
+          background: rgba(0, 0, 0, 0.8);
+        }
+        & h2 {
+          margin: 0 0 var(--s4);
+          font-size: 16px;
+        }
+        & form {
+          display: flex;
+          flex-direction: column;
+          gap: var(--s3);
+        }
+        & label {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          font-family: var(--font-mono);
+          font-size: var(--xs);
+          color: var(--fg-muted);
+          & input {
+            border: none;
+            border-bottom: 1px solid var(--line-strong);
+            padding: 5px 0;
+            color: var(--fg);
+            outline: none;
+          }
+        }
+        & .dlg-foot {
+          display: flex;
+          justify-content: space-between;
+          margin-top: var(--s4);
+        }
       }
-    }
 
-    .seg {
-      display: flex; gap: 4px; flex-wrap: wrap;
-      & button {
-        border: 1px solid var(--line-strong); padding: 2px 8px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-        &:hover { color: var(--fg); }
-        &[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+      .hidden {
+        display: none !important;
       }
-    }
-    .btn-ghost {
-      border: 1px solid var(--line-strong); padding: 4px 10px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
-      &:hover { color: var(--fg); border-color: var(--fg); }
-    }
-    .btn-link {
-      border: none; padding: 0; font-size: var(--xs); color: var(--fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
-      &:hover { color: var(--fg); }
-    }
-    .btn-primary {
-      border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
-      padding: 6px 14px; font-size: var(--sm); font-weight: 600; cursor: pointer;
-      &:hover { opacity: 0.9; }
-    }
-
-    dialog {
-      background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
-      padding: var(--s5); width: min(480px, 92vw);
-      &::backdrop { background: rgba(0, 0, 0, 0.8); }
-      & h2 { margin: 0 0 var(--s4); font-size: 16px; }
-      & form { display: flex; flex-direction: column; gap: var(--s3); }
-      & label { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
-        & input { border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; color: var(--fg); outline: none; }
-      }
-      & .dlg-foot { display: flex; justify-content: space-between; margin-top: var(--s4); }
-    }
-
-    .hidden { display: none !important; }
-  </style>
-</head>
-<body>
-  <div class="omni-shell">
-    <!-- Unified Omnibar: Search Local FTS5 OR Drop to Capture -->
-    <header class="omni-header">
-      <div class="omni-row">
-        <div class="brand">catch <small>CONCEPT B · OMNIBAR</small></div>
-        <div class="omni-box">
-          <input id="omni-input" type="search" placeholder="Search SQLite FTS5 or paste a URL / DOI / thought to capture..." autofocus />
-          <span class="omni-hint" id="omni-meta">7 indexed · 0.6 ms</span>
-        </div>
-        <div class="header-right">
-          <button id="sync-btn" class="btn-link">SQLite · Synced</button>
-          <button id="new-btn" class="btn-ghost">+ Capture</button>
-          <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
-        </div>
-      </div>
-      <div class="omni-sub">
-        <div class="facets" id="facets">
-          <button data-cat="ALL" aria-pressed="true">All</button>
-          <button data-cat="Research" aria-pressed="false">Research</button>
-          <button data-cat="UROP" aria-pressed="false">UROP</button>
-          <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
-          <button data-cat="Idea" aria-pressed="false">Idea</button>
-          <button data-cat="Tech" aria-pressed="false">Tech</button>
-          <button data-cat="Paper" aria-pressed="false">Paper</button>
-        </div>
-        <div class="omni-actions">
-          <span style="color:var(--fg-dim);">Try pasting:</span>
-          <button class="btn-link" data-try="https://doi.org/10.1145/3706598.3714154">Paper DOI</button>
-          <button class="btn-link" data-try="Tactile sound visualizer UROP for drawing studio">UROP Idea</button>
-          <button class="btn-link" data-try="https://cactuscompute.com/">Duplicate URL</button>
-        </div>
-      </div>
-    </header>
-
-    <main class="split">
-      <!-- Left: Always-Live SQLite FTS5 Knowledge Index -->
-      <section class="index-pane" aria-label="Knowledge index">
-        <div class="capture-prompt hidden" id="capture-prompt">
-          <div>
-            <strong id="prompt-label">Capture input as new item</strong>
-            <div class="mono" id="prompt-sub">AI will classify category, suggest tags &amp; metadata</div>
+    </style>
+  </head>
+  <body>
+    <div class="omni-shell">
+      <!-- Unified Omnibar: Search Local FTS5 OR Drop to Capture -->
+      <header class="omni-header">
+        <div class="omni-row">
+          <div class="brand">Upstream <small>CONCEPT B · OMNIBAR</small></div>
+          <div class="omni-box">
+            <input id="omni-input" type="search" placeholder="Search SQLite FTS5 or paste a URL / DOI / thought to capture..." autofocus />
+            <span class="omni-hint" id="omni-meta">7 indexed · 0.6 ms</span>
           </div>
-          <button class="btn-primary" id="launch-capture-btn">Capture →</button>
+          <div class="header-right">
+            <button id="sync-btn" class="btn-link">SQLite · Synced</button>
+            <button id="new-btn" class="btn-ghost">+ Capture</button>
+            <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
+          </div>
         </div>
-
-        <table>
-          <thead>
-            <tr><th>#</th><th>Item &amp; Match</th><th>Labels</th><th>Links</th></tr>
-          </thead>
-          <tbody id="index-tbody"></tbody>
-        </table>
-      </section>
-
-      <!-- Right: Morphing Inspector <-> Capture Sheet -->
-      <aside class="right-pane" id="right-pane"></aside>
-    </main>
-  </div>
-
-  <!-- Settings Dialog -->
-  <dialog id="settings-dlg">
-    <h2>GitHub &amp; SQLite OPFS Settings</h2>
-    <form method="dialog">
-      <label>PAT (localStorage)<input type="password" value="ghp_••••••••••••" /></label>
-      <label>Owner<input type="text" value="chuanqisun" /></label>
-      <label>Repo<input type="text" value="paper-db-dev" /></label>
-      <label>Project Number<input type="number" value="9" /></label>
-      <div id="perm-msg" style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">14 labels &amp; 20 fields prefetched on startup.</div>
-      <div class="dlg-foot">
-        <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
-        <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn-ghost">Cancel</button>
-          <button type="submit" class="btn-primary">Save</button>
+        <div class="omni-sub">
+          <div class="facets" id="facets">
+            <button data-cat="ALL" aria-pressed="true">All</button>
+            <button data-cat="Research" aria-pressed="false">Research</button>
+            <button data-cat="UROP" aria-pressed="false">UROP</button>
+            <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
+            <button data-cat="Idea" aria-pressed="false">Idea</button>
+            <button data-cat="Tech" aria-pressed="false">Tech</button>
+            <button data-cat="Paper" aria-pressed="false">Paper</button>
+          </div>
+          <div class="omni-actions">
+            <span style="color: var(--fg-dim)">Try pasting:</span>
+            <button class="btn-link" data-try="https://doi.org/10.1145/3706598.3714154">Paper DOI</button>
+            <button class="btn-link" data-try="Tactile sound visualizer UROP for drawing studio">UROP Idea</button>
+            <button class="btn-link" data-try="https://cactuscompute.com/">Duplicate URL</button>
+          </div>
         </div>
-      </div>
-    </form>
-  </dialog>
+      </header>
 
-  <script>
-    const ALL_LABELS = ["Idea", "Inspiration", "Research", "UROP", "Tech", "Paper", "MAS.834", "MAS.S61", "MAS.863", "MAS.S60", "MAS.S63", "Log", "Life", "Prompt"];
+      <main class="split">
+        <!-- Left: Always-Live SQLite FTS5 Knowledge Index -->
+        <section class="index-pane" aria-label="Knowledge index">
+          <div class="capture-prompt hidden" id="capture-prompt">
+            <div>
+              <strong id="prompt-label">Capture input as new item</strong>
+              <div class="mono" id="prompt-sub">AI will classify category, suggest tags &amp; metadata</div>
+            </div>
+            <button class="btn-primary" id="launch-capture-btn">Capture →</button>
+          </div>
 
-    let ITEMS = [
-      { number: 418, title: "Code Money", status: "Reference", labels: ["Idea"], body: "Programmable visual primitives for micro-grants. Links to #404.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 417, title: "A fictional device to steer AI models in realtime", status: "Reference", labels: ["Idea", "UROP"], body: "Tactile speculative controller for real-time diffusion and LLM steering. Extends #392.", link: "", doi: "", pub: "", domains: ["Art", "Fab", "GenAI"], size: "M", mission: 4, creative: 5, sync: "synced" },
-      { number: 415, title: "Cactus Compute", status: "Reference", labels: ["Tech"], body: "On-device inference runtime for mobile and edge hardware. Useful for #417.", link: "https://cactuscompute.com/", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 414, title: "Apple Depth Pro 2", status: "Reference", labels: ["Tech"], body: "Fast monocular metric depth estimation.", link: "https://apple.github.io/ml-sharp/", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 404, title: "Agent Behavioral Conditioning", status: "In Progress", labels: ["Research", "Idea"], body: "Interactive reward shaping loops for creative coding agents. See #392 and #380.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 392, title: "AI-Instruments: Embodying Prompts as Instruments", status: "Reference", labels: ["Paper"], body: "CHI 2025 paper proposing embodied prompt instruments to abstract GUI commands.", link: "", doi: "https://doi.org/10.1145/3706598.3713924", pub: "2025-04-25", domains: [], size: "", mission: null, creative: null, sync: "synced" },
-      { number: 380, title: "A Neural Representation of Sketch Drawings", status: "Reference", labels: ["Paper", "MAS.S61"], body: "Sketch-RNN variational autoencoder for vector drawing strokes.", link: "", doi: "https://doi.org/10.48550/arXiv.1704.03477", pub: "2017-04-11", domains: [], size: "", mission: null, creative: null, sync: "synced" }
-    ];
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Item &amp; Match</th>
+                <th>Labels</th>
+                <th>Links</th>
+              </tr>
+            </thead>
+            <tbody id="index-tbody"></tbody>
+          </table>
+        </section>
 
-    const state = {
-      catFacet: "ALL",
-      rightMode: "inspect", // 'inspect' | 'capture'
-      selectedNum: 417,
-      draft: {
-        cat: "Paper", title: "", body: "", status: "Reference",
-        labels: ["Paper"], link: "", doi: "", pub: "",
-        size: "M", domains: ["GenAI", "UI/UX"], mission: 4, creative: 5,
-        attachments: []
-      },
-      hashStart: -1,
-      hashIdx: 0
-    };
+        <!-- Right: Morphing Inspector <-> Capture Sheet -->
+        <aside class="right-pane" id="right-pane"></aside>
+      </main>
+    </div>
 
-    const $ = (id) => document.getElementById(id);
-    const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
+    <!-- Settings Dialog -->
+    <dialog id="settings-dlg">
+      <h2>GitHub &amp; SQLite OPFS Settings</h2>
+      <form method="dialog">
+        <label>PAT (localStorage)<input type="password" value="ghp_••••••••••••" /></label>
+        <label>Owner<input type="text" value="chuanqisun" /></label>
+        <label>Repo<input type="text" value="paper-db-dev" /></label>
+        <label>Project Number<input type="number" value="9" /></label>
+        <div id="perm-msg" style="font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted)">
+          14 labels &amp; 20 fields prefetched on startup.
+        </div>
+        <div class="dlg-foot">
+          <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
+          <div style="display: flex; gap: 8px">
+            <button type="submit" class="btn-ghost">Cancel</button>
+            <button type="submit" class="btn-primary">Save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
 
-    function makeShot() {
-      const c = document.createElement("canvas");
-      c.width = 320; c.height = 150;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#101010"; ctx.fillRect(0, 0, 320, 150);
-      ctx.strokeStyle = "#f5f5f5"; ctx.strokeRect(14, 14, 292, 122);
-      ctx.fillStyle = "#8a8a8a"; ctx.font = "11px monospace";
-      ctx.fillText("Pasted Screenshot (OPFS -> assets/)", 24, 42);
-      ctx.beginPath(); ctx.arc(160, 88, 32, 0, Math.PI * 2); ctx.stroke();
-      return c.toDataURL("image/png");
-    }
+    <script>
+      const ALL_LABELS = [
+        "Idea",
+        "Inspiration",
+        "Research",
+        "UROP",
+        "Tech",
+        "Paper",
+        "MAS.834",
+        "MAS.S61",
+        "MAS.863",
+        "MAS.S60",
+        "MAS.S63",
+        "Log",
+        "Life",
+        "Prompt",
+      ];
 
-    function openCaptureFromInput(raw) {
-      const text = raw.trim();
-      state.rightMode = "capture";
-      state.draft.attachments = [];
-      if (text.includes("doi.org") || text.includes("arxiv")) {
-        state.draft.cat = "Paper";
-        state.draft.labels = ["Paper"];
-        state.draft.title = "Spatial Sketch Instruments (AI Extracted)";
-        state.draft.body = "Direct manipulation bindings for freehand sketches. Builds on #380 and #392.";
-        state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.pub = "2025-04-25";
-        state.draft.link = "";
-      } else if (text.startsWith("http")) {
-        state.draft.cat = "Tech";
-        state.draft.labels = ["Tech"];
-        state.draft.title = text.includes("cactus") ? "Cactus Compute" : "New Technical Reference";
-        state.draft.body = `Reference captured from ${text}`;
-        state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
-        state.draft.doi = ""; state.draft.pub = "";
-      } else {
-        state.draft.cat = text.toLowerCase().includes("urop") ? "UROP" : "Idea";
-        state.draft.labels = state.draft.cat === "UROP" ? ["UROP", "Idea"] : ["Idea"];
-        state.draft.title = text || "Untitled Idea";
-        state.draft.body = text ? `${text}\n\nRelated: #417` : "";
-        state.draft.link = ""; state.draft.doi = ""; state.draft.pub = "";
+      let ITEMS = [
+        {
+          number: 418,
+          title: "Code Money",
+          status: "Reference",
+          labels: ["Idea"],
+          body: "Programmable visual primitives for micro-grants. Links to #404.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 417,
+          title: "A fictional device to steer AI models in realtime",
+          status: "Reference",
+          labels: ["Idea", "UROP"],
+          body: "Tactile speculative controller for real-time diffusion and LLM steering. Extends #392.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: ["Art", "Fab", "GenAI"],
+          size: "M",
+          mission: 4,
+          creative: 5,
+          sync: "synced",
+        },
+        {
+          number: 415,
+          title: "Cactus Compute",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "On-device inference runtime for mobile and edge hardware. Useful for #417.",
+          link: "https://cactuscompute.com/",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 414,
+          title: "Apple Depth Pro 2",
+          status: "Reference",
+          labels: ["Tech"],
+          body: "Fast monocular metric depth estimation.",
+          link: "https://apple.github.io/ml-sharp/",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 404,
+          title: "Agent Behavioral Conditioning",
+          status: "In Progress",
+          labels: ["Research", "Idea"],
+          body: "Interactive reward shaping loops for creative coding agents. See #392 and #380.",
+          link: "",
+          doi: "",
+          pub: "",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 392,
+          title: "AI-Instruments: Embodying Prompts as Instruments",
+          status: "Reference",
+          labels: ["Paper"],
+          body: "CHI 2025 paper proposing embodied prompt instruments to abstract GUI commands.",
+          link: "",
+          doi: "https://doi.org/10.1145/3706598.3713924",
+          pub: "2025-04-25",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+        {
+          number: 380,
+          title: "A Neural Representation of Sketch Drawings",
+          status: "Reference",
+          labels: ["Paper", "MAS.S61"],
+          body: "Sketch-RNN variational autoencoder for vector drawing strokes.",
+          link: "",
+          doi: "https://doi.org/10.48550/arXiv.1704.03477",
+          pub: "2017-04-11",
+          domains: [],
+          size: "",
+          mission: null,
+          creative: null,
+          sync: "synced",
+        },
+      ];
+
+      const state = {
+        catFacet: "ALL",
+        rightMode: "inspect", // 'inspect' | 'capture'
+        selectedNum: 417,
+        draft: {
+          cat: "Paper",
+          title: "",
+          body: "",
+          status: "Reference",
+          labels: ["Paper"],
+          link: "",
+          doi: "",
+          pub: "",
+          size: "M",
+          domains: ["GenAI", "UI/UX"],
+          mission: 4,
+          creative: 5,
+          attachments: [],
+        },
+        hashStart: -1,
+        hashIdx: 0,
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
+
+      function makeShot() {
+        const c = document.createElement("canvas");
+        c.width = 320;
+        c.height = 150;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#101010";
+        ctx.fillRect(0, 0, 320, 150);
+        ctx.strokeStyle = "#f5f5f5";
+        ctx.strokeRect(14, 14, 292, 122);
+        ctx.fillStyle = "#8a8a8a";
+        ctx.font = "11px monospace";
+        ctx.fillText("Pasted Screenshot (OPFS -> assets/)", 24, 42);
+        ctx.beginPath();
+        ctx.arc(160, 88, 32, 0, Math.PI * 2);
+        ctx.stroke();
+        return c.toDataURL("image/png");
       }
-      renderIndex();
-      renderRightPane();
-    }
 
-    function renderIndex() {
-      const q = $("omni-input").value.trim();
-      const ql = q.toLowerCase();
-      const tokens = ql.split(/\s+/).filter(Boolean);
-
-      const exactDup = q && ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase())));
-
-      const filtered = ITEMS.filter((it) => {
-        if (state.catFacet !== "ALL" && !it.labels.includes(state.catFacet)) return false;
-        if (!tokens.length) return true;
-        const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
-      });
-
-      $("omni-meta").textContent = `${filtered.length}/${ITEMS.length} · 0.6 ms (FTS5)`;
-
-      const prompt = $("capture-prompt");
-      if (q.length > 2) {
-        prompt.classList.remove("hidden");
-        $("prompt-label").textContent = exactDup
-          ? `⚠ Exact URL match with #${exactDup.number} "${exactDup.title}"`
-          : `Capture "${q.slice(0, 48)}${q.length > 48 ? "…" : ""}" as new item`;
-        $("prompt-sub").textContent = exactDup
-          ? "Click row below to inspect, or force capture anyway"
-          : "AI classifies category, extracts DOI/URL & prefills fields in right pane";
-      } else {
-        prompt.classList.add("hidden");
+      function openCaptureFromInput(raw) {
+        const text = raw.trim();
+        state.rightMode = "capture";
+        state.draft.attachments = [];
+        if (text.includes("doi.org") || text.includes("arxiv")) {
+          state.draft.cat = "Paper";
+          state.draft.labels = ["Paper"];
+          state.draft.title = "Spatial Sketch Instruments (AI Extracted)";
+          state.draft.body = "Direct manipulation bindings for freehand sketches. Builds on #380 and #392.";
+          state.draft.doi = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.pub = "2025-04-25";
+          state.draft.link = "";
+        } else if (text.startsWith("http")) {
+          state.draft.cat = "Tech";
+          state.draft.labels = ["Tech"];
+          state.draft.title = text.includes("cactus") ? "Cactus Compute" : "New Technical Reference";
+          state.draft.body = `Reference captured from ${text}`;
+          state.draft.link = text.match(/https?:\/\/\S+/)?.[0] || "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+        } else {
+          state.draft.cat = text.toLowerCase().includes("urop") ? "UROP" : "Idea";
+          state.draft.labels = state.draft.cat === "UROP" ? ["UROP", "Idea"] : ["Idea"];
+          state.draft.title = text || "Untitled Idea";
+          state.draft.body = text ? `${text}\n\nRelated: #417` : "";
+          state.draft.link = "";
+          state.draft.doi = "";
+          state.draft.pub = "";
+        }
+        renderIndex();
+        renderRightPane();
       }
 
-      const tbody = $("index-tbody");
-      tbody.innerHTML = "";
-      filtered.forEach((it) => {
-        const outCount = extractRefs(it.body).length;
-        const inCount = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
-        const tr = document.createElement("tr");
-        tr.setAttribute("aria-selected", String(state.rightMode === "inspect" && it.number === state.selectedNum));
-        tr.innerHTML = `
+      function renderIndex() {
+        const q = $("omni-input").value.trim();
+        const ql = q.toLowerCase();
+        const tokens = ql.split(/\s+/).filter(Boolean);
+
+        const exactDup = q && ITEMS.find((it) => (it.link && ql.includes(it.link.toLowerCase())) || (it.doi && ql.includes(it.doi.toLowerCase())));
+
+        const filtered = ITEMS.filter((it) => {
+          if (state.catFacet !== "ALL" && !it.labels.includes(state.catFacet)) return false;
+          if (!tokens.length) return true;
+          const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
+          return tokens.every((t) => hay.includes(t));
+        });
+
+        $("omni-meta").textContent = `${filtered.length}/${ITEMS.length} · 0.6 ms (FTS5)`;
+
+        const prompt = $("capture-prompt");
+        if (q.length > 2) {
+          prompt.classList.remove("hidden");
+          $("prompt-label").textContent = exactDup
+            ? `⚠ Exact URL match with #${exactDup.number} "${exactDup.title}"`
+            : `Capture "${q.slice(0, 48)}${q.length > 48 ? "…" : ""}" as new item`;
+          $("prompt-sub").textContent = exactDup
+            ? "Click row below to inspect, or force capture anyway"
+            : "AI classifies category, extracts DOI/URL & prefills fields in right pane";
+        } else {
+          prompt.classList.add("hidden");
+        }
+
+        const tbody = $("index-tbody");
+        tbody.innerHTML = "";
+        filtered.forEach((it) => {
+          const outCount = extractRefs(it.body).length;
+          const inCount = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
+          const tr = document.createElement("tr");
+          tr.setAttribute("aria-selected", String(state.rightMode === "inspect" && it.number === state.selectedNum));
+          tr.innerHTML = `
           <td>#${it.number}${it.sync === "pending" ? "*" : ""}</td>
           <td>
             <div class="t">${it.title}</div>
@@ -548,44 +946,53 @@
           <td class="mono">${it.labels.join(", ")}</td>
           <td>${outCount}↗ ${inCount}↙</td>
         `;
-        tr.onclick = () => {
-          if (state.rightMode === "capture") {
-            // Quick-cite helper if user clicks row while holding Shift, otherwise inspect
-            state.rightMode = "inspect";
+          tr.onclick = () => {
+            if (state.rightMode === "capture") {
+              // Quick-cite helper if user clicks row while holding Shift, otherwise inspect
+              state.rightMode = "inspect";
+            }
+            state.selectedNum = it.number;
+            renderIndex();
+            renderRightPane();
+          };
+          tbody.appendChild(tr);
+        });
+      }
+
+      function renderRightPane() {
+        const pane = $("right-pane");
+        if (state.rightMode === "inspect") {
+          const it = ITEMS.find((x) => x.number === state.selectedNum) || ITEMS[0];
+          if (!it) {
+            pane.innerHTML = "";
+            return;
           }
-          state.selectedNum = it.number;
-          renderIndex();
-          renderRightPane();
-        };
-        tbody.appendChild(tr);
-      });
-    }
+          const outgoing = extractRefs(it.body)
+            .map((n) => ITEMS.find((x) => x.number === n))
+            .filter(Boolean);
+          const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
 
-    function renderRightPane() {
-      const pane = $("right-pane");
-      if (state.rightMode === "inspect") {
-        const it = ITEMS.find((x) => x.number === state.selectedNum) || ITEMS[0];
-        if (!it) { pane.innerHTML = ""; return; }
-        const outgoing = extractRefs(it.body).map((n) => ITEMS.find((x) => x.number === n)).filter(Boolean);
-        const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
+          const rows = [
+            ["Status", it.status],
+            ["Labels", it.labels.join(", ")],
+            ["Sync", it.sync === "pending" ? "pending_create" : "synced (SQLite + GitHub)"],
+          ];
+          if (it.link) rows.push(["Link", it.link]);
+          if (it.doi) rows.push(["DOI", it.doi]);
+          if (it.pub) rows.push(["Published", it.pub]);
+          if (it.size) rows.push(["Size", it.size]);
+          if (it.domains.length) rows.push(["Domains", it.domains.join(", ")]);
+          if (it.mission) rows.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
 
-        const rows = [["Status", it.status], ["Labels", it.labels.join(", ")], ["Sync", it.sync === "pending" ? "pending_create" : "synced (SQLite + GitHub)"]];
-        if (it.link) rows.push(["Link", it.link]);
-        if (it.doi) rows.push(["DOI", it.doi]);
-        if (it.pub) rows.push(["Published", it.pub]);
-        if (it.size) rows.push(["Size", it.size]);
-        if (it.domains.length) rows.push(["Domains", it.domains.join(", ")]);
-        if (it.mission) rows.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
+          const bodyHtml = it.body
+            .replace(/</g, "&lt;")
+            .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
+            .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+              const att = state.draft.attachments.find((a) => src.includes(a.name));
+              return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+            });
 
-        const bodyHtml = it.body
-          .replace(/</g, "&lt;")
-          .replace(/#(\d+)/g, `<button class="ref-chip" data-jump="$1">#$1</button>`)
-          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
-            const att = state.draft.attachments.find((a) => src.includes(a.name));
-            return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
-          });
-
-        pane.innerHTML = `
+          pane.innerHTML = `
           <div class="pane-bar">
             <span>INSPECTOR · #${it.number}</span>
             <a href="https://github.com/users/chuanqisun/projects/9" target="_blank" rel="noreferrer" style="color:var(--fg);">Kanban #9 ↗</a>
@@ -600,16 +1007,20 @@
             ${incoming.map((o) => `<button class="g-link" data-jump="${o.number}"><span class="mono">#${o.number}</span><span>${o.title}</span></button>`).join("") || `<span style="font-size:var(--xs);color:var(--fg-dim);">None yet</span>`}
           </div>
         `;
-        pane.querySelectorAll("[data-jump]").forEach((b) => {
-          b.onclick = () => { state.selectedNum = Number(b.dataset.jump); renderIndex(); renderRightPane(); };
-        });
-        return;
-      }
+          pane.querySelectorAll("[data-jump]").forEach((b) => {
+            b.onclick = () => {
+              state.selectedNum = Number(b.dataset.jump);
+              renderIndex();
+              renderRightPane();
+            };
+          });
+          return;
+        }
 
-      // Capture Sheet Mode
-      const d = state.draft;
-      const refs = extractRefs(d.body);
-      pane.innerHTML = `
+        // Capture Sheet Mode
+        const d = state.draft;
+        const refs = extractRefs(d.body);
+        pane.innerHTML = `
         <div class="pane-bar">
           <span>CAPTURE SHEET · AI TRIAGE</span>
           <button class="btn-link" id="cancel-cap">Close</button>
@@ -647,19 +1058,27 @@
             ${["Todo", "In Progress", "Reference", "Done"].map((s) => `<option value="${s}" ${s === d.status ? "selected" : ""}>${s}</option>`).join("")}
           </select>
         </div>
-        ${(d.cat === "Tech" || d.cat === "Inspiration") ? `<div class="field-col"><label>Link URL</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
-        ${d.cat === "Paper" ? `
+        ${d.cat === "Tech" || d.cat === "Inspiration" ? `<div class="field-col"><label>Link URL</label><input id="d-link" type="text" value="${d.link}" placeholder="https://..." /></div>` : ""}
+        ${
+          d.cat === "Paper"
+            ? `
           <div class="field-col"><label>DOI (Canonical URL)</label><input id="d-doi" type="text" value="${d.doi}" placeholder="https://doi.org/..." /></div>
           <div class="field-col"><label>Published on</label><input id="d-pub" type="text" value="${d.pub}" placeholder="YYYY-MM-DD or YYYY" /></div>
-        ` : ""}
-        ${d.cat === "UROP" ? `
+        `
+            : ""
+        }
+        ${
+          d.cat === "UROP"
+            ? `
           <div class="field-col"><label>Size</label><div class="seg" id="cap-size">${["S", "M", "L"].map((s) => `<button data-v="${s}" aria-pressed="${s === d.size}">${s}</button>`).join("")}</div></div>
           <div class="field-col"><label>Domains</label><div class="seg" id="cap-doms">${["Art", "Fab", "EE", "GenAI", "CV", "CS", "NLP", "UI/UX", "Team"].map((x) => `<button data-v="${x}" aria-pressed="${d.domains.includes(x)}">${x}</button>`).join("")}</div></div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-            <div class="field-col"><label>Mission (1–5)</label><div class="seg" id="cap-mis">${[1,2,3,4,5].map((n) => `<button data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
-            <div class="field-col"><label>Creative (1–5)</label><div class="seg" id="cap-cre">${[1,2,3,4,5].map((n) => `<button data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
+            <div class="field-col"><label>Mission (1–5)</label><div class="seg" id="cap-mis">${[1, 2, 3, 4, 5].map((n) => `<button data-v="${n}" aria-pressed="${n === d.mission}">${n}</button>`).join("")}</div></div>
+            <div class="field-col"><label>Creative (1–5)</label><div class="seg" id="cap-cre">${[1, 2, 3, 4, 5].map((n) => `<button data-v="${n}" aria-pressed="${n === d.creative}">${n}</button>`).join("")}</div></div>
           </div>
-        ` : ""}
+        `
+            : ""
+        }
         <div class="mirror-mini">
           <span>TRANSPARENT WRITE PREVIEW (LOCAL-FIRST)</span>
           <span>1. SQLite OPFS insert (instant FTS5 + backlinks: ${refs.map((r) => "#" + r).join(", ") || "none"})</span>
@@ -671,147 +1090,241 @@
         </div>
       `;
 
-      $("cancel-cap").onclick = () => { state.rightMode = "inspect"; renderIndex(); renderRightPane(); };
-      pane.querySelectorAll("#cap-cats button").forEach((b) => {
-        b.onclick = () => {
-          d.cat = b.dataset.cat;
-          const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
-          d.labels = [...req[d.cat]];
-          renderRightPane();
-        };
-      });
-      pane.querySelectorAll("#cap-labels button").forEach((b) => {
-        b.onclick = () => {
-          const l = b.dataset.lbl;
-          d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
-          renderRightPane();
-        };
-      });
-      $("d-title").oninput = (e) => { d.title = e.target.value; };
-      $("d-status").onchange = (e) => { d.status = e.target.value; };
-      if ($("d-link")) $("d-link").oninput = (e) => { d.link = e.target.value; };
-      if ($("d-doi")) $("d-doi").oninput = (e) => { d.doi = e.target.value; };
-      if ($("d-pub")) $("d-pub").oninput = (e) => { d.pub = e.target.value; };
-      if ($("cap-size")) $("cap-size").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.size = b.dataset.v; renderRightPane(); }; });
-      if ($("cap-mis")) $("cap-mis").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.mission = Number(b.dataset.v); renderRightPane(); }; });
-      if ($("cap-cre")) $("cap-cre").querySelectorAll("button").forEach((b) => { b.onclick = () => { d.creative = Number(b.dataset.v); renderRightPane(); }; });
-      if ($("cap-doms")) $("cap-doms").querySelectorAll("button").forEach((b) => {
-        b.onclick = () => {
-          const v = b.dataset.v;
-          d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
-          renderRightPane();
-        };
-      });
-
-      const ta = $("d-body");
-      const pop = $("d-hash-pop");
-      function updateHashPop() {
-        const pos = ta.selectionStart;
-        const m = ta.value.slice(0, pos).match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
-        if (!m) { pop.classList.add("hidden"); state.hashStart = -1; return; }
-        state.hashStart = pos - m[1].length - 1;
-        const q = m[1].toLowerCase();
-        const hits = ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 5);
-        if (!hits.length) { pop.classList.add("hidden"); return; }
-        state.hashIdx = Math.min(state.hashIdx, hits.length - 1);
-        pop.classList.remove("hidden");
-        pop.innerHTML = hits.map((h, i) => `<button type="button" data-n="${h.number}" data-active="${i === state.hashIdx}"><span><span class="mono">#${h.number}</span> ${h.title}</span></button>`).join("");
-        pop.querySelectorAll("button").forEach((b) => {
-          b.onmousedown = (e) => { e.preventDefault(); applyHash(Number(b.dataset.n)); };
-        });
-      }
-      function applyHash(num) {
-        const pos = ta.selectionStart;
-        const start = state.hashStart >= 0 ? state.hashStart : pos;
-        ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
-        d.body = ta.value;
-        pop.classList.add("hidden");
-        ta.focus();
-      }
-      ta.oninput = () => { d.body = ta.value; updateHashPop(); };
-      ta.onkeydown = (e) => {
-        if (pop.classList.contains("hidden")) return;
-        const btns = [...pop.querySelectorAll("button")];
-        if (e.key === "ArrowDown") { e.preventDefault(); state.hashIdx = (state.hashIdx + 1) % btns.length; updateHashPop(); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); state.hashIdx = (state.hashIdx - 1 + btns.length) % btns.length; updateHashPop(); }
-        else if (e.key === "Enter") { e.preventDefault(); applyHash(Number(btns[state.hashIdx].dataset.n)); }
-        else if (e.key === "Escape") { pop.classList.add("hidden"); }
-      };
-      ta.onpaste = (e) => {
-        const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-        if (img) {
-          e.preventDefault();
-          const r = new FileReader();
-          r.onload = () => {
-            const name = `paste-${Math.random().toString(16).slice(2, 7)}.png`;
-            d.attachments.push({ name, dataUrl: r.result });
-            d.body = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
-            renderRightPane();
-          };
-          r.readAsDataURL(img.getAsFile());
-        }
-      };
-
-      $("btn-hash").onclick = () => { ta.focus(); ta.value += " #"; ta.selectionStart = ta.selectionEnd = ta.value.length; d.body = ta.value; updateHashPop(); };
-      $("btn-shot").onclick = () => {
-        const name = `shot-${Math.random().toString(16).slice(2, 7)}.png`;
-        d.attachments.push({ name, dataUrl: makeShot() });
-        d.body = d.body.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
-        renderRightPane();
-      };
-
-      $("save-cap").onclick = () => {
-        const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
-        const created = {
-          number: nextNum, title: d.title || "Untitled", status: d.status,
-          labels: [...d.labels], body: d.body, link: d.link, doi: d.doi, pub: d.pub,
-          domains: d.cat === "UROP" ? [...d.domains] : [], size: d.cat === "UROP" ? d.size : "",
-          mission: d.cat === "UROP" ? d.mission : null, creative: d.cat === "UROP" ? d.creative : null,
-          sync: "pending"
-        };
-        ITEMS.unshift(created);
-        state.selectedNum = nextNum;
-        state.rightMode = "inspect";
-        $("omni-input").value = "";
-        $("sync-btn").textContent = "SQLite · Syncing 1…";
-        renderIndex();
-        renderRightPane();
-        setTimeout(() => {
-          created.sync = "synced";
-          $("sync-btn").textContent = "SQLite · Synced";
+        $("cancel-cap").onclick = () => {
+          state.rightMode = "inspect";
           renderIndex();
           renderRightPane();
-        }, 800);
-      };
-    }
+        };
+        pane.querySelectorAll("#cap-cats button").forEach((b) => {
+          b.onclick = () => {
+            d.cat = b.dataset.cat;
+            const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
+            d.labels = [...req[d.cat]];
+            renderRightPane();
+          };
+        });
+        pane.querySelectorAll("#cap-labels button").forEach((b) => {
+          b.onclick = () => {
+            const l = b.dataset.lbl;
+            d.labels = d.labels.includes(l) ? d.labels.filter((x) => x !== l) : [...d.labels, l];
+            renderRightPane();
+          };
+        });
+        $("d-title").oninput = (e) => {
+          d.title = e.target.value;
+        };
+        $("d-status").onchange = (e) => {
+          d.status = e.target.value;
+        };
+        if ($("d-link"))
+          $("d-link").oninput = (e) => {
+            d.link = e.target.value;
+          };
+        if ($("d-doi"))
+          $("d-doi").oninput = (e) => {
+            d.doi = e.target.value;
+          };
+        if ($("d-pub"))
+          $("d-pub").oninput = (e) => {
+            d.pub = e.target.value;
+          };
+        if ($("cap-size"))
+          $("cap-size")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.size = b.dataset.v;
+                renderRightPane();
+              };
+            });
+        if ($("cap-mis"))
+          $("cap-mis")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.mission = Number(b.dataset.v);
+                renderRightPane();
+              };
+            });
+        if ($("cap-cre"))
+          $("cap-cre")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                d.creative = Number(b.dataset.v);
+                renderRightPane();
+              };
+            });
+        if ($("cap-doms"))
+          $("cap-doms")
+            .querySelectorAll("button")
+            .forEach((b) => {
+              b.onclick = () => {
+                const v = b.dataset.v;
+                d.domains = d.domains.includes(v) ? d.domains.filter((x) => x !== v) : [...d.domains, v];
+                renderRightPane();
+              };
+            });
 
-    $("omni-input").oninput = renderIndex;
-    $("omni-input").onkeydown = (e) => {
-      if (e.key === "Enter" && $("omni-input").value.trim()) openCaptureFromInput($("omni-input").value);
-    };
-    $("launch-capture-btn").onclick = () => openCaptureFromInput($("omni-input").value);
-    $("new-btn").onclick = () => openCaptureFromInput($("omni-input").value);
-    document.querySelectorAll("#facets button").forEach((b) => {
-      b.onclick = () => {
-        state.catFacet = b.dataset.cat;
-        document.querySelectorAll("#facets button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-        renderIndex();
-      };
-    });
-    document.querySelectorAll("[data-try]").forEach((b) => {
-      b.onclick = () => { $("omni-input").value = b.dataset.try; renderIndex(); openCaptureFromInput(b.dataset.try); };
-    });
-    $("sync-btn").onclick = () => {
-      $("sync-btn").textContent = "Syncing…";
-      setTimeout(() => { $("sync-btn").textContent = "SQLite · Synced"; }, 500);
-    };
-    $("test-perm").onclick = () => { $("perm-msg").textContent = "✓ Verified PAT · paper-db-dev (ADMIN) · Project #9 (write)"; };
-    if (!("commandForElement" in HTMLButtonElement.prototype)) {
-      $("open-settings").onclick = () => $("settings-dlg").showModal();
-    }
+        const ta = $("d-body");
+        const pop = $("d-hash-pop");
+        function updateHashPop() {
+          const pos = ta.selectionStart;
+          const m = ta.value.slice(0, pos).match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
+          if (!m) {
+            pop.classList.add("hidden");
+            state.hashStart = -1;
+            return;
+          }
+          state.hashStart = pos - m[1].length - 1;
+          const q = m[1].toLowerCase();
+          const hits = ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 5);
+          if (!hits.length) {
+            pop.classList.add("hidden");
+            return;
+          }
+          state.hashIdx = Math.min(state.hashIdx, hits.length - 1);
+          pop.classList.remove("hidden");
+          pop.innerHTML = hits
+            .map(
+              (h, i) =>
+                `<button type="button" data-n="${h.number}" data-active="${i === state.hashIdx}"><span><span class="mono">#${h.number}</span> ${h.title}</span></button>`,
+            )
+            .join("");
+          pop.querySelectorAll("button").forEach((b) => {
+            b.onmousedown = (e) => {
+              e.preventDefault();
+              applyHash(Number(b.dataset.n));
+            };
+          });
+        }
+        function applyHash(num) {
+          const pos = ta.selectionStart;
+          const start = state.hashStart >= 0 ? state.hashStart : pos;
+          ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
+          d.body = ta.value;
+          pop.classList.add("hidden");
+          ta.focus();
+        }
+        ta.oninput = () => {
+          d.body = ta.value;
+          updateHashPop();
+        };
+        ta.onkeydown = (e) => {
+          if (pop.classList.contains("hidden")) return;
+          const btns = [...pop.querySelectorAll("button")];
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.hashIdx = (state.hashIdx + 1) % btns.length;
+            updateHashPop();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.hashIdx = (state.hashIdx - 1 + btns.length) % btns.length;
+            updateHashPop();
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            applyHash(Number(btns[state.hashIdx].dataset.n));
+          } else if (e.key === "Escape") {
+            pop.classList.add("hidden");
+          }
+        };
+        ta.onpaste = (e) => {
+          const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+          if (img) {
+            e.preventDefault();
+            const r = new FileReader();
+            r.onload = () => {
+              const name = `paste-${Math.random().toString(16).slice(2, 7)}.png`;
+              d.attachments.push({ name, dataUrl: r.result });
+              d.body = ta.value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+              renderRightPane();
+            };
+            r.readAsDataURL(img.getAsFile());
+          }
+        };
 
-    renderIndex();
-    renderRightPane();
-  </script>
-</body>
+        $("btn-hash").onclick = () => {
+          ta.focus();
+          ta.value += " #";
+          ta.selectionStart = ta.selectionEnd = ta.value.length;
+          d.body = ta.value;
+          updateHashPop();
+        };
+        $("btn-shot").onclick = () => {
+          const name = `shot-${Math.random().toString(16).slice(2, 7)}.png`;
+          d.attachments.push({ name, dataUrl: makeShot() });
+          d.body = d.body.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+          renderRightPane();
+        };
+
+        $("save-cap").onclick = () => {
+          const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
+          const created = {
+            number: nextNum,
+            title: d.title || "Untitled",
+            status: d.status,
+            labels: [...d.labels],
+            body: d.body,
+            link: d.link,
+            doi: d.doi,
+            pub: d.pub,
+            domains: d.cat === "UROP" ? [...d.domains] : [],
+            size: d.cat === "UROP" ? d.size : "",
+            mission: d.cat === "UROP" ? d.mission : null,
+            creative: d.cat === "UROP" ? d.creative : null,
+            sync: "pending",
+          };
+          ITEMS.unshift(created);
+          state.selectedNum = nextNum;
+          state.rightMode = "inspect";
+          $("omni-input").value = "";
+          $("sync-btn").textContent = "SQLite · Syncing 1…";
+          renderIndex();
+          renderRightPane();
+          setTimeout(() => {
+            created.sync = "synced";
+            $("sync-btn").textContent = "SQLite · Synced";
+            renderIndex();
+            renderRightPane();
+          }, 800);
+        };
+      }
+
+      $("omni-input").oninput = renderIndex;
+      $("omni-input").onkeydown = (e) => {
+        if (e.key === "Enter" && $("omni-input").value.trim()) openCaptureFromInput($("omni-input").value);
+      };
+      $("launch-capture-btn").onclick = () => openCaptureFromInput($("omni-input").value);
+      $("new-btn").onclick = () => openCaptureFromInput($("omni-input").value);
+      document.querySelectorAll("#facets button").forEach((b) => {
+        b.onclick = () => {
+          state.catFacet = b.dataset.cat;
+          document.querySelectorAll("#facets button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          renderIndex();
+        };
+      });
+      document.querySelectorAll("[data-try]").forEach((b) => {
+        b.onclick = () => {
+          $("omni-input").value = b.dataset.try;
+          renderIndex();
+          openCaptureFromInput(b.dataset.try);
+        };
+      });
+      $("sync-btn").onclick = () => {
+        $("sync-btn").textContent = "Syncing…";
+        setTimeout(() => {
+          $("sync-btn").textContent = "SQLite · Synced";
+        }, 500);
+      };
+      $("test-perm").onclick = () => {
+        $("perm-msg").textContent = "✓ Verified PAT · paper-db-dev (ADMIN) · Project #9 (write)";
+      };
+      if (!("commandForElement" in HTMLButtonElement.prototype)) {
+        $("open-settings").onclick = () => $("settings-dlg").showModal();
+      }
+
+      renderIndex();
+      renderRightPane();
+    </script>
+  </body>
 </html>

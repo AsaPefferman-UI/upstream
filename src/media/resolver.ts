@@ -3,7 +3,7 @@ import type { DatabasePort } from "../db/port";
 import { getMediaAssetByFilename } from "../db/queries";
 import type { MediaAssetRecord } from "../domain/item";
 import type { GitHubGateway } from "../github/types";
-import type { MediaStore } from "./opfs-store";
+import { OPFS_MEDIA_DIR, type MediaStore } from "./opfs-store";
 
 const MIME_TO_EXT: Record<string, string> = {
   "image/png": "png",
@@ -56,7 +56,7 @@ export async function saveLocalMedia(db: DatabasePort, store: MediaStore, bytes:
     repoPath,
     mimeType: mimeType || mimeFromFilename(filename),
     byteSize: bytes.byteLength,
-    opfsPath: `/catch-media/${filename}`,
+    opfsPath: `/${OPFS_MEDIA_DIR}/${filename}`,
   });
 }
 

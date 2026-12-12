@@ -1,4 +1,4 @@
-# Implementation Log (`catch`)
+# Implementation Log (`Upstream`)
 
 > Tracking high-level architecture plan, spiral iterations, discoveries, visual verification, test coverage, and refactoring checkpoints while implementing [`concept-e.html`](./04-mockups/concept-e.html) against [`06-data-sync-and-api-design.md`](./06-data-sync-and-api-design.md) and [`03-experience-vision.md`](./03-experience-vision.md).
 
@@ -24,7 +24,7 @@
 
 ### Spiral 2 — Remote GitHub Client, Media Store & TDD Sync Engine
 
-- [x] Implemented `src/media/` (`opfs-store.ts`, `resolver.ts`): SHA-256 content-addressed binary OPFS storage (`/catch-media`), zero base64 in markdown/SQLite, private-repo authenticated raw fallback with OPFS caching.
+- [x] Implemented `src/media/` (`opfs-store.ts`, `resolver.ts`): SHA-256 content-addressed binary OPFS storage (`/media`), zero base64 in markdown/SQLite, private-repo authenticated raw fallback with OPFS caching.
 - [x] Implemented `src/github/` (`types.ts`, `queries.ts`, `mapper.ts`, `client.ts`): typed GraphQL & REST Contents client, aliased batch field update + clear builder, permission validation, transient vs permanent error classification.
 - [x] Implemented `src/sync/` (`merge.ts`, `pull.ts`, `outbox.ts`, `engine.ts`) with TDD:
   - 12-field 3-way merge with 3-way set union for `labels` & `domains` and non-destructive per-item scalar conflict isolation.

@@ -5,7 +5,7 @@ export interface MediaStore {
   clear(): Promise<void>;
 }
 
-const OPFS_MEDIA_DIR = "catch-media";
+export const OPFS_MEDIA_DIR = "media";
 
 export function createMemoryMediaStore(): MediaStore {
   const map = new Map<string, Uint8Array>();
