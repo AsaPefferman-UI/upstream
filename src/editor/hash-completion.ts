@@ -1,6 +1,6 @@
 import { Prec, StateEffect, StateField, type Extension, type Text } from "@codemirror/state";
 import { EditorView, keymap, showTooltip, ViewPlugin, type Tooltip, type ViewUpdate } from "@codemirror/view";
-import type { KnowledgeItem } from "../domain/item";
+import { formatFieldValue, type KnowledgeItem } from "../domain/item";
 
 export interface HashSessionState {
   from: number;
@@ -176,7 +176,8 @@ function renderTooltipDom(view: EditorView, session: HashSessionState): HTMLElem
     const titleWrap = el("span", "cm-hash-title");
     titleWrap.append(el("span", "cm-hash-num", item.issueNumber != null ? `#${item.issueNumber}` : "Draft"), ` ${item.title}`);
 
-    btn.append(titleWrap, el("span", "cm-hash-tag", item.labels[0] || item.status));
+    const tag = item.labels[0] || Object.values(item.fields).map(formatFieldValue).find(Boolean) || "";
+    btn.append(titleWrap, el("span", "cm-hash-tag", tag));
     btn.onmousedown = (e) => {
       e.preventDefault();
       const latest = view.state.field(hashSessionField);

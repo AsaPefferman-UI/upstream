@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createLocalItem, updateLocalItem } from "../db/mutations";
 import { createNodeSqliteDb } from "../db/node-db";
 import { getItemByLocalId, getLabels, getProjectFields, getProjectViews } from "../db/queries";
-import { createEmptyDraft } from "../domain/categories";
 import { createGitHubClient } from "../github/client";
 import { validateBootstrapPermissions } from "../github/mapper";
 import { createMemoryMediaStore } from "../media/opfs-store";
@@ -11,7 +10,7 @@ import { createSyncEngine } from "./engine";
 const RUN_LIVE = process.env.RUN_LIVE_DEV === "1";
 
 describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (opt-in)", () => {
-  it("verifies bootstrap, cold sync, offline cross-ref create, update/clear, warm delta, and cleanup", async () => {
+  it("verifies dynamic bootstrap, visible view fields, cold sync, offline cross-ref create, update/clear, warm delta, and cleanup", async () => {
     const token = process.env.GITHUB_API_KEY || "";
     const owner = process.env.GITHUB_OWNER || "";
     const repo = process.env.GITHUB_REPO || "";
@@ -39,28 +38,56 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       projectId = boot.project!.id;
 
       await engine.start();
-      expect((await getLabels(db)).length).toBeGreaterThanOrEqual(14);
-      expect((await getProjectFields(db)).length).toBeGreaterThan(5);
-      expect((await getProjectViews(db)).length).toBeGreaterThan(3);
+      const labels = await getLabels(db);
+      const fields = await getProjectFields(db);
+      const views = await getProjectViews(db);
+      expect(labels.length).toBeGreaterThanOrEqual(14);
+      expect(fields.length).toBeGreaterThan(5);
+      expect(views.length).toBeGreaterThan(3);
+      expect(views.some((v) => v.visibleFieldIds.length > 0)).toBe(true);
 
-      // Queue two linked items offline
+      const fieldId = (name: string) => {
+        const f = fields.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+        if (!f) throw new Error(`Missing field on dev project: ${name}`);
+        return f.id;
+      };
+
+      const statusId = fieldId("Status");
+      const sizeId = fieldId("Size");
+      const domainsId = fieldId("Domains");
+      const missionId = fieldId("Mission");
+      const creativeId = fieldId("Creative");
+      const doiId = fieldId("DOI");
+      const pubId = fieldId("Published on");
+
+      // Queue two linked items offline using purely dynamic field IDs
       await engine.setOfflineSimulation(true);
 
-      const d1 = createEmptyDraft("UROP");
-      d1.title = "[Catch Live Test] Tactile AI Controller";
-      d1.body = "Testing live checkpointed CREATE_ITEM with multi-select Domains and scores.";
-      d1.domains = ["Art", "GenAI"];
-      d1.size = "M";
-      d1.mission = 4;
-      d1.creative = 5;
-      const local1 = await createLocalItem(db, d1);
+      const local1 = await createLocalItem(db, {
+        title: "[Catch Live Test] Tactile AI Controller",
+        body: "Testing dynamic generic CREATE_ITEM with multi-select and numeric fields.",
+        state: "OPEN",
+        labels: ["UROP", "Idea"],
+        fields: {
+          [statusId]: "Todo",
+          [sizeId]: "M",
+          [domainsId]: ["Art", "GenAI"],
+          [missionId]: 4,
+          [creativeId]: 5,
+        },
+      });
 
-      const d2 = createEmptyDraft("Paper");
-      d2.title = "[Catch Live Test] Follow-up Paper";
-      d2.body = `References offline parent #local:${local1.localId} cleanly.`;
-      d2.doi = "https://doi.org/10.1145/3706598.3713924";
-      d2.published_on = "2025-04-25";
-      const local2 = await createLocalItem(db, d2);
+      const local2 = await createLocalItem(db, {
+        title: "[Catch Live Test] Follow-up Paper",
+        body: `References offline parent #local:${local1.localId} cleanly.`,
+        state: "OPEN",
+        labels: ["Paper"],
+        fields: {
+          [statusId]: "Reference",
+          [doiId]: "https://doi.org/10.1145/3706598.3713924",
+          [pubId]: "2025-04-25",
+        },
+      });
 
       // Go online -> drains both in topological order
       await engine.setOfflineSimulation(false);
@@ -80,21 +107,25 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       createdIssueIds.push(synced1!.issueId!, synced2!.issueId!);
       createdProjectItemIds.push(synced1!.projectItemId!, synced2!.projectItemId!);
 
-      // Update item 1 (edit title + status + clear Size field)
+      // Update item 1 (edit title + status + clear Size field dynamically)
       await updateLocalItem(db, local1.localId, {
         title: "[Catch Live Test] Updated Controller",
-        status: "Done",
-        size: "",
+        fields: {
+          [statusId]: "Done",
+          [domainsId]: ["Art", "GenAI"],
+          [missionId]: 4,
+          [creativeId]: 5,
+        },
       });
       await engine.syncNow();
 
       const fresh = await client.fetchSingleProjectItem(synced1!.projectItemId!);
       expect(fresh.item?.snapshot.title).toBe("[Catch Live Test] Updated Controller");
-      expect(fresh.item?.snapshot.status).toBe("Done");
-      expect(fresh.item?.snapshot.size).toBe("");
-      expect(fresh.item?.snapshot.domains.sort()).toEqual(["Art", "GenAI"]);
-      expect(fresh.item?.snapshot.mission).toBe(4);
-      expect(fresh.item?.snapshot.creative).toBe(5);
+      expect(fresh.item?.snapshot.fields[statusId]).toBe("Done");
+      expect(fresh.item?.snapshot.fields[sizeId]).toBeUndefined();
+      expect((fresh.item?.snapshot.fields[domainsId] as string[]).sort()).toEqual(["Art", "GenAI"]);
+      expect(fresh.item?.snapshot.fields[missionId]).toBe(4);
+      expect(fresh.item?.snapshot.fields[creativeId]).toBe(5);
 
       // Warm delta sync succeeds with zero pending outgoing
       await engine.syncNow();

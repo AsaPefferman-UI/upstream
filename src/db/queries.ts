@@ -1,4 +1,5 @@
 import type {
+  FieldValue,
   IssueState,
   ItemSnapshot,
   ItemType,
@@ -16,8 +17,8 @@ import type {
   ProjectViewRecord,
   SyncItemStatus,
 } from "../domain/item";
-import { buildFtsQuery, extractUrlsFromText, normalizeUrlForDedup } from "../domain/text";
-import type { DatabasePort, SqlParam } from "./port";
+import { buildFtsQuery, extractDoiCore, extractUrlsFromText, normalizeUrlForDedup } from "../domain/text";
+import type { DatabasePort } from "./port";
 
 export interface RawItemRow {
   local_id: string;
@@ -31,17 +32,10 @@ export interface RawItemRow {
   title: string;
   body: string;
   url: string;
-  status: string;
-  size: string;
-  domains_json: string;
-  domains_text: string;
-  mission: number | null;
-  creative: number | null;
-  doi: string;
-  published_on: string;
-  link: string;
   labels_json: string;
   labels_text: string;
+  fields_json: string;
+  fields_text: string;
   remote_updated_at: string;
   local_updated_at: string;
   base_snapshot_json: string | null;
@@ -91,15 +85,8 @@ export function hydrateItem(row: RawItemRow): KnowledgeItem {
     title: row.title,
     body: row.body,
     url: row.url,
-    status: row.status,
-    size: row.size,
-    domains: safeJsonParse<string[]>(row.domains_json, []),
-    mission: row.mission,
-    creative: row.creative,
-    doi: row.doi,
-    published_on: row.published_on,
-    link: row.link,
     labels: safeJsonParse<string[]>(row.labels_json, []),
+    fields: safeJsonParse<Record<string, FieldValue>>(row.fields_json, {}),
     remoteUpdatedAt: row.remote_updated_at,
     localUpdatedAt: row.local_updated_at,
     baseSnapshot: safeJsonParse<ItemSnapshot | null>(row.base_snapshot_json, null),
@@ -143,9 +130,7 @@ export async function getSyncMeta(db: DatabasePort, key: string): Promise<string
 
 export async function getAllSyncMeta(db: DatabasePort): Promise<Record<string, string>> {
   const rows = await db.query<{ key: string; value: string }>("SELECT key, value FROM sync_meta");
-  const out: Record<string, string> = {};
-  for (const r of rows) out[r.key] = r.value;
-  return out;
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
 
 export async function getLabels(db: DatabasePort): Promise<LabelRecord[]> {
@@ -154,7 +139,7 @@ export async function getLabels(db: DatabasePort): Promise<LabelRecord[]> {
 
 export async function getProjectFields(db: DatabasePort): Promise<ProjectFieldRecord[]> {
   const rows = await db.query<{ id: string; name: string; data_type: string; options_json: string }>(
-    "SELECT id, name, data_type, options_json FROM project_fields ORDER BY name ASC",
+    "SELECT id, name, data_type, options_json FROM project_fields ORDER BY rowid ASC",
   );
   return rows.map((r) => ({
     id: r.id,
@@ -165,7 +150,17 @@ export async function getProjectFields(db: DatabasePort): Promise<ProjectFieldRe
 }
 
 export async function getProjectViews(db: DatabasePort): Promise<ProjectViewRecord[]> {
-  return db.query<ProjectViewRecord>("SELECT id, number, name, layout, filter FROM project_views ORDER BY number ASC");
+  const rows = await db.query<{ id: string; number: number; name: string; layout: string; filter: string; visible_field_ids_json: string }>(
+    "SELECT id, number, name, layout, filter, visible_field_ids_json FROM project_views ORDER BY number ASC",
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    number: Number(r.number),
+    name: r.name,
+    layout: r.layout,
+    filter: r.filter,
+    visibleFieldIds: safeJsonParse<string[]>(r.visible_field_ids_json, []),
+  }));
 }
 
 export async function getItemByLocalId(db: DatabasePort, localId: string): Promise<KnowledgeItem | null> {
@@ -178,80 +173,22 @@ export async function getItemByIssueNumber(db: DatabasePort, issueNumber: number
   return rows[0] ? hydrateItem(rows[0]) : null;
 }
 
-export async function getItemByProjectItemId(db: DatabasePort, projectItemId: string): Promise<KnowledgeItem | null> {
-  const rows = await db.query<RawItemRow>("SELECT * FROM items WHERE project_item_id = ?", [projectItemId]);
-  return rows[0] ? hydrateItem(rows[0]) : null;
-}
-
-export interface ItemListFilter {
-  viewLabel: string; // "ALL" or a label name
-  statusFilter: string; // "ALL" or status option
-  limit: number;
-}
-
-export async function queryItemList(db: DatabasePort, filter: ItemListFilter): Promise<{ items: KnowledgeItemSummary[]; totalCount: number }> {
-  const where: string[] = ["i.is_archived = 0"];
-  const params: SqlParam[] = [];
-
-  if (filter.viewLabel && filter.viewLabel !== "ALL") {
-    where.push("EXISTS (SELECT 1 FROM item_labels il WHERE il.item_local_id = i.local_id AND lower(il.label_name) = lower(?))");
-    params.push(filter.viewLabel);
-  }
-  if (filter.statusFilter && filter.statusFilter !== "ALL") {
-    where.push("i.status = ?");
-    params.push(filter.statusFilter);
-  }
-
-  const whereSql = `WHERE ${where.join(" AND ")}`;
-
-  const [countRows, itemRows] = await Promise.all([
-    db.query<{ c: number }>(`SELECT COUNT(*) AS c FROM items i ${whereSql}`, params),
-    db.query<RawItemRow>(
-      `SELECT i.*,
-        (SELECT COUNT(*) FROM item_links l WHERE l.source_local_id = i.local_id) AS outgoing_count,
-        (SELECT COUNT(*) FROM item_links l
-          WHERE (i.issue_number IS NOT NULL AND l.target_issue_number = i.issue_number)
-             OR l.target_local_id = i.local_id) AS incoming_count
-       FROM items i
-       ${whereSql}
-       ORDER BY
-         CASE WHEN i.sync_status = 'pending_create' THEN 0 ELSE 1 END ASC,
-         COALESCE(i.issue_number, 999999999) DESC,
-         i.remote_updated_at DESC,
-         i.local_updated_at DESC
-       LIMIT ?`,
-      [...params, filter.limit],
-    ),
-  ]);
-
-  return {
-    items: itemRows.map(hydrateItemSummary),
-    totalCount: Number(countRows[0]?.c ?? 0),
-  };
-}
-
-export async function queryViewCounts(db: DatabasePort, views: readonly string[]): Promise<Record<string, number>> {
-  const [totalRows, labelRows] = await Promise.all([
-    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE is_archived = 0"),
-    db.query<{ name: string; c: number }>(
-      `SELECT lower(il.label_name) AS name, COUNT(*) AS c
-       FROM item_labels il
-       JOIN items i ON i.local_id = il.item_local_id
-       WHERE i.is_archived = 0
-       GROUP BY lower(il.label_name)`,
-    ),
-  ]);
-
-  const byLower = new Map(labelRows.map((r) => [r.name, Number(r.c)]));
-  const counts: Record<string, number> = {
-    ALL: Number(totalRows[0]?.c ?? 0),
-  };
-  for (const v of views) {
-    if (v !== "ALL") {
-      counts[v] = byLower.get(v.toLowerCase()) ?? 0;
-    }
-  }
-  return counts;
+export async function queryAllItems(db: DatabasePort): Promise<KnowledgeItemSummary[]> {
+  const rows = await db.query<RawItemRow>(
+    `SELECT i.*,
+      (SELECT COUNT(*) FROM item_links l WHERE l.source_local_id = i.local_id) AS outgoing_count,
+      (SELECT COUNT(*) FROM item_links l
+        WHERE (i.issue_number IS NOT NULL AND l.target_issue_number = i.issue_number)
+           OR l.target_local_id = i.local_id) AS incoming_count
+     FROM items i
+     WHERE i.is_archived = 0
+     ORDER BY
+       CASE WHEN i.sync_status = 'pending_create' THEN 0 ELSE 1 END ASC,
+       COALESCE(i.issue_number, 999999999) DESC,
+       i.remote_updated_at DESC,
+       i.local_updated_at DESC`,
+  );
+  return rows.map(hydrateItemSummary);
 }
 
 export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit = 8): Promise<KnowledgeItem[]> {
@@ -271,45 +208,30 @@ export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit =
   const digits = trimmed.replace(/^#/, "");
   if (/^\d+$/.test(digits)) {
     const numRows = await db.query<RawItemRow>(
-      `SELECT * FROM items
-       WHERE is_archived = 0 AND CAST(issue_number AS TEXT) LIKE ?
-       ORDER BY issue_number DESC
-       LIMIT ?`,
+      `SELECT * FROM items WHERE is_archived = 0 AND CAST(issue_number AS TEXT) LIKE ? ORDER BY issue_number DESC LIMIT ?`,
       [`${digits}%`, limit],
     );
-    if (numRows.length >= limit) {
-      return numRows.map(hydrateItem);
-    }
-    const existingIds = new Set(numRows.map((r) => r.local_id));
+    if (numRows.length >= limit) return numRows.map(hydrateItem);
+    const seen = new Set(numRows.map((r) => r.local_id));
     const ftsQuery = buildFtsQuery(digits);
     const ftsRows = ftsQuery
       ? await db.query<RawItemRow>(
-          `SELECT i.* FROM items_fts f
-           JOIN items i ON i.rowid = f.rowid
-           WHERE items_fts MATCH ? AND i.is_archived = 0
-           ORDER BY bm25(items_fts) ASC
-           LIMIT ?`,
+          `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
+           WHERE items_fts MATCH ? AND i.is_archived = 0 ORDER BY bm25(items_fts) ASC LIMIT ?`,
           [ftsQuery, limit],
         )
       : [];
     const combined = [...numRows];
-    for (const r of ftsRows) {
-      if (!existingIds.has(r.local_id) && combined.length < limit) {
-        combined.push(r);
-      }
-    }
+    for (const r of ftsRows) if (!seen.has(r.local_id) && combined.length < limit) combined.push(r);
     return combined.map(hydrateItem);
   }
 
   const ftsQuery = buildFtsQuery(trimmed);
   if (!ftsQuery) return [];
-
   const rows = await db.query<RawItemRow>(
-    `SELECT i.* FROM items_fts f
-     JOIN items i ON i.rowid = f.rowid
+    `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
      WHERE items_fts MATCH ? AND i.is_archived = 0
-     ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC
-     LIMIT ?`,
+     ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC LIMIT ?`,
     [ftsQuery, limit],
   );
   return rows.map(hydrateItem);
@@ -322,40 +244,42 @@ export interface DuplicateMatchResult {
 
 export async function findPotentialDuplicates(
   db: DatabasePort,
-  input: { url?: string; doi?: string; title?: string; body?: string; excludeLocalId?: string },
+  input: { texts?: readonly string[]; title?: string; excludeLocalId?: string },
 ): Promise<DuplicateMatchResult> {
-  const candidateUrls = new Set<string>();
-  for (const src of [input.url, input.doi, ...(input.body ? extractUrlsFromText(input.body) : [])]) {
-    if (!src) continue;
-    const norm = normalizeUrlForDedup(src);
-    if (norm) candidateUrls.add(norm);
+  const candidates = new Set<string>();
+  for (const text of input.texts ?? []) {
+    for (const u of extractUrlsFromText(text)) {
+      const n = normalizeUrlForDedup(u);
+      if (n) candidates.add(n);
+    }
+    const doi = extractDoiCore(text);
+    if (doi) candidates.add(`doi:${doi}`);
   }
 
   const exact: KnowledgeItem[] = [];
   const exactIds = new Set<string>();
 
-  if (candidateUrls.size > 0) {
+  if (candidates.size > 0) {
+    const list = [...candidates];
+    const placeholders = list.map(() => "?").join(", ");
     const rows = await db.query<RawItemRow>(
-      `SELECT * FROM items
-       WHERE is_archived = 0 AND (link != '' OR doi != '' OR body LIKE '%http%' OR body LIKE '%doi.org%')`,
+      `SELECT DISTINCT i.* FROM item_urls u
+       JOIN items i ON i.local_id = u.item_local_id
+       WHERE i.is_archived = 0 AND u.normalized_url IN (${placeholders})`,
+      list,
     );
     for (const row of rows) {
       if (input.excludeLocalId && row.local_id === input.excludeLocalId) continue;
-      const itemUrls = [row.link, row.doi, ...extractUrlsFromText(row.body)].map(normalizeUrlForDedup).filter(Boolean);
-      if (itemUrls.some((u) => candidateUrls.has(u))) {
-        exact.push(hydrateItem(row));
-        exactIds.add(row.local_id);
-      }
+      exact.push(hydrateItem(row));
+      exactIds.add(row.local_id);
     }
   }
 
   const similar: KnowledgeItem[] = [];
   const titleQuery = input.title?.trim() || "";
   if (titleQuery.length >= 3) {
-    const ftsHits = await searchItemsFts(db, titleQuery, 5);
-    for (const hit of ftsHits) {
-      if (hit.localId === input.excludeLocalId) continue;
-      if (exactIds.has(hit.localId)) continue;
+    for (const hit of await searchItemsFts(db, titleQuery, 5)) {
+      if (hit.localId === input.excludeLocalId || exactIds.has(hit.localId)) continue;
       similar.push(hit);
     }
   }
@@ -386,10 +310,7 @@ export async function getBacklinks(
     ),
   ]);
 
-  return {
-    outgoing: outgoingRows.map(hydrateItem),
-    incoming: incomingRows.map(hydrateItem),
-  };
+  return { outgoing: outgoingRows.map(hydrateItem), incoming: incomingRows.map(hydrateItem) };
 }
 
 export async function getOutboxJobs(db: DatabasePort): Promise<OutboxRecord[]> {
@@ -397,14 +318,7 @@ export async function getOutboxJobs(db: DatabasePort): Promise<OutboxRecord[]> {
   return rows.map(hydrateOutbox);
 }
 
-export async function getOutboxCounts(db: DatabasePort): Promise<{
-  total: number;
-  creates: number;
-  updates: number;
-  mediaUploads: number;
-  conflicts: number;
-  failed: number;
-}> {
+export async function getOutboxCounts(db: DatabasePort) {
   const [outboxRows, conflictRows] = await Promise.all([
     db.query<{ op_type: string; status: string; c: number }>("SELECT op_type, status, COUNT(*) AS c FROM outbox GROUP BY op_type, status"),
     db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE sync_status = 'conflict'"),
@@ -420,9 +334,7 @@ export async function getOutboxCounts(db: DatabasePort): Promise<{
     const count = Number(r.c);
     if (r.status === "failed") {
       failed += count;
-      continue;
-    }
-    if (r.status === "queued" || r.status === "in_flight") {
+    } else if (r.status === "queued" || r.status === "in_flight") {
       activeTotal += count;
       if (r.op_type === "CREATE_ITEM") creates += count;
       else if (r.op_type === "UPDATE_ITEM") updates += count;
@@ -430,14 +342,7 @@ export async function getOutboxCounts(db: DatabasePort): Promise<{
     }
   }
 
-  return {
-    total: activeTotal,
-    creates,
-    updates,
-    mediaUploads,
-    conflicts: Number(conflictRows[0]?.c ?? 0),
-    failed,
-  };
+  return { total: activeTotal, creates, updates, mediaUploads, conflicts: Number(conflictRows[0]?.c ?? 0), failed };
 }
 
 export async function getMediaAssetByFilename(db: DatabasePort, filename: string): Promise<MediaAssetRecord | null> {

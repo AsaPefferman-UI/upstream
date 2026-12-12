@@ -13,4 +13,11 @@
   & .msg {
     color: var(--fg-muted);
   }
+
+  & .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    flex-shrink: 0;
+  }
 }

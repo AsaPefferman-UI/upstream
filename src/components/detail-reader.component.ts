@@ -1,24 +1,34 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { BehaviorSubject, combineLatest, map, type Observable } from "rxjs";
-import { buildProjectItemUrl, resolveViewNumberForLabels } from "../domain/categories";
 import {
+  allMergeKeys,
+  buildProjectItemUrl,
   extractSnapshot,
-  isSnapshotFieldEqual,
-  MERGEABLE_FIELDS,
+  fieldIdFromKey,
+  formatFieldValue,
+  getSnapshotValue,
+  isSameValue,
+  isWritableField,
+  setSnapshotValue,
+  type FieldValue,
   type ItemSnapshot,
   type KnowledgeItem,
   type MergeableField,
+  type ProjectFieldRecord,
   type ProjectViewRecord,
 } from "../domain/item";
+import { matchesViewFilter } from "../domain/view-filter";
 import type { MediaUrlResolver } from "../media/resolver";
 import { component, observe } from "../ui-kit";
 import "./detail-reader.component.css";
-import { renderMarkdownBlocks } from "./markdown-view";
+import { renderMarkdownBlocks, renderTextWithLinks } from "./markdown-view";
 
 export interface DetailReaderProps {
   item$: Observable<KnowledgeItem | null>;
   backlinks$: Observable<{ outgoing: KnowledgeItem[]; incoming: KnowledgeItem[] }>;
+  fields$: Observable<ProjectFieldRecord[]>;
   views$: Observable<ProjectViewRecord[]>;
+  activeView$: Observable<ProjectViewRecord | null>;
   projectUrl$: Observable<string>;
   mediaResolver: MediaUrlResolver;
   onEdit: (item: KnowledgeItem) => void;
@@ -33,13 +43,13 @@ export interface DetailReaderProps {
 export const DetailReaderComponent = component((props: DetailReaderProps) => {
   const manualMerge$ = new BehaviorSubject<{ localId: string; draft: ItemSnapshot } | null>(null);
 
-  const view$ = combineLatest([props.item$, props.backlinks$, props.views$, props.projectUrl$, manualMerge$]).pipe(
-    map(([item, backlinks, views, projectUrl, mergeState]) => {
+  const view$ = combineLatest([props.item$, props.backlinks$, props.fields$, props.views$, props.activeView$, props.projectUrl$, manualMerge$]).pipe(
+    map(([item, backlinks, fields, views, activeView, projectUrl, mergeState]) => {
       if (!item) {
         return html`<div class="detail-reader-component"><div class="reader-empty">Select an item or press Ctrl+P / ⌘P to create one.</div></div>`;
       }
 
-      const viewNum = resolveViewNumberForLabels(views, item.labels);
+      const viewNum = resolveItemViewNumber(item, activeView, views, fields);
       const isSyncedRemote = Boolean(item.fullDatabaseId || item.url);
       const githubHref = item.fullDatabaseId ? buildProjectItemUrl(projectUrl, item.fullDatabaseId, viewNum) : item.url || projectUrl;
       const draftTitles = new Map(backlinks.outgoing.map((o) => [o.localId, o.title]));
@@ -65,7 +75,7 @@ export const DetailReaderComponent = component((props: DetailReaderProps) => {
 
           ${
             item.syncStatus === "conflict" && item.conflictRemote
-              ? renderConflictPanel(item, activeMergeDraft, {
+              ? renderConflictPanel(item, fields, activeMergeDraft, {
                   onResolve: (res) => props.onResolveConflict(item.localId, res),
                   onStartMerge: () => manualMerge$.next({ localId: item.localId, draft: extractSnapshot(item) }),
                   onUpdateMerge: (draft) => manualMerge$.next({ localId: item.localId, draft }),
@@ -94,7 +104,7 @@ export const DetailReaderComponent = component((props: DetailReaderProps) => {
           }
 
           <table class="kv-table">
-            ${buildMetaRows(item).map(
+            ${buildMetaRows(item, fields, activeView).map(
               ([k, v]) =>
                 html`<tr>
                   <th>${k}</th>
@@ -124,26 +134,54 @@ export const DetailReaderComponent = component((props: DetailReaderProps) => {
   return html`${observe(view$)}`;
 });
 
-function formatFieldVal(val: unknown): string {
-  if (val == null || val === "") return "—";
-  return Array.isArray(val) ? val.join(", ") || "—" : String(val);
+function resolveItemViewNumber(
+  item: KnowledgeItem,
+  activeView: ProjectViewRecord | null,
+  views: readonly ProjectViewRecord[],
+  fields: readonly ProjectFieldRecord[],
+): number | undefined {
+  if (activeView && matchesViewFilter(item, activeView.filter, fields)) return activeView.number;
+  const specific = views.find((v) => v.filter.trim() && matchesViewFilter(item, v.filter, fields));
+  return specific?.number ?? views[0]?.number;
 }
 
-function buildMetaRows(item: KnowledgeItem): Array<[string, string | TemplateResult]> {
-  const rows: Array<[string, string | TemplateResult]> = [
-    ["Status", item.status || "—"],
-    ["Labels", item.labels.join(", ") || "—"],
-  ];
+function buildMetaRows(
+  item: KnowledgeItem,
+  fields: readonly ProjectFieldRecord[],
+  activeView: ProjectViewRecord | null,
+): Array<[string, string | TemplateResult | Array<string | TemplateResult>]> {
+  const rows: Array<[string, string | TemplateResult | Array<string | TemplateResult>]> = [["Labels", item.labels.join(", ") || "—"]];
+  if (item.state === "CLOSED") rows.push(["State", "Closed"]);
   if (item.syncStatus !== "synced") rows.push(["Sync", item.syncStatus]);
-  if (item.link) rows.push(["Link", html`<a href=${item.link} target="_blank" rel="noreferrer">${item.link}</a>`]);
-  if (item.doi) rows.push(["DOI", html`<a href=${item.doi} target="_blank" rel="noreferrer">${item.doi}</a>`]);
-  if (item.published_on) rows.push(["Published", item.published_on]);
-  if (item.size) rows.push(["Size", item.size]);
-  if (item.domains.length) rows.push(["Domains", item.domains.join(", ")]);
-  if (item.mission != null || item.creative != null) {
-    const scores = [item.mission != null && `Mission ${item.mission}/5`, item.creative != null && `Creative ${item.creative}/5`].filter(Boolean);
-    rows.push(["Scores", scores.join(" · ")]);
+
+  const writableById = new Map(fields.filter(isWritableField).map((f) => [f.id, f]));
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  const addId = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      orderedIds.push(id);
+    }
+  };
+
+  for (const id of activeView?.visibleFieldIds ?? []) {
+    if (writableById.has(id)) addId(id);
   }
+  for (const f of fields) {
+    if (writableById.has(f.id)) addId(f.id);
+  }
+  for (const id of Object.keys(item.fields)) addId(id);
+
+  for (const id of orderedIds) {
+    const val = item.fields[id];
+    const formatted = formatFieldValue(val);
+    if (!formatted) continue;
+    const field = writableById.get(id);
+    const label = field?.name ?? id;
+    const cell = field?.dataType === "TEXT" || (!field && typeof val === "string") ? renderTextWithLinks(formatted) : formatted;
+    rows.push([label, cell]);
+  }
+
   return rows;
 }
 
@@ -167,6 +205,7 @@ function renderBacklinkGroup(title: string, items: readonly KnowledgeItem[], onJ
 
 function renderConflictPanel(
   item: KnowledgeItem,
+  fields: readonly ProjectFieldRecord[],
   mergeDraft: ItemSnapshot | null,
   actions: {
     onResolve: (res: { kind: "keep_mine" } | { kind: "take_remote" }) => void;
@@ -178,22 +217,28 @@ function renderConflictPanel(
 ): TemplateResult {
   const remote = item.conflictRemote!;
   const local = extractSnapshot(item);
-  const conflicts: MergeableField[] = MERGEABLE_FIELDS.filter((f) => !isSnapshotFieldEqual(f, local, remote));
+  const fieldsById = new Map(fields.map((f) => [f.id, f]));
+  const conflicts: MergeableField[] = allMergeKeys(local, remote).filter((k) => !isSameValue(getSnapshotValue(local, k), getSnapshotValue(remote, k)));
+
+  const labelFor = (k: MergeableField) => {
+    const fid = fieldIdFromKey(k);
+    return fid ? (fieldsById.get(fid)?.name ?? fid) : k;
+  };
 
   if (!mergeDraft) {
     return html`
       <div class="alert-panel" role="alert">
-        <div class="alert-title">Sync conflict on: ${conflicts.join(", ") || "fields"}</div>
+        <div class="alert-title">Sync conflict on: ${conflicts.map(labelFor).join(", ") || "fields"}</div>
         ${conflicts.map(
-          (f) => html`
+          (k) => html`
             <div class="conflict-diff">
               <div class="diff-col">
-                <span class="diff-lbl">Mine · ${f}</span>
-                <pre>${formatFieldVal(item[f])}</pre>
+                <span class="diff-lbl">Mine · ${labelFor(k)}</span>
+                <pre>${formatFieldValue(getSnapshotValue(local, k) as FieldValue) || "—"}</pre>
               </div>
               <div class="diff-col">
-                <span class="diff-lbl">GitHub · ${f}</span>
-                <pre>${formatFieldVal(remote[f])}</pre>
+                <span class="diff-lbl">GitHub · ${labelFor(k)}</span>
+                <pre>${formatFieldValue(getSnapshotValue(remote, k) as FieldValue) || "—"}</pre>
               </div>
             </div>
           `,
@@ -207,28 +252,48 @@ function renderConflictPanel(
     `;
   }
 
+  const updateMergeKey = (k: MergeableField, raw: string) => {
+    const next = extractSnapshot(mergeDraft);
+    const fid = fieldIdFromKey(k);
+    const f = fid ? fieldsById.get(fid) : undefined;
+    let parsed: unknown = raw;
+    if (k === "labels" || f?.dataType === "MULTI_SELECT") {
+      parsed = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else if (f?.dataType === "NUMBER") {
+      parsed = raw.trim() === "" ? null : Number(raw);
+    }
+    setSnapshotValue(next, k, parsed);
+    actions.onUpdateMerge(next);
+  };
+
   return html`
     <div class="alert-panel" role="alert">
-      <div class="alert-title">Manual merge: ${conflicts.join(", ")}</div>
+      <div class="alert-title">Manual merge: ${conflicts.map(labelFor).join(", ")}</div>
       <div class="merge-box">
-        ${conflicts.map((f) =>
-          f === "body"
-            ? html`
-                <label>Merged Description</label>
-                <textarea
-                  .value=${mergeDraft.body}
-                  @input=${(e: InputEvent) => actions.onUpdateMerge({ ...mergeDraft, body: (e.currentTarget as HTMLTextAreaElement).value })}
-                ></textarea>
-              `
-            : html`
-                <label>Merged ${f}</label>
-                <input
-                  type="text"
-                  .value=${formatFieldVal(mergeDraft[f])}
-                  @input=${(e: InputEvent) => actions.onUpdateMerge({ ...mergeDraft, [f]: (e.currentTarget as HTMLInputElement).value } as ItemSnapshot)}
-                />
-              `,
-        )}
+        ${conflicts.map((k) => {
+          const fid = fieldIdFromKey(k);
+          const f = fid ? fieldsById.get(fid) : undefined;
+          const val = formatFieldValue(getSnapshotValue(mergeDraft, k) as FieldValue);
+          if (k === "body") {
+            return html`
+              <label>Merged Description</label>
+              <textarea .value=${mergeDraft.body} @input=${(e: InputEvent) => updateMergeKey(k, (e.currentTarget as HTMLTextAreaElement).value)}></textarea>
+            `;
+          }
+          const inputType = f?.dataType === "NUMBER" ? "number" : f?.dataType === "DATE" ? "date" : "text";
+          return html`
+            <label>Merged ${labelFor(k)}</label>
+            <input
+              type=${inputType}
+              step=${inputType === "number" ? "any" : nothing}
+              .value=${val}
+              @input=${(e: InputEvent) => updateMergeKey(k, (e.currentTarget as HTMLInputElement).value)}
+            />
+          `;
+        })}
       </div>
       <div class="alert-actions">
         <button type="button" class="btn-primary" @click=${actions.onCommitMerge}>Save Merged &amp; Sync</button>

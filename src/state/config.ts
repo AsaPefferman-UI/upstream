@@ -5,9 +5,9 @@ const SPLIT_STORAGE_KEY = "catch.ui.splitPct.v1";
 
 export const DEFAULT_CONFIG: GitHubConfig = {
   token: "",
-  owner: "chuanqisun",
-  repo: "paper-db-dev",
-  projectNumber: 9,
+  owner: "",
+  repo: "",
+  projectNumber: 0,
 };
 
 export function loadGitHubConfig(): GitHubConfig {
@@ -46,8 +46,11 @@ export function isConfigReady(config: GitHubConfig): boolean {
 
 export function loadSplitPct(): number {
   try {
-    const val = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
-    if (Number.isFinite(val) && val >= 22 && val <= 78) return val;
+    const raw = localStorage.getItem(SPLIT_STORAGE_KEY);
+    if (raw !== null && raw.trim() !== "") {
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0 && val <= 100) return val;
+    }
   } catch {
     // Ignore storage read failure
   }

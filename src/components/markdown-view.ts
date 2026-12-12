@@ -3,6 +3,26 @@ import { ref } from "lit/directives/ref.js";
 import type { MediaUrlResolver } from "../media/resolver";
 
 const INLINE_TOKEN_RE = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)<>]+|#local:[a-zA-Z0-9-]+|#\d+\b)/g;
+const TEXT_LINK_RE = /(https?:\/\/[^\s<>]+|\b10\.\d{4,9}\/[^\s<>]+)/g;
+
+export function renderTextWithLinks(text: string): Array<string | TemplateResult> {
+  if (!text) return [""];
+  const parts = text.split(TEXT_LINK_RE);
+  return parts.map((part) => {
+    if (!part) return "";
+    if (/^https?:\/\//i.test(part)) {
+      const clean = part.replace(/[),.;]+$/, "");
+      const trail = part.slice(clean.length);
+      return html`<a href=${clean} target="_blank" rel="noreferrer">${clean}</a>${trail}`;
+    }
+    if (/^10\.\d{4,9}\//.test(part)) {
+      const clean = part.replace(/[),.;]+$/, "");
+      const trail = part.slice(clean.length);
+      return html`<a href=${`https://doi.org/${clean}`} target="_blank" rel="noreferrer">${clean}</a>${trail}`;
+    }
+    return part;
+  });
+}
 
 export interface MarkdownRenderHandlers {
   mediaResolver: MediaUrlResolver;

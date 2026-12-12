@@ -2,6 +2,7 @@ export interface MediaStore {
   write(filename: string, bytes: Uint8Array): Promise<void>;
   read(filename: string): Promise<Uint8Array | null>;
   remove(filename: string): Promise<void>;
+  clear(): Promise<void>;
 }
 
 const OPFS_MEDIA_DIR = "catch-media";
@@ -18,6 +19,9 @@ export function createMemoryMediaStore(): MediaStore {
     },
     async remove(filename) {
       map.delete(filename);
+    },
+    async clear() {
+      map.clear();
     },
   };
 }
@@ -81,6 +85,23 @@ export function createOpfsMediaStore(): MediaStore {
         await dir.removeEntry(filename);
       } catch {
         // Ignore missing file
+      }
+    },
+
+    async clear() {
+      await memoryFallback.clear();
+      const dir = await getDir();
+      if (!dir) return;
+      try {
+        const names: string[] = [];
+        for await (const [name] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+          names.push(name);
+        }
+        for (const name of names) {
+          await dir.removeEntry(name).catch(() => undefined);
+        }
+      } catch {
+        // Ignore cleanup errors
       }
     },
   };

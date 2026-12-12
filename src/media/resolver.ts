@@ -23,30 +23,23 @@ const EXT_TO_MIME: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
-export function extensionFromMime(mimeType: string): string {
-  const clean = mimeType.toLowerCase().split(";")[0].trim();
-  return MIME_TO_EXT[clean] || "png";
-}
-
-export function mimeFromFilename(filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase() || "png";
-  return EXT_TO_MIME[ext] || "image/png";
-}
+export const extensionFromMime = (mimeType: string): string => MIME_TO_EXT[mimeType.toLowerCase().split(";")[0].trim()] || "png";
+export const mimeFromFilename = (filename: string): string => EXT_TO_MIME[filename.split(".").pop()?.toLowerCase() || "png"] || "image/png";
 
 export async function computeSha256Prefix(bytes: Uint8Array, length = 12): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const digest = await crypto.subtle.digest("SHA-256", copy);
-  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return hex.slice(0, length);
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, length);
 }
 
 export function encodeUint8ToBase64(bytes: Uint8Array): string {
   let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const chunk = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...chunk);
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
   return btoa(binary);
 }
@@ -55,20 +48,15 @@ export async function saveLocalMedia(db: DatabasePort, store: MediaStore, bytes:
   const ext = extensionFromMime(mimeType);
   const assetId = await computeSha256Prefix(bytes, 12);
   const filename = `${assetId}.${ext}`;
-  const yyyy = String(now.getUTCFullYear());
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const repoPath = `assets/${yyyy}/${mm}/${filename}`;
-  const opfsPath = `/catch-media/${filename}`;
-
+  const repoPath = `assets/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${filename}`;
   await store.write(filename, bytes);
-
   return registerLocalMediaAsset(db, {
     assetId,
     filename,
     repoPath,
     mimeType: mimeType || mimeFromFilename(filename),
     byteSize: bytes.byteLength,
-    opfsPath,
+    opfsPath: `/catch-media/${filename}`,
   });
 }
 
@@ -83,48 +71,38 @@ export function createMediaUrlResolver(db: DatabasePort, store: MediaStore, getC
   const cache = new Map<string, string>();
   const inflight = new Map<string, Promise<string | null>>();
 
+  function cacheBlob(src: string, bytes: Uint8Array, mimeType: string): string {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const url = URL.createObjectURL(new Blob([copy], { type: mimeType }));
+    cache.set(src, url);
+    return url;
+  }
+
   async function resolveInner(src: string): Promise<string | null> {
     if (cache.has(src)) return cache.get(src)!;
 
     if (src.startsWith("opfs://")) {
       const filename = src.slice("opfs://".length);
       const bytes = await store.read(filename);
-      if (bytes) {
-        const asset = await getMediaAssetByFilename(db, filename);
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        const url = URL.createObjectURL(new Blob([copy], { type: asset?.mimeType || mimeFromFilename(filename) }));
-        cache.set(src, url);
-        return url;
-      }
-      return null;
+      if (!bytes) return null;
+      const asset = await getMediaAssetByFilename(db, filename);
+      return cacheBlob(src, bytes, asset?.mimeType || mimeFromFilename(filename));
     }
 
     const ghMatch = src.match(GITHUB_ASSET_PATH_RE);
     if (ghMatch) {
       const repoPath = ghMatch[1];
       const filename = repoPath.split("/").pop() || "";
-      if (filename) {
-        const cached = await store.read(filename);
-        if (cached) {
-          const copy = new Uint8Array(cached.byteLength);
-          copy.set(cached);
-          const url = URL.createObjectURL(new Blob([copy], { type: mimeFromFilename(filename) }));
-          cache.set(src, url);
-          return url;
-        }
-      }
+      const cached = filename ? await store.read(filename) : null;
+      if (cached) return cacheBlob(src, cached, mimeFromFilename(filename));
 
       const client = getClient();
       if (!client) return src;
       try {
         const bytes = await client.downloadRawMediaAsset(repoPath);
         if (filename) await store.write(filename, bytes);
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        const url = URL.createObjectURL(new Blob([copy], { type: mimeFromFilename(filename) }));
-        cache.set(src, url);
-        return url;
+        return cacheBlob(src, bytes, mimeFromFilename(filename));
       } catch {
         return src;
       }

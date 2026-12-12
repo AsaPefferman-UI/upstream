@@ -10,7 +10,7 @@ export const SplitDividerComponent = component(() => {
   document.documentElement.style.setProperty("--master-basis", `${pct}%`);
 
   function setPct(next: number): void {
-    pct = Math.max(22, Math.min(78, next));
+    pct = Math.max(0, Math.min(100, next));
     document.documentElement.style.setProperty("--master-basis", `${pct}%`);
     saveSplitPct(pct);
   }

@@ -1,16 +1,20 @@
 import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { combineLatest, map, Observable } from "rxjs";
-import type { KnowledgeItemSummary } from "../domain/item";
+import { fieldKey, formatFieldValue, type KnowledgeItemSummary, type ProjectFieldRecord } from "../domain/item";
+import type { SortDir, SortKey, SortState } from "../domain/view-filter";
 import { component, observe, withEffect } from "../ui-kit";
 import "./master-table.component.css";
 
 export interface MasterTableProps {
   list$: Observable<{ items: KnowledgeItemSummary[]; totalCount: number }>;
+  columns$: Observable<ProjectFieldRecord[]>;
+  sort$: Observable<SortState | null>;
   selectedLocalId$: Observable<string | null>;
   isDetailReadMode$: Observable<boolean>;
   isConfigured$: Observable<boolean>;
   onSelect: (item: KnowledgeItemSummary) => void;
+  onToggleSort: (key: SortKey, defaultDir: SortDir) => void;
   onLoadMore: () => void;
   onOpenSettings: () => void;
 }
@@ -19,8 +23,28 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
   let rootEl: HTMLElement | null = null;
   let observer: IntersectionObserver | null = null;
 
-  const rowsView$ = combineLatest([props.list$, props.selectedLocalId$, props.isDetailReadMode$, props.isConfigured$]).pipe(
-    map(([{ items, totalCount }, selectedId, isReadMode, isConfigured]) => {
+  function renderHeaderCell(cls: string, label: string, key: SortKey, defaultDir: SortDir, sort: SortState | null, dataType?: string) {
+    const active = sort?.key === key;
+    const ariaSort = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
+    return html`
+      <th class=${cls} data-type=${dataType ?? nothing} aria-sort=${ariaSort}>
+        <button
+          type="button"
+          class="sort-btn"
+          @click=${() => {
+            if (rootEl) rootEl.scrollTop = 0;
+            props.onToggleSort(key, defaultDir);
+          }}
+        >
+          <span class="th-lbl">${label}</span>
+          ${active ? html`<span class="sort-dir" aria-hidden="true">${sort.dir === "asc" ? "↑" : "↓"}</span>` : nothing}
+        </button>
+      </th>
+    `;
+  }
+
+  const rowsView$ = combineLatest([props.list$, props.columns$, props.sort$, props.selectedLocalId$, props.isDetailReadMode$, props.isConfigured$]).pipe(
+    map(([{ items, totalCount }, columns, sort, selectedId, isReadMode, isConfigured]) => {
       if (items.length === 0) {
         return html`
           <div class="empty-state">
@@ -44,17 +68,26 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
         <table>
           <thead>
             <tr>
-              <th class="col-num">#</th>
-              <th class="col-title">Title</th>
-              <th class="col-labels">Labels</th>
-              <th class="col-status">Status</th>
-              <th class="col-url">URL / DOI</th>
-              <th class="col-links">Links</th>
+              ${renderHeaderCell("col-num", "#", "num", "desc", sort)} ${renderHeaderCell("col-title", "Title", "title", "asc", sort)}
+              ${renderHeaderCell("col-labels", "Labels", "labels", "asc", sort)}
+              ${columns.map((col, i) =>
+                renderHeaderCell(
+                  `col-f${i}`,
+                  col.name,
+                  fieldKey(col.id),
+                  col.dataType === "NUMBER" || col.dataType === "DATE" ? "desc" : "asc",
+                  sort,
+                  col.dataType,
+                ),
+              )}
+              ${renderHeaderCell("col-links", "Links", "links", "desc", sort)}
             </tr>
           </thead>
           <tbody>
-            ${items.map(
-              (it, idx) => html`
+            ${items.map((it, idx) => {
+              const firstColVal = columns[0] ? formatFieldValue(it.fields[columns[0].id]) : "";
+              const compactMeta = [it.labels.join(", "), firstColVal].filter(Boolean).join(" · ") || "—";
+              return html`
                 <tr
                   data-local-id=${it.localId}
                   data-sync=${it.syncStatus}
@@ -65,15 +98,14 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
                   <td class="col-num">${formatNumCell(it)}</td>
                   <td class="col-title">
                     <span class="title-text">${it.title}</span>
-                    <span class="compact-meta">${it.labels.join(", ") || "—"} · ${it.status}</span>
+                    <span class="compact-meta">${compactMeta}</span>
                   </td>
                   <td class="col-labels">${it.labels.join(", ") || "—"}</td>
-                  <td class="col-status">${it.status}</td>
-                  <td class="col-url">${it.doi || it.link || "—"}</td>
+                  ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${formatFieldValue(it.fields[col.id]) || "—"}</td>`)}
                   <td class="col-links">${it.outgoingCount}↗ ${it.incomingCount}↙</td>
                 </tr>
-              `,
-            )}
+              `;
+            })}
           </tbody>
         </table>
         <div class="table-foot">

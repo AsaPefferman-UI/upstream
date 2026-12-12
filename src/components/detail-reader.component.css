@@ -1,5 +1,6 @@
 .detail-reader-component {
-  max-width: 74ch;
+  width: 100%;
+  padding: var(--s5);
   display: flex;
   flex-direction: column;
   gap: var(--s4);
@@ -324,7 +325,11 @@
 }
 
 @media (max-width: 768px) {
-  .detail-reader-component .mobile-back {
-    display: inline-flex;
+  .detail-reader-component {
+    padding: var(--s4);
+
+    & .mobile-back {
+      display: inline-flex;
+    }
   }
 }

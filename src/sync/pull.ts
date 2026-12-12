@@ -27,13 +27,8 @@ export interface PullSummary {
 
 export function formatWarmDeltaQuery(lastSyncIso: string, now = new Date()): string {
   const baseMs = Date.parse(lastSyncIso);
-  const effectiveMs = Number.isNaN(baseMs) ? now.getTime() : baseMs;
-  // 24-hour overlap absorbs UTC day-boundary edge cases; GitHub ProjectV2 query strictly expects YYYY-MM-DD
-  const d = new Date(effectiveMs - 24 * 60 * 60 * 1000);
-  const yyyy = d.getUTCFullYear();
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  return `updated:>=${yyyy}-${mm}-${dd}`;
+  const d = new Date((Number.isNaN(baseMs) ? now.getTime() : baseMs) - 24 * 60 * 60 * 1000);
+  return `updated:>=${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
 export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Promise<BootstrapData> {
@@ -51,7 +46,6 @@ export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Pro
     if (boot.repository) {
       meta.repo_id = boot.repository.id;
       meta.default_branch = boot.repository.defaultBranch;
-
       await tx.exec("DELETE FROM labels WHERE id NOT LIKE 'local:label:%'");
       for (const l of boot.repository.labels) {
         await tx.exec("DELETE FROM labels WHERE lower(name) = lower(?) AND id LIKE 'local:label:%'", [l.name]);
@@ -81,7 +75,14 @@ export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Pro
 
       await tx.exec("DELETE FROM project_views");
       for (const v of boot.project.views) {
-        await tx.exec("INSERT INTO project_views (id, number, name, layout, filter) VALUES (?, ?, ?, ?, ?)", [v.id, v.number, v.name, v.layout, v.filter]);
+        await tx.exec("INSERT INTO project_views (id, number, name, layout, filter, visible_field_ids_json) VALUES (?, ?, ?, ?, ?, ?)", [
+          v.id,
+          v.number,
+          v.name,
+          v.layout,
+          v.filter,
+          JSON.stringify(v.visibleFieldIds),
+        ]);
       }
     }
 
@@ -99,18 +100,16 @@ export async function applyRemoteItemsBatch(
 ): Promise<{ added: number; updated: number; conflicts: number }> {
   if (remoteItems.length === 0) return { added: 0, updated: 0, conflicts: 0 };
   const now = new Date().toISOString();
-
   let added = 0;
   let updated = 0;
   let conflicts = 0;
 
-  await db.transaction(["items", "item_labels", "item_links", "outbox"], async (tx) => {
+  await db.transaction(["items", "item_links", "item_urls", "outbox"], async (tx) => {
     for (const remote of remoteItems) {
       const existingRows = await tx.query<RawItemRow>("SELECT * FROM items WHERE project_item_id = ? OR (issue_id IS NOT NULL AND issue_id = ?) LIMIT 1", [
         remote.projectItemId,
         remote.issueId ?? "__none__",
       ]);
-      const existingRow = existingRows[0];
       const remoteMeta = {
         projectItemId: remote.projectItemId,
         fullDatabaseId: remote.fullDatabaseId,
@@ -122,7 +121,7 @@ export async function applyRemoteItemsBatch(
         remoteUpdatedAt: remote.remoteUpdatedAt,
       };
 
-      if (!existingRow) {
+      if (!existingRows[0]) {
         await insertItemRow(tx, remote.projectItemId, remote.snapshot, {
           ...remoteMeta,
           localUpdatedAt: remote.remoteUpdatedAt || now,
@@ -134,8 +133,7 @@ export async function applyRemoteItemsBatch(
         continue;
       }
 
-      const local = hydrateItem(existingRow);
-
+      const local = hydrateItem(existingRows[0]);
       if (local.dirtyFields.length === 0 && local.syncStatus === "synced") {
         const changed =
           local.remoteUpdatedAt !== remote.remoteUpdatedAt ||
@@ -157,16 +155,10 @@ export async function applyRemoteItemsBatch(
 
       if (local.syncStatus === "pending_create" && !local.baseSnapshot) continue;
 
-      const base = local.baseSnapshot ?? extractSnapshot(local);
-      const merge = threeWayMerge(base, extractSnapshot(local), remote.snapshot, local.dirtyFields);
-
+      const merge = threeWayMerge(local.baseSnapshot ?? extractSnapshot(local), extractSnapshot(local), remote.snapshot, local.dirtyFields);
       if (merge.conflicts.length > 0) {
         conflicts += 1;
-        await updateItemRow(tx, local.localId, merge.merged, {
-          ...remoteMeta,
-          conflictRemote: remote.snapshot,
-          syncStatus: "conflict",
-        });
+        await updateItemRow(tx, local.localId, merge.merged, { ...remoteMeta, conflictRemote: remote.snapshot, syncStatus: "conflict" });
         await tx.exec("UPDATE outbox SET status = 'blocked_conflict', updated_at = ? WHERE entity_local_id = ? AND status = 'queued'", [now, local.localId]);
       } else {
         await updateItemRow(tx, local.localId, merge.merged, {
@@ -200,65 +192,72 @@ async function pruneMissingRemoteIds(db: DatabasePort, validProjectItemIds: Read
   const toRemove = localSynced.filter((r) => !validProjectItemIds.has(r.project_item_id));
   if (toRemove.length === 0) return 0;
 
-  await db.transaction(["items", "item_labels", "item_links"], async (tx) => {
-    for (const r of toRemove) {
-      await tx.exec("DELETE FROM items WHERE local_id = ?", [r.local_id]);
-    }
+  await db.transaction(["items", "item_links", "item_urls"], async (tx) => {
+    for (const r of toRemove) await tx.exec("DELETE FROM items WHERE local_id = ?", [r.local_id]);
   });
   return toRemove.length;
 }
 
-export async function pullColdStreaming(db: DatabasePort, github: GitHubGateway, onProgress?: (p: PullProgress) => void): Promise<PullSummary> {
+async function streamPages(
+  db: DatabasePort,
+  fetchPage: (cursor: string | null) => Promise<{
+    items: RemoteMappedItem[];
+    totalCount: number;
+    hasNextPage: boolean;
+    endCursor: string | null;
+    rateLimitRemaining: number | null;
+  }>,
+  onProgress?: (p: PullProgress) => void,
+  seenIds?: Set<string>,
+): Promise<Omit<PullSummary, "removed">> {
   let cursor: string | null = null;
   let fetchedCount = 0;
   let totalCount = 0;
-  let totalAdded = 0;
-  let totalUpdated = 0;
-  let totalConflicts = 0;
+  let added = 0;
+  let updated = 0;
+  let conflicts = 0;
   let rateLimitRemaining: number | null = null;
-  const seenIds = new Set<string>();
 
   while (true) {
-    const page = await github.fetchColdItemsPage(cursor);
+    const page = await fetchPage(cursor);
     totalCount = page.totalCount;
-    if (page.rateLimit) rateLimitRemaining = page.rateLimit.remaining;
+    if (page.rateLimitRemaining != null) rateLimitRemaining = page.rateLimitRemaining;
+    if (seenIds) for (const item of page.items) seenIds.add(item.projectItemId);
 
-    for (const item of page.items) seenIds.add(item.projectItemId);
     const res = await applyRemoteItemsBatch(db, page.items);
     fetchedCount += page.items.length;
-    totalAdded += res.added;
-    totalUpdated += res.updated;
-    totalConflicts += res.conflicts;
+    added += res.added;
+    updated += res.updated;
+    conflicts += res.conflicts;
 
-    onProgress?.({
-      fetchedCount,
-      totalCount,
-      added: totalAdded,
-      updated: totalUpdated,
-      removed: 0,
-      conflicts: totalConflicts,
-      rateLimitRemaining,
-    });
-
+    onProgress?.({ fetchedCount, totalCount, added, updated, removed: 0, conflicts, rateLimitRemaining });
     if (!page.hasNextPage || !page.endCursor) break;
     cursor = page.endCursor;
   }
 
-  const removed = await pruneMissingRemoteIds(db, seenIds);
-  const now = new Date().toISOString();
-  await setSyncMeta(db, {
-    last_items_sync_at: now,
-    remote_total_count: String(totalCount),
-  });
+  return { added, updated, conflicts, totalCount, rateLimitRemaining };
+}
 
-  return {
-    added: totalAdded,
-    updated: totalUpdated,
-    removed,
-    conflicts: totalConflicts,
-    totalCount,
-    rateLimitRemaining,
-  };
+export async function pullColdStreaming(db: DatabasePort, github: GitHubGateway, onProgress?: (p: PullProgress) => void): Promise<PullSummary> {
+  const seenIds = new Set<string>();
+  const summary = await streamPages(
+    db,
+    async (cursor) => {
+      const p = await github.fetchColdItemsPage(cursor);
+      return {
+        items: p.items,
+        totalCount: p.totalCount,
+        hasNextPage: p.hasNextPage,
+        endCursor: p.endCursor,
+        rateLimitRemaining: p.rateLimit?.remaining ?? null,
+      };
+    },
+    onProgress,
+    seenIds,
+  );
+  const removed = await pruneMissingRemoteIds(db, seenIds);
+  await setSyncMeta(db, { last_items_sync_at: new Date().toISOString(), remote_total_count: String(summary.totalCount) });
+  return { ...summary, removed };
 }
 
 export async function pullWarmDelta(
@@ -268,44 +267,28 @@ export async function pullWarmDelta(
   onProgress?: (p: PullProgress) => void,
 ): Promise<PullSummary> {
   const deltaQuery = formatWarmDeltaQuery(lastItemsSyncAt);
-  let cursor: string | null = null;
-  let allTotalCount = 0;
-  let fetchedCount = 0;
-  let totalAdded = 0;
-  let totalUpdated = 0;
-  let totalConflicts = 0;
-  let rateLimitRemaining: number | null = null;
+  const summary = await streamPages(
+    db,
+    async (cursor) => {
+      const p = await github.fetchWarmDeltaPage(deltaQuery, cursor);
+      return {
+        items: p.items,
+        totalCount: p.allTotalCount,
+        hasNextPage: p.hasNextPage,
+        endCursor: p.endCursor,
+        rateLimitRemaining: p.rateLimit?.remaining ?? null,
+      };
+    },
+    onProgress,
+  );
 
-  while (true) {
-    const page = await github.fetchWarmDeltaPage(deltaQuery, cursor);
-    allTotalCount = page.allTotalCount;
-    if (page.rateLimit) rateLimitRemaining = page.rateLimit.remaining;
-
-    const res = await applyRemoteItemsBatch(db, page.items);
-    fetchedCount += page.items.length;
-    totalAdded += res.added;
-    totalUpdated += res.updated;
-    totalConflicts += res.conflicts;
-
-    onProgress?.({
-      fetchedCount,
-      totalCount: allTotalCount,
-      added: totalAdded,
-      updated: totalUpdated,
-      removed: 0,
-      conflicts: totalConflicts,
-      rateLimitRemaining,
-    });
-
-    if (!page.hasNextPage || !page.endCursor) break;
-    cursor = page.endCursor;
-  }
-
-  const localSyncedRows = await db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE project_item_id IS NOT NULL AND sync_status = 'synced'");
-  const localSyncedCount = Number(localSyncedRows[0]?.c ?? 0);
+  const localSyncedCount = Number(
+    (await db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE project_item_id IS NOT NULL AND sync_status = 'synced'"))[0]?.c ?? 0,
+  );
 
   let removed = 0;
-  if (allTotalCount < localSyncedCount) {
+  let rateLimitRemaining = summary.rateLimitRemaining;
+  if (summary.totalCount < localSyncedCount) {
     const validIds = new Set<string>();
     let idCursor: string | null = null;
     while (true) {
@@ -318,18 +301,6 @@ export async function pullWarmDelta(
     removed = await pruneMissingRemoteIds(db, validIds);
   }
 
-  const now = new Date().toISOString();
-  await setSyncMeta(db, {
-    last_items_sync_at: now,
-    remote_total_count: String(allTotalCount),
-  });
-
-  return {
-    added: totalAdded,
-    updated: totalUpdated,
-    removed,
-    conflicts: totalConflicts,
-    totalCount: allTotalCount,
-    rateLimitRemaining,
-  };
+  await setSyncMeta(db, { last_items_sync_at: new Date().toISOString(), remote_total_count: String(summary.totalCount) });
+  return { ...summary, removed, rateLimitRemaining };
 }

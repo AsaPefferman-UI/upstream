@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
-import sqlite3InitModule, { type Database, type SAHPoolUtil, type SqlValue } from "@sqlite.org/sqlite-wasm";
+import sqlite3InitModule, { type Database, type SAHPoolUtil, type Sqlite3Static, type SqlValue } from "@sqlite.org/sqlite-wasm";
 import type { SqlParam, SqlStatement, StorageBackend } from "./port";
-import { PRAGMAS_SQL, SCHEMA_SQL } from "./schema";
+import { PRAGMAS_SQL, SCHEMA_SQL, SCHEMA_VERSION } from "./schema";
 
 const LOCK_NAME = "catch-sqlite-opfs-lock";
 const CHANNEL_NAME = "catch-sqlite-lock-control";
@@ -13,8 +13,12 @@ type WorkerRequest =
   | { id: number; type: "query"; sql: string; params?: readonly SqlParam[] }
   | { id: number; type: "exec"; sql: string; params?: readonly SqlParam[] }
   | { id: number; type: "batch"; statements: readonly SqlStatement[] }
+  | { id: number; type: "export" }
+  | { id: number; type: "vacuum" }
+  | { id: number; type: "reset" }
   | { id: number; type: "close" };
 
+let sqlite3Ref: Sqlite3Static | null = null;
 let db: Database | null = null;
 let poolUtil: SAHPoolUtil | null = null;
 let releaseLock: (() => void) | null = null;
@@ -32,47 +36,107 @@ channel?.addEventListener("message", (event) => {
   }
 });
 
-function closeDatabase(): void {
-  if (db) {
-    try {
-      db.close();
-    } catch {
-      // Ignore close error
-    }
-    db = null;
+function closeDbHandle(): void {
+  if (!db) return;
+  try {
+    db.close();
+  } catch {
+    // Ignore close error
   }
+  db = null;
+}
+
+function closeDatabase(): void {
+  closeDbHandle();
   if (poolUtil) {
     try {
       poolUtil.pauseVfs();
     } catch {
-      // Ignore VFS pause error
+      // Ignore pause error
     }
-    poolUtil = null;
   }
 }
 
-async function openDatabase(): Promise<StorageBackend> {
-  const sqlite3 = await sqlite3InitModule();
+async function openRawHandle(): Promise<StorageBackend> {
+  if (!sqlite3Ref) sqlite3Ref = await sqlite3InitModule();
   try {
-    poolUtil = await sqlite3.installOpfsSAHPoolVfs({
-      directory: "/catch-db",
-      initialCapacity: 6,
-      preserveOnInitFailure: true,
-    });
+    if (!poolUtil) {
+      poolUtil = await sqlite3Ref.installOpfsSAHPoolVfs({
+        directory: "/catch-db",
+        initialCapacity: 6,
+        preserveOnInitFailure: true,
+      });
+    } else if (poolUtil.isPaused()) {
+      await poolUtil.unpauseVfs();
+    }
     db = new poolUtil.OpfsSAHPoolDb(DB_FILE);
     storageBackend = "opfs-sahpool";
   } catch {
-    db = new sqlite3.oo1.DB(":memory:", "ct");
+    db = new sqlite3Ref.oo1.DB(":memory:", "ct");
     storageBackend = "memory";
   }
-  db.exec(PRAGMAS_SQL);
-  db.exec(SCHEMA_SQL);
   return storageBackend;
 }
 
-function acquireAndOpen(waitForLock: boolean): Promise<{ ok: boolean; backend?: StorageBackend }> {
+function applyFreshSchema(database: Database): void {
+  database.exec(PRAGMAS_SQL);
+  database.exec(SCHEMA_SQL);
+  database.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
+}
+
+async function wipeAndReopen(): Promise<StorageBackend> {
+  closeDbHandle();
+  if (poolUtil) {
+    if (poolUtil.isPaused()) await poolUtil.unpauseVfs();
+    await poolUtil.wipeFiles();
+  }
+  const backend = await openRawHandle();
+  applyFreshSchema(db!);
+  return backend;
+}
+
+async function openAndVerifyDatabase(): Promise<{ backend: StorageBackend; schemaError?: string }> {
+  const backend = await openRawHandle();
+  try {
+    const version = Number(db!.selectValue("PRAGMA user_version") ?? 0);
+    const hasItems = Number(db!.selectValue("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='items'") ?? 0) > 0;
+
+    if (version === 0 && !hasItems) {
+      applyFreshSchema(db!);
+      return { backend };
+    }
+
+    if (version !== SCHEMA_VERSION) {
+      let pendingOutbox = 0;
+      try {
+        pendingOutbox = Number(db!.selectValue("SELECT COUNT(*) FROM outbox") ?? 0);
+      } catch {
+        pendingOutbox = 0;
+      }
+      if (pendingOutbox === 0) {
+        return { backend: await wipeAndReopen() };
+      }
+      return {
+        backend,
+        schemaError: `Local DB schema v${version} differs from app schema v${SCHEMA_VERSION} with ${pendingOutbox} queued outbox item(s). Export or Reset & Re-sync in Settings.`,
+      };
+    }
+
+    // Verify expected schema is readable (catches corrupted files without hanging)
+    db!.exec(PRAGMAS_SQL);
+    db!.selectValue("SELECT fields_json FROM items LIMIT 1");
+    return { backend };
+  } catch (err) {
+    return {
+      backend,
+      schemaError: `Local DB schema needs reset: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+function acquireAndOpen(waitForLock: boolean): Promise<{ ok: boolean; backend?: StorageBackend; schemaError?: string }> {
   if (!navigator.locks) {
-    return openDatabase().then((backend) => ({ ok: true, backend }));
+    return openAndVerifyDatabase().then((res) => ({ ok: true, ...res }));
   }
 
   return new Promise((resolve, reject) => {
@@ -83,11 +147,11 @@ function acquireAndOpen(waitForLock: boolean): Promise<{ ok: boolean; backend?: 
           return;
         }
         try {
-          const backend = await openDatabase();
-          const holdPromise = new Promise<void>((res) => {
-            releaseLock = res;
+          const res = await openAndVerifyDatabase();
+          const holdPromise = new Promise<void>((done) => {
+            releaseLock = done;
           });
-          resolve({ ok: true, backend });
+          resolve({ ok: true, ...res });
           await holdPromise;
         } catch (err) {
           reject(err);
@@ -105,25 +169,16 @@ function bindParams(params?: readonly SqlParam[]): SqlValue[] | undefined {
 function runQuery(sql: string, params?: readonly SqlParam[]): Record<string, SqlValue>[] {
   if (!db) throw new Error("SQLite database is not open");
   const rows: Record<string, SqlValue>[] = [];
-  db.exec({
-    sql,
-    bind: bindParams(params),
-    rowMode: "object",
-    resultRows: rows,
-  });
+  db.exec({ sql, bind: bindParams(params), rowMode: "object", resultRows: rows });
   return rows;
 }
 
 function runExec(sql: string, params?: readonly SqlParam[]): { changes: number; lastInsertRowid: number } {
   if (!db) throw new Error("SQLite database is not open");
-  db.exec({
-    sql,
-    bind: bindParams(params),
-  });
-  const lastRow = db.selectValue("SELECT last_insert_rowid()");
+  db.exec({ sql, bind: bindParams(params) });
   return {
     changes: db.changes(),
-    lastInsertRowid: Number(lastRow ?? 0),
+    lastInsertRowid: Number(db.selectValue("SELECT last_insert_rowid()") ?? 0),
   };
 }
 
@@ -133,36 +188,28 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     switch (msg.type) {
       case "init": {
         const res = await acquireAndOpen(false);
-        if (!res.ok) {
-          self.postMessage({ id: msg.id, ok: true, result: { locked: true } });
-        } else {
-          self.postMessage({ id: msg.id, ok: true, result: { locked: false, backend: res.backend } });
-        }
+        self.postMessage({ id: msg.id, ok: true, result: res.ok ? { locked: false, backend: res.backend, schemaError: res.schemaError } : { locked: true } });
         return;
       }
       case "takeover": {
         channel?.postMessage({ type: "release-lock", from: tabId });
         const res = await acquireAndOpen(true);
-        self.postMessage({ id: msg.id, ok: true, result: { locked: !res.ok, backend: res.backend } });
+        self.postMessage({ id: msg.id, ok: true, result: { locked: !res.ok, backend: res.backend, schemaError: res.schemaError } });
         return;
       }
       case "query": {
-        const rows = runQuery(msg.sql, msg.params);
-        self.postMessage({ id: msg.id, ok: true, result: rows });
+        self.postMessage({ id: msg.id, ok: true, result: runQuery(msg.sql, msg.params) });
         return;
       }
       case "exec": {
-        const result = runExec(msg.sql, msg.params);
-        self.postMessage({ id: msg.id, ok: true, result });
+        self.postMessage({ id: msg.id, ok: true, result: runExec(msg.sql, msg.params) });
         return;
       }
       case "batch": {
         if (!db) throw new Error("SQLite database is not open");
         db.exec("BEGIN IMMEDIATE");
         try {
-          for (const st of msg.statements) {
-            runExec(st.sql, st.params);
-          }
+          for (const st of msg.statements) runExec(st.sql, st.params);
           db.exec("COMMIT");
         } catch (err) {
           try {
@@ -175,6 +222,23 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({ id: msg.id, ok: true, result: null });
         return;
       }
+      case "export": {
+        if (!db || !sqlite3Ref) throw new Error("SQLite database is not open");
+        const bytes = sqlite3Ref.capi.sqlite3_js_db_export(db);
+        self.postMessage({ id: msg.id, ok: true, result: bytes }, [bytes.buffer]);
+        return;
+      }
+      case "vacuum": {
+        if (!db) throw new Error("SQLite database is not open");
+        db.exec("INSERT INTO items_fts(items_fts) VALUES('optimize'); VACUUM;");
+        self.postMessage({ id: msg.id, ok: true, result: null });
+        return;
+      }
+      case "reset": {
+        const backend = await wipeAndReopen();
+        self.postMessage({ id: msg.id, ok: true, result: { backend } });
+        return;
+      }
       case "close": {
         closeDatabase();
         releaseLock?.();
@@ -184,10 +248,6 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
     }
   } catch (err) {
-    self.postMessage({
-      id: msg.id,
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-    });
+    self.postMessage({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 };

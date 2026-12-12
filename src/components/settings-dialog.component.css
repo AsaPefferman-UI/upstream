@@ -45,4 +45,35 @@
       color: var(--fg);
     }
   }
+
+  & .dev-section {
+    margin-top: var(--s4);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+
+    & .dev-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: var(--s2);
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-muted);
+
+      & .dev-title {
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+    }
+
+    & .dev-msg {
+      font-family: var(--font-mono);
+      font-size: var(--xs);
+      color: var(--fg-muted);
+    }
+  }
 }

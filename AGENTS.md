@@ -1,8 +1,9 @@
 - Never start/run dev server for user. To verify your code, just `npm run check`. It will cover format, build, and test.
-- Follow [Coding Guide](./docs/agents/coding.instructions.md) for implementing code.
-- Follow [Components Guide](./docs/agents/component.instructions.md) for implementing UI components.
-- Follow [Style Guide](./docs/agents/style.instructions.md) for implementing CSS.
-- At the end of each round of implementation, make sure to refactor the code
-  - Keep systems decoupled, so future change only touches minimum surface
-  - Remove one of hacks, if something is repeating, refactor them into shared area.
-  - Avoid kitchen sink "utils", "helpers". Co-locate one-off code with their nearest system.
+- Follow [Coding Guide](./docs/agent-instructions/coding.instructions.md) for implementing code.
+- Follow [Components Guide](./docs/agent-instructions/component.instructions.md) for implementing UI components.
+- Follow [Style Guide](./docs/agent-instructions/style.instructions.md) for implementing CSS.
+- Refactor ruthlessly after every implementation round to keep code as simple as possible without bloating:
+  - Before and after implementing, ask whether the goal can be achieved by deleting or boldly replacing existing code instead of adding more code.
+  - Keep systems decoupled so future changes touch minimum surface.
+  - Eliminate dead code, redundant state, and one-off hacks; extract repeating logic only when genuinely shared.
+  - Avoid kitchen-sink "utils" or "helpers" — co-locate one-off code with its nearest system.

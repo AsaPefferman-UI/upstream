@@ -1,7 +1,5 @@
 import { BehaviorSubject, combineLatest, filter, from, map, type Observable, shareReplay, startWith, switchMap } from "rxjs";
-import { liveQuery$ } from "../db/live-query";
 import {
-  clearWorkspaceData,
   createLocalItem,
   createLocalLabel,
   resolveItemConflict,
@@ -10,23 +8,22 @@ import {
   updateLocalItem,
   type ConflictResolution,
 } from "../db/mutations";
-import type { DatabasePort, DbLockState, StorageBackend } from "../db/port";
+import type { DatabasePort, DbLockState, StorageBackend, TableName } from "../db/port";
 import {
   findPotentialDuplicates,
   getBacklinks,
   getItemByIssueNumber,
   getItemByLocalId,
+  getLabels,
   getOutboxJobs,
   getProjectFields,
   getProjectViews,
   getSyncMeta,
-  queryItemList,
-  queryViewCounts,
+  queryAllItems,
   searchItemsFts,
   type DuplicateMatchResult,
 } from "../db/queries";
 import { createWorkerSqliteDb } from "../db/worker-db";
-import { CATEGORY_LIST } from "../domain/categories";
 import type {
   ItemDraft,
   ItemSnapshot,
@@ -55,22 +52,19 @@ export interface AppRuntime {
   readonly config$: Observable<GitHubConfig>;
   readonly syncStatus$: Observable<SyncStatus>;
   readonly lockState$: Observable<DbLockState>;
+  readonly schemaError$: Observable<string>;
   readonly storageBackend$: Observable<StorageBackend>;
+  readonly allItems$: Observable<KnowledgeItemSummary[]>;
   readonly labels$: Observable<LabelRecord[]>;
   readonly fields$: Observable<ProjectFieldRecord[]>;
   readonly views$: Observable<ProjectViewRecord[]>;
-  readonly viewCounts$: Observable<Record<string, number>>;
   readonly projectUrl$: Observable<string>;
   readonly outboxJobs$: Observable<OutboxRecord[]>;
   getConfig(): GitHubConfig;
-  queryList$(filter$: Observable<{ viewLabel: string; statusFilter: string; limit: number }>): Observable<{
-    items: KnowledgeItemSummary[];
-    totalCount: number;
-  }>;
   watchItem$(localId$: Observable<string | null>): Observable<KnowledgeItem | null>;
   watchBacklinks$(item$: Observable<KnowledgeItem | null>): Observable<{ outgoing: KnowledgeItem[]; incoming: KnowledgeItem[] }>;
   searchFts(query: string, limit?: number): Promise<KnowledgeItem[]>;
-  findDuplicates(input: { url?: string; doi?: string; title?: string; body?: string; excludeLocalId?: string }): Promise<DuplicateMatchResult>;
+  findDuplicates(input: { texts?: readonly string[]; title?: string; excludeLocalId?: string }): Promise<DuplicateMatchResult>;
   getItemByNumber(num: number): Promise<KnowledgeItem | null>;
   getItemById(localId: string): Promise<KnowledgeItem | null>;
   createItem(draft: ItemDraft): Promise<KnowledgeItem>;
@@ -87,18 +81,14 @@ export interface AppRuntime {
   setOfflineSimulation(offline: boolean): Promise<void>;
   setAutoSyncPaused(paused: boolean): Promise<void>;
   takeOverLock(): Promise<void>;
+  getDbStats(): Promise<{ byteSize: number; freeBytes: number; itemCount: number }>;
+  exportDatabase(): Promise<Uint8Array>;
+  cleanDatabase(): Promise<void>;
+  forceResetDatabase(): Promise<void>;
 }
-
-const VIEW_TABS = ["ALL", ...CATEGORY_LIST] as const;
 
 let singleton: AppRuntime | null = null;
-
-export function getAppRuntime(): AppRuntime {
-  if (!singleton) {
-    singleton = createAppRuntime();
-  }
-  return singleton;
-}
+export const getAppRuntime = (): AppRuntime => (singleton ??= createAppRuntime());
 
 function createAppRuntime(): AppRuntime {
   const db = createWorkerSqliteDb();
@@ -124,67 +114,36 @@ function createAppRuntime(): AppRuntime {
   const mediaResolver = createMediaUrlResolver(db, mediaStore, getGateway);
   const syncEngine = createSyncEngine({ db, mediaStore, getGateway });
 
-  // Wait for SQLite worker ready before starting background sync
-  db.lockState$.pipe(filter((s) => s === "ready")).subscribe(() => {
-    void syncEngine.start();
-  });
+  db.lockState$.pipe(filter((s) => s === "ready")).subscribe(() => void syncEngine.start());
 
-  // Wire browser online / visibility triggers
   if (typeof window !== "undefined") {
     window.addEventListener("online", () => void syncEngine.handleReconnect());
     window.addEventListener("offline", () => void syncEngine.refreshCounts());
   }
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        void syncEngine.handleVisibilityVisible();
-      }
+      if (document.visibilityState === "visible") void syncEngine.handleVisibilityVisible();
     });
   }
 
-  const labels$ = liveQuery$<{ id: string; name: string; color: string; description: string }>(
-    db,
-    ["labels"],
-    "SELECT id, name, color, description FROM labels ORDER BY name COLLATE NOCASE ASC",
-  );
+  const tick = (tables: readonly TableName[]) =>
+    db.tableChanges$.pipe(
+      filter((changed) => changed.some((t) => tables.includes(t))),
+      startWith(null),
+    );
 
-  const fields$ = db.tableChanges$.pipe(
-    filter((t) => t.includes("project_fields")),
-    startWith(null),
-    switchMap(() => from(getProjectFields(db))),
-    shareReplay({ bufferSize: 1, refCount: true }),
-  );
+  const watch = <T>(tables: readonly TableName[], load: () => Promise<T>): Observable<T> =>
+    tick(tables).pipe(
+      switchMap(() => from(load())),
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
 
-  const views$ = db.tableChanges$.pipe(
-    filter((t) => t.includes("project_views")),
-    startWith(null),
-    switchMap(() => from(getProjectViews(db))),
-    shareReplay({ bufferSize: 1, refCount: true }),
-  );
-
-  const viewCounts$ = db.tableChanges$.pipe(
-    filter((t) => t.includes("items") || t.includes("item_labels")),
-    startWith(null),
-    switchMap(() => from(queryViewCounts(db, VIEW_TABS))),
-    shareReplay({ bufferSize: 1, refCount: true }),
-  );
-
-  const projectUrl$ = db.tableChanges$.pipe(
-    filter((t) => t.includes("sync_meta")),
-    startWith(null),
-    switchMap(() => from(getSyncMeta(db, "project_url"))),
+  const projectUrl$ = watch(["sync_meta"], () => getSyncMeta(db, "project_url")).pipe(
     map((url) => {
       if (url) return url;
       const cfg = config$.value;
-      return `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}`;
+      return cfg.owner && cfg.projectNumber > 0 ? `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}` : "https://github.com";
     }),
-    shareReplay({ bufferSize: 1, refCount: true }),
-  );
-
-  const outboxJobs$ = db.tableChanges$.pipe(
-    filter((t) => t.includes("outbox")),
-    startWith(null),
-    switchMap(() => from(getOutboxJobs(db))),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
@@ -196,47 +155,27 @@ function createAppRuntime(): AppRuntime {
     config$: config$.asObservable(),
     syncStatus$: syncEngine.status$,
     lockState$: db.lockState$,
+    schemaError$: db.schemaError$,
     storageBackend$: db.storageBackend$,
-    labels$,
-    fields$,
-    views$,
-    viewCounts$,
+    allItems$: watch(["items", "item_links"], () => queryAllItems(db)),
+    labels$: watch(["labels"], () => getLabels(db)),
+    fields$: watch(["project_fields"], () => getProjectFields(db)),
+    views$: watch(["project_views"], () => getProjectViews(db)),
     projectUrl$,
-    outboxJobs$,
+    outboxJobs$: watch(["outbox"], () => getOutboxJobs(db)),
     getConfig: () => config$.value,
 
-    queryList$(filter$) {
-      const tick$ = db.tableChanges$.pipe(
-        filter((t) => t.includes("items") || t.includes("item_labels") || t.includes("item_links")),
-        startWith(null),
-      );
-      return combineLatest([filter$, tick$]).pipe(
-        switchMap(([f]) => from(queryItemList(db, f))),
-        shareReplay({ bufferSize: 1, refCount: true }),
-      );
-    },
-
-    watchItem$(localId$) {
-      const tick$ = db.tableChanges$.pipe(
-        filter((t) => t.includes("items") || t.includes("item_labels") || t.includes("item_links")),
-        startWith(null),
-      );
-      return combineLatest([localId$, tick$]).pipe(
+    watchItem$: (localId$) =>
+      combineLatest([localId$, tick(["items", "item_links"])]).pipe(
         switchMap(([id]) => (id ? from(getItemByLocalId(db, id)) : from([null]))),
         shareReplay({ bufferSize: 1, refCount: true }),
-      );
-    },
+      ),
 
-    watchBacklinks$(item$) {
-      const tick$ = db.tableChanges$.pipe(
-        filter((t) => t.includes("items") || t.includes("item_links")),
-        startWith(null),
-      );
-      return combineLatest([item$, tick$]).pipe(
+    watchBacklinks$: (item$) =>
+      combineLatest([item$, tick(["items", "item_links"])]).pipe(
         switchMap(([item]) => (item ? from(getBacklinks(db, item)) : from([{ outgoing: [], incoming: [] }]))),
         shareReplay({ bufferSize: 1, refCount: true }),
-      );
-    },
+      ),
 
     searchFts: (query, limit = 8) => searchItemsFts(db, query, limit),
     findDuplicates: (input) => findPotentialDuplicates(db, input),
@@ -262,17 +201,14 @@ function createAppRuntime(): AppRuntime {
     },
 
     async attachImage(file) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const asset = await saveLocalMedia(db, mediaStore, bytes, file.type || "image/png");
+      const asset = await saveLocalMedia(db, mediaStore, new Uint8Array(await file.arrayBuffer()), file.type || "image/png");
       syncEngine.schedulePush();
       return asset;
     },
 
     async resolveConflict(localId, resolution) {
       const item = await resolveItemConflict(db, localId, resolution);
-      if (item.syncStatus === "pending_update") {
-        syncEngine.schedulePush();
-      }
+      if (item.syncStatus === "pending_update") syncEngine.schedulePush();
       return item;
     },
 
@@ -294,37 +230,24 @@ function createAppRuntime(): AppRuntime {
       cachedGateway = null;
       config$.next(next);
       if (targetChanged) {
-        await clearWorkspaceData(db);
+        await db.resetDatabase();
+        await mediaStore.clear();
+        mediaResolver.revokeAll();
       }
-      if (isConfigReady(next)) {
-        await syncEngine.syncNow({ forceFullCold: targetChanged });
-      }
+      if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: targetChanged });
     },
 
     disconnectToken() {
-      const next = clearGitHubToken();
       cachedGateway = null;
-      config$.next(next);
+      config$.next(clearGitHubToken());
     },
 
     async testPermissions(candidate) {
-      if (!isConfigReady(candidate)) {
-        return {
-          ok: false,
-          summary: "Enter PAT, owner, repo, and project number first.",
-          details: [],
-        };
-      }
+      if (!isConfigReady(candidate)) return { ok: false, summary: "Enter PAT, owner, repo, and project number first.", details: [] };
       try {
-        const client = createGitHubClient(candidate);
-        const boot = await client.bootstrap();
-        return validateBootstrapPermissions(boot);
+        return validateBootstrapPermissions(await createGitHubClient(candidate).bootstrap());
       } catch (err) {
-        return {
-          ok: false,
-          summary: err instanceof Error ? err.message : String(err),
-          details: [],
-        };
+        return { ok: false, summary: err instanceof Error ? err.message : String(err), details: [] };
       }
     },
 
@@ -333,6 +256,27 @@ function createAppRuntime(): AppRuntime {
     setAutoSyncPaused: (paused) => syncEngine.setAutoSyncPaused(paused),
     takeOverLock: async () => {
       await db.takeOverLock?.();
+    },
+
+    async getDbStats() {
+      const [sizes, countRows] = await Promise.all([
+        db.query<{ byteSize: number; freeBytes: number }>(
+          "SELECT (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size) AS byteSize, (SELECT freelist_count FROM pragma_freelist_count) * (SELECT page_size FROM pragma_page_size) AS freeBytes",
+        ),
+        db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items"),
+      ]);
+      return { byteSize: Number(sizes[0]?.byteSize ?? 0), freeBytes: Number(sizes[0]?.freeBytes ?? 0), itemCount: Number(countRows[0]?.c ?? 0) };
+    },
+
+    exportDatabase: () => db.exportBytes(),
+    cleanDatabase: () => db.vacuum(),
+
+    async forceResetDatabase() {
+      await db.resetDatabase();
+      await mediaStore.clear();
+      mediaResolver.revokeAll();
+      await syncEngine.refreshCounts();
+      if (isConfigReady(config$.value)) await syncEngine.syncNow({ forceFullCold: true });
     },
   };
 }

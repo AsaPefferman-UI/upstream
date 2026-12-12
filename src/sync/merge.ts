@@ -1,4 +1,4 @@
-import { extractSnapshot, isSnapshotFieldEqual, MERGEABLE_FIELDS, type ItemSnapshot, type MergeableField } from "../domain/item";
+import { allMergeKeys, extractSnapshot, getSnapshotValue, isSameValue, setSnapshotValue, type ItemSnapshot, type MergeableField } from "../domain/item";
 
 export interface FieldConflict {
   field: MergeableField;
@@ -14,11 +14,8 @@ export interface ThreeWayMergeResult {
   conflicts: FieldConflict[];
 }
 
-function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const sa = [...a].sort();
-  const sb = [...b].sort();
-  return sa.every((v, i) => v === sb[i]);
+function asStringArray(val: unknown): string[] {
+  return Array.isArray(val) ? (val as string[]) : [];
 }
 
 function mergeStringSet(base: readonly string[], local: readonly string[], remote: readonly string[]): string[] {
@@ -29,39 +26,10 @@ function mergeStringSet(base: readonly string[], local: readonly string[], remot
 
   const result = new Set<string>();
   for (const r of remote) {
-    if (!removedLocally.has(r)) {
-      result.add(r);
-    }
+    if (!removedLocally.has(r)) result.add(r);
   }
-  for (const a of addedLocally) {
-    result.add(a);
-  }
+  for (const a of addedLocally) result.add(a);
   return [...result];
-}
-
-function assignField(target: ItemSnapshot, field: MergeableField, value: unknown): void {
-  switch (field) {
-    case "title":
-    case "body":
-    case "status":
-    case "size":
-    case "doi":
-    case "published_on":
-    case "link":
-      target[field] = String(value ?? "");
-      return;
-    case "state":
-      target.state = value === "CLOSED" ? "CLOSED" : "OPEN";
-      return;
-    case "mission":
-    case "creative":
-      target[field] = typeof value === "number" ? value : null;
-      return;
-    case "labels":
-    case "domains":
-      target[field] = Array.isArray(value) ? [...(value as string[])] : [];
-      return;
-  }
 }
 
 export function threeWayMerge(base: ItemSnapshot, local: ItemSnapshot, remote: ItemSnapshot, dirtyFields: readonly MergeableField[]): ThreeWayMergeResult {
@@ -71,48 +39,45 @@ export function threeWayMerge(base: ItemSnapshot, local: ItemSnapshot, remote: I
   const autoMergedFields: MergeableField[] = [];
   const conflicts: FieldConflict[] = [];
 
-  for (const field of MERGEABLE_FIELDS) {
-    const localDirty = dirty.has(field) && !isSnapshotFieldEqual(field, local, base);
-    const remoteChanged = !isSnapshotFieldEqual(field, remote, base);
+  for (const key of allMergeKeys(base, local, remote)) {
+    const baseVal = getSnapshotValue(base, key);
+    const localVal = getSnapshotValue(local, key);
+    const remoteVal = getSnapshotValue(remote, key);
+
+    const localDirty = dirty.has(key) && !isSameValue(localVal, baseVal);
+    const remoteChanged = !isSameValue(remoteVal, baseVal);
 
     if (!localDirty) {
       if (remoteChanged) {
-        assignField(merged, field, remote[field]);
-        autoMergedFields.push(field);
+        setSnapshotValue(merged, key, remoteVal);
+        autoMergedFields.push(key);
       }
       continue;
     }
 
     if (!remoteChanged) {
-      fieldsToPush.push(field);
+      fieldsToPush.push(key);
       continue;
     }
 
-    if (isSnapshotFieldEqual(field, local, remote)) {
-      // Both converged to the exact same value -> resolved with zero push
-      assignField(merged, field, remote[field]);
-      autoMergedFields.push(field);
+    if (isSameValue(localVal, remoteVal)) {
+      setSnapshotValue(merged, key, remoteVal);
+      autoMergedFields.push(key);
       continue;
     }
 
-    // Both modified differently: set-valued fields merge cleanly via 3-way set union
-    if (field === "labels" || field === "domains") {
-      const combined = mergeStringSet(base[field], local[field], remote[field]);
-      assignField(merged, field, combined);
-      autoMergedFields.push(field);
-      if (!sameStringSet(combined, remote[field])) {
-        fieldsToPush.push(field);
+    // Set-valued fields (labels or any MULTI_SELECT custom field) merge cleanly via 3-way set union
+    if (key === "labels" || Array.isArray(baseVal) || Array.isArray(localVal) || Array.isArray(remoteVal)) {
+      const combined = mergeStringSet(asStringArray(baseVal), asStringArray(localVal), asStringArray(remoteVal));
+      setSnapshotValue(merged, key, combined);
+      autoMergedFields.push(key);
+      if (!isSameValue(combined, asStringArray(remoteVal))) {
+        fieldsToPush.push(key);
       }
       continue;
     }
 
-    // True scalar/text collision -> keep local value in merged and surface conflict
-    conflicts.push({
-      field,
-      base: base[field],
-      local: local[field],
-      remote: remote[field],
-    });
+    conflicts.push({ field: key, base: baseVal, local: localVal, remote: remoteVal });
   }
 
   return { merged, fieldsToPush, autoMergedFields, conflicts };

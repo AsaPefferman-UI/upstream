@@ -1,7 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
-import { BehaviorSubject, map, Observable, Subject, switchMap, tap } from "rxjs";
-import type { KnowledgeItem, SyncStatus } from "../domain/item";
+import { repeat } from "lit/directives/repeat.js";
+import { BehaviorSubject, combineLatest, map, Observable, Subject, switchMap, tap } from "rxjs";
+import { formatFieldValue, type KnowledgeItem, type SyncStatus } from "../domain/item";
 import { escapeRegExp, normalizeUrlForDedup } from "../domain/text";
 import { component, observe, supportsCommandFor, withEffect } from "../ui-kit";
 import "./topbar.component.css";
@@ -9,6 +10,11 @@ import "./topbar.component.css";
 type QuickOption =
   | { kind: "create"; query: string; label: string; sub: string; meta: string }
   | { kind: "item"; item: KnowledgeItem; isExact: boolean; tokens: string[] };
+
+interface QuickListState {
+  opts: QuickOption[];
+  activeIdx: number;
+}
 
 export interface TopbarProps {
   syncStatus$: Observable<SyncStatus>;
@@ -23,12 +29,15 @@ export interface TopbarProps {
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
+function optionKey(opt: QuickOption): string {
+  return opt.kind === "create" ? "__create__" : opt.item.localId;
+}
+
 function highlightFragments(text: string, tokens: readonly string[]): Array<string | TemplateResult> {
-  const valid = tokens.filter((t) => t.length >= 2);
+  const valid = [...new Set(tokens.filter((t) => t.length >= 2))].sort((a, b) => b.length - a.length);
   if (!valid.length || !text) return [text];
   const re = new RegExp(`(${valid.map(escapeRegExp).join("|")})`, "ig");
-  const parts = text.split(re);
-  return parts.map((part, idx) => (idx % 2 === 1 ? html`<mark>${part}</mark>` : part));
+  return text.split(re).map((part, idx) => (idx % 2 === 1 ? html`<mark>${part}</mark>` : part));
 }
 
 function formatSyncTrigger(status: SyncStatus, configured: boolean): { state: string; label: string } {
@@ -54,8 +63,7 @@ function formatSyncTrigger(status: SyncStatus, configured: boolean): { state: st
   if (status.phase === "pulling_items" || status.incoming.active) {
     const total = status.incoming.totalCount;
     const fetched = status.incoming.fetchedCount;
-    const label = total > 0 ? `↓ ${fetched}/${total} pulling…` : "↓ pulling…";
-    return { state: "syncing", label };
+    return { state: "syncing", label: total > 0 ? `↓ ${fetched}/${total} pulling…` : "↓ pulling…" };
   }
   if (status.phase === "pushing" || status.outgoing.total > 0) {
     return { state: "syncing", label: `↑${status.outgoing.total} syncing…` };
@@ -67,13 +75,14 @@ function formatSyncTrigger(status: SyncStatus, configured: boolean): { state: st
 }
 
 export const TopbarComponent = component((props: TopbarProps) => {
-  const query$ = new BehaviorSubject<string>("");
   const menuOpen$ = new BehaviorSubject<boolean>(false);
-  const options$ = new BehaviorSubject<QuickOption[]>([]);
-  const activeIdx$ = new BehaviorSubject<number>(0);
+  const listState$ = new BehaviorSubject<QuickListState>({ opts: [], activeIdx: 0 });
   const statusText$ = new BehaviorSubject<string>("Recent");
   const refresh$ = new Subject<void>();
 
+  let currentQuery = "";
+  let renderedQuery: string | null = null;
+  let inFlightSearch: Promise<void> | null = null;
   let inputEl: HTMLInputElement | null = null;
   let wrapEl: HTMLElement | null = null;
   let menuEl: HTMLElement | null = null;
@@ -110,14 +119,22 @@ export const TopbarComponent = component((props: TopbarProps) => {
     menuOpen$.next(false);
   }
 
+  function setActiveIdx(idx: number): void {
+    const cur = listState$.value;
+    if (idx === cur.activeIdx || idx < 0 || idx >= cur.opts.length) return;
+    listState$.next({ opts: cur.opts, activeIdx: idx });
+  }
+
   function executeOption(opt: QuickOption | undefined): void {
     if (!opt) return;
     hideMenu();
     if (opt.kind === "item") {
       props.onSelectItem(opt.item);
     } else {
-      const latestQuery = query$.value.trim();
-      query$.next("");
+      const latestQuery = currentQuery.trim();
+      currentQuery = "";
+      renderedQuery = null;
+      if (inputEl) inputEl.value = "";
       props.onStartCreate(latestQuery || opt.query);
     }
   }
@@ -129,46 +146,53 @@ export const TopbarComponent = component((props: TopbarProps) => {
       label: raw ? `Create "${raw.slice(0, 56)}${raw.length > 56 ? "…" : ""}"` : "Create new item…",
       sub: exactDup
         ? `Already exists in ${exactDup.issueNumber != null ? `#${exactDup.issueNumber}` : "Draft"}`
-        : "Classifies category, suggests labels & fields",
+        : "Pre-fills active view constraints & URL fields",
       meta: "NEW →",
     };
   }
 
+  async function runSearch(): Promise<void> {
+    const raw = currentQuery.trim();
+    const t0 = performance.now();
+    const hits = await props.searchFts(raw, 6);
+    if (raw !== currentQuery.trim()) return;
+    const elapsed = (performance.now() - t0).toFixed(1);
+
+    const normRaw = raw ? normalizeUrlForDedup(raw) : "";
+    const lowerRaw = raw.toLowerCase();
+    const exactDup = normRaw
+      ? hits.find(
+          (it) =>
+            it.body.toLowerCase().includes(lowerRaw) ||
+            Object.values(it.fields).some((v) => typeof v === "string" && (normalizeUrlForDedup(v) === normRaw || v.toLowerCase().includes(lowerRaw))),
+        )
+      : undefined;
+
+    const tokens = lowerRaw.split(/\s+/).filter(Boolean);
+    const createOpt = buildCreateOption(raw, exactDup);
+    const itemOpts: QuickOption[] = hits.map((item) => ({
+      kind: "item",
+      item,
+      isExact: Boolean(exactDup && exactDup.localId === item.localId),
+      tokens,
+    }));
+
+    const prioritizeCreate = Boolean(raw && !exactDup && (hits.length === 0 || /^https?:\/\//i.test(raw) || raw.length > 32));
+    const nextOpts = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
+    const queryChanged = raw !== renderedQuery;
+    renderedQuery = raw;
+
+    const prevIdx = listState$.value.activeIdx;
+    const nextIdx = queryChanged ? 0 : Math.max(0, Math.min(prevIdx, nextOpts.length - 1));
+    listState$.next({ opts: nextOpts, activeIdx: nextIdx });
+    statusText$.next(raw ? `FTS5 · ${hits.length} matches (${elapsed} ms)` : `Recent (${hits.length})`);
+  }
+
   const searchEffect$ = refresh$.pipe(
-    switchMap(async () => {
-      const raw = query$.value.trim();
-      const t0 = performance.now();
-      const hits = await props.searchFts(raw, 6);
-      // Discard stale FTS5 response if user already typed something newer
-      if (raw !== query$.value.trim()) return;
-      const elapsed = (performance.now() - t0).toFixed(1);
-
-      const normRaw = raw ? normalizeUrlForDedup(raw) : "";
-      const exactDup = normRaw
-        ? hits.find(
-            (it) =>
-              (it.link && normalizeUrlForDedup(it.link) === normRaw) ||
-              (it.doi && normalizeUrlForDedup(it.doi) === normRaw) ||
-              it.body.toLowerCase().includes(raw.toLowerCase()),
-          )
-        : undefined;
-
-      const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
-      const createOpt = buildCreateOption(raw, exactDup);
-
-      const itemOpts: QuickOption[] = hits.map((item) => ({
-        kind: "item",
-        item,
-        isExact: Boolean(exactDup && exactDup.localId === item.localId),
-        tokens,
-      }));
-
-      const prioritizeCreate = Boolean(raw && !exactDup && (hits.length === 0 || /^https?:\/\//i.test(raw) || raw.length > 32));
-      const nextOpts = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
-
-      options$.next(nextOpts);
-      activeIdx$.next(Math.max(0, Math.min(activeIdx$.value, nextOpts.length - 1)));
-      statusText$.next(raw ? `FTS5 · ${hits.length} matches (${elapsed} ms)` : `Recent (${hits.length})`);
+    switchMap(() => {
+      const p = runSearch();
+      inFlightSearch = p;
+      return p;
     }),
   );
 
@@ -181,63 +205,61 @@ export const TopbarComponent = component((props: TopbarProps) => {
     }),
   );
 
-  const syncTriggerView$ = props.syncStatus$.pipe(switchMap((status) => props.isConfigured$.pipe(map((cfg) => formatSyncTrigger(status, cfg)))));
+  const syncTriggerView$ = combineLatest([props.syncStatus$, props.isConfigured$]).pipe(map(([status, cfg]) => formatSyncTrigger(status, cfg)));
 
-  const listView$ = options$.pipe(
-    switchMap((opts) =>
-      activeIdx$.pipe(
-        map((activeIdx) =>
-          opts.map((opt, idx) => {
-            const selected = idx === activeIdx;
-            if (opt.kind === "create") {
-              return html`
-                <li
-                  class="qm-opt is-create"
-                  role="option"
-                  aria-selected=${String(selected)}
-                  @mouseenter=${() => activeIdx$.next(idx)}
-                  @mousedown=${(e: MouseEvent) => {
-                    e.preventDefault();
-                    executeOption(opt);
-                  }}
-                >
-                  <div class="qm-main">
-                    <div class="qm-title"><span class="create-tag">+ CREATE</span>${opt.label}</div>
-                    <div class="qm-sub">${opt.sub}</div>
-                  </div>
-                  <div class="qm-meta">${opt.meta}</div>
-                </li>
-              `;
-            }
+  const listView$ = listState$.pipe(
+    map(({ opts, activeIdx }) =>
+      repeat(opts, optionKey, (opt, idx) => {
+        const selected = idx === activeIdx;
+        if (opt.kind === "create") {
+          return html`
+            <li
+              class="qm-opt is-create"
+              role="option"
+              aria-selected=${String(selected)}
+              @mouseenter=${() => setActiveIdx(idx)}
+              @mousedown=${(e: MouseEvent) => {
+                e.preventDefault();
+                executeOption(opt);
+              }}
+            >
+              <div class="qm-main">
+                <div class="qm-title"><span class="create-tag">+ CREATE</span>${opt.label}</div>
+                <div class="qm-sub">${opt.sub}</div>
+              </div>
+              <div class="qm-meta">${opt.meta}</div>
+            </li>
+          `;
+        }
 
-            const it = opt.item;
-            const numLabel = it.issueNumber != null ? `#${it.issueNumber}` : "Draft";
-            return html`
-              <li
-                class="qm-opt"
-                role="option"
-                aria-selected=${String(selected)}
-                @mouseenter=${() => activeIdx$.next(idx)}
-                @mousedown=${(e: MouseEvent) => {
-                  e.preventDefault();
-                  executeOption(opt);
-                }}
-              >
-                <div class="qm-main">
-                  <div class="qm-title">${highlightFragments(it.title, opt.tokens)}${opt.isExact ? " [EXACT]" : nothing}</div>
-                  <div class="qm-sub">${highlightFragments(it.body.slice(0, 90), opt.tokens)}</div>
-                </div>
-                <div class="qm-meta">${numLabel} · ${it.labels[0] || it.status}</div>
-              </li>
-            `;
-          }),
-        ),
-      ),
+        const it = opt.item;
+        const numLabel = it.issueNumber != null ? `#${it.issueNumber}` : "Draft";
+        const firstField = Object.values(it.fields).map(formatFieldValue).find(Boolean);
+        const metaBadge = it.labels[0] || firstField || "";
+        return html`
+          <li
+            class="qm-opt"
+            role="option"
+            aria-selected=${String(selected)}
+            @mouseenter=${() => setActiveIdx(idx)}
+            @mousedown=${(e: MouseEvent) => {
+              e.preventDefault();
+              executeOption(opt);
+            }}
+          >
+            <div class="qm-main">
+              <div class="qm-title">${highlightFragments(it.title, opt.tokens)}${opt.isExact ? " [EXACT]" : nothing}</div>
+              <div class="qm-sub">${highlightFragments(it.body.slice(0, 90), opt.tokens)}</div>
+            </div>
+            <div class="qm-meta">${metaBadge ? `${numLabel} · ${metaBadge}` : numLabel}</div>
+          </li>
+        `;
+      }),
     ),
   );
 
   function onInputKeyDown(e: KeyboardEvent): void {
-    const opts = options$.value;
+    const { opts, activeIdx } = listState$.value;
     if (!menuOpen$.value && (e.key === "ArrowDown" || e.key === "Enter")) {
       showMenu();
       return;
@@ -246,13 +268,21 @@ export const TopbarComponent = component((props: TopbarProps) => {
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (opts.length) activeIdx$.next((activeIdx$.value + 1) % opts.length);
+      if (opts.length) setActiveIdx((activeIdx + 1) % opts.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (opts.length) activeIdx$.next((activeIdx$.value - 1 + opts.length) % opts.length);
+      if (opts.length) setActiveIdx((activeIdx - 1 + opts.length) % opts.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      executeOption(opts[activeIdx$.value]);
+      if (currentQuery.trim() !== renderedQuery && inFlightSearch) {
+        void inFlightSearch.then(() => {
+          if (!menuOpen$.value) return;
+          const latest = listState$.value;
+          executeOption(latest.opts[latest.activeIdx]);
+        });
+      } else {
+        executeOption(opts[activeIdx]);
+      }
     } else if (e.key === "Escape") {
       e.preventDefault();
       hideMenu();
@@ -278,16 +308,12 @@ export const TopbarComponent = component((props: TopbarProps) => {
           aria-controls="quick-menu"
           aria-autocomplete="list"
           placeholder="Search or paste URL / DOI / note to create..."
-          .value=${observe(query$)}
           ${ref((el) => {
             inputEl = (el as HTMLInputElement) || null;
           })}
           @focus=${() => showMenu()}
           @input=${(e: InputEvent) => {
-            const val = (e.currentTarget as HTMLInputElement).value;
-            query$.next(val);
-            options$.next([buildCreateOption(val.trim())]);
-            activeIdx$.next(0);
+            currentQuery = (e.currentTarget as HTMLInputElement).value;
             showMenu();
           }}
           @blur=${() => setTimeout(hideMenu, 140)}

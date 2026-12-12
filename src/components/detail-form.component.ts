@@ -1,9 +1,18 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, combineLatest, debounceTime, distinctUntilChanged, from, map, Observable, switchMap } from "rxjs";
 import type { DuplicateMatchResult } from "../db/queries";
-import { CATEGORY_LIST, CATEGORY_SPECS, DEFAULT_DOMAIN_OPTIONS, DEFAULT_SIZE_OPTIONS, DEFAULT_STATUS_OPTIONS } from "../domain/categories";
-import type { CategoryName, ItemDraft, KnowledgeItem, LabelRecord, MediaAssetRecord, ProjectFieldRecord } from "../domain/item";
+import {
+  formatFieldValue,
+  isWritableField,
+  type FieldValue,
+  type ItemDraft,
+  type KnowledgeItem,
+  type LabelRecord,
+  type MediaAssetRecord,
+  type ProjectFieldRecord,
+  type ProjectViewRecord,
+} from "../domain/item";
 import type { MarkdownEditorHandle } from "../editor/markdown-editor";
 import type { MediaUrlResolver } from "../media/resolver";
 import { component, observe, withEffect } from "../ui-kit";
@@ -19,9 +28,10 @@ export interface DetailFormProps {
   session$: Observable<DetailFormSession>;
   labels$: Observable<LabelRecord[]>;
   fields$: Observable<ProjectFieldRecord[]>;
+  activeView$: Observable<ProjectViewRecord | null>;
   mediaResolver: MediaUrlResolver;
   searchFts: (query: string, limit?: number) => Promise<KnowledgeItem[]>;
-  findDuplicates: (input: { url?: string; doi?: string; title?: string; body?: string; excludeLocalId?: string }) => Promise<DuplicateMatchResult>;
+  findDuplicates: (input: { texts?: readonly string[]; title?: string; excludeLocalId?: string }) => Promise<DuplicateMatchResult>;
   onUpdateDraft: (updater: (prev: ItemDraft) => ItemDraft) => void;
   onCreateLabel: (name: string) => Promise<LabelRecord>;
   onAttachImage: (file: File) => Promise<MediaAssetRecord>;
@@ -31,23 +41,6 @@ export interface DetailFormProps {
   onJumpExisting: (localId: string) => void;
 }
 
-const DEFAULT_FALLBACK_LABELS = [
-  "Idea",
-  "Inspiration",
-  "Research",
-  "UROP",
-  "Tech",
-  "Paper",
-  "MAS.834",
-  "MAS.S61",
-  "MAS.863",
-  "MAS.S60",
-  "MAS.S63",
-  "Log",
-  "Life",
-  "Prompt",
-];
-
 export const DetailFormComponent = component((props: DetailFormProps) => {
   const newLabelText$ = new BehaviorSubject<string>("");
   let editorMountEl: HTMLElement | null = null;
@@ -56,15 +49,129 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   let titleInputEl: HTMLInputElement | null = null;
   let currentDraft: ItemDraft | null = null;
 
+  const patchDraft = (patch: Partial<ItemDraft>) => props.onUpdateDraft((prev) => ({ ...prev, ...patch }));
+
+  function setFieldValue(fieldId: string, val: FieldValue): void {
+    props.onUpdateDraft((prev) => {
+      const nextFields = { ...prev.fields };
+      if (val === null || val === "" || (Array.isArray(val) && val.length === 0)) delete nextFields[fieldId];
+      else nextFields[fieldId] = val;
+      return { ...prev, fields: nextFields };
+    });
+  }
+
+  function toggleLabel(label: string): void {
+    props.onUpdateDraft((prev) => {
+      const has = prev.labels.some((x) => x.toLowerCase() === label.toLowerCase());
+      return { ...prev, labels: has ? prev.labels.filter((x) => x.toLowerCase() !== label.toLowerCase()) : [...prev.labels, label] };
+    });
+  }
+
+  async function handleAddNewLabel(): Promise<void> {
+    const name = newLabelText$.value.trim();
+    if (!name) return;
+    const created = await props.onCreateLabel(name);
+    newLabelText$.next("");
+    props.onUpdateDraft((prev) =>
+      prev.labels.some((l) => l.toLowerCase() === created.name.toLowerCase()) ? prev : { ...prev, labels: [...prev.labels, created.name] },
+    );
+  }
+
+  function renderFieldInput(field: ProjectFieldRecord, val: FieldValue | undefined): TemplateResult | typeof nothing {
+    if (field.dataType === "MULTI_SELECT") {
+      const current = Array.isArray(val) ? val : [];
+      return html`
+        <div class="field">
+          <label>${field.name}</label>
+          <div class="seg">
+            ${field.options.map((opt) => {
+              const active = current.includes(opt.name);
+              return html`
+                <button
+                  type="button"
+                  aria-pressed=${String(active)}
+                  @click=${() => setFieldValue(field.id, active ? current.filter((x) => x !== opt.name) : [...current, opt.name])}
+                >
+                  ${opt.name}
+                </button>
+              `;
+            })}
+          </div>
+        </div>
+      `;
+    }
+
+    if (field.dataType === "SINGLE_SELECT" && field.options.length > 0 && field.options.length <= 6) {
+      const current = typeof val === "string" ? val : "";
+      return html`
+        <div class="field">
+          <label>${field.name}</label>
+          <div class="seg">
+            ${field.options.map(
+              (opt) => html`
+                <button
+                  type="button"
+                  aria-pressed=${String(current === opt.name)}
+                  @click=${() => setFieldValue(field.id, current === opt.name ? null : opt.name)}
+                >
+                  ${opt.name}
+                </button>
+              `,
+            )}
+          </div>
+        </div>
+      `;
+    }
+
+    if (field.dataType === "SINGLE_SELECT" || field.dataType === "ITERATION") {
+      const current = typeof val === "string" ? val : "";
+      return html`
+        <div class="field">
+          <label for=${`f-${field.id}`}>${field.name}</label>
+          <select id=${`f-${field.id}`} @change=${(e: Event) => setFieldValue(field.id, (e.currentTarget as HTMLSelectElement).value || null)}>
+            <option value="" ?selected=${!current}>—</option>
+            ${field.options.map(
+              (opt) =>
+                html`<option value=${opt.name} ?selected=${current === opt.name}>
+                  ${opt.name}${field.dataType === "ITERATION" && opt.description ? ` (${opt.description})` : ""}
+                </option>`,
+            )}
+          </select>
+        </div>
+      `;
+    }
+
+    if (field.dataType === "TEXT" || field.dataType === "NUMBER" || field.dataType === "DATE") {
+      const type = field.dataType === "NUMBER" ? "number" : field.dataType === "DATE" ? "date" : "text";
+      const strVal = typeof val === "number" ? String(val) : typeof val === "string" ? val : "";
+      return html`
+        <div class="field">
+          <label for=${`f-${field.id}`}>${field.name}</label>
+          <input
+            id=${`f-${field.id}`}
+            type=${type}
+            step=${type === "number" ? "any" : nothing}
+            .value=${strVal}
+            @input=${(e: InputEvent) => {
+              const raw = (e.currentTarget as HTMLInputElement).value;
+              if (type === "number") setFieldValue(field.id, raw.trim() === "" ? null : Number(raw));
+              else setFieldValue(field.id, raw || null);
+            }}
+          />
+        </div>
+      `;
+    }
+
+    return nothing;
+  }
+
   const dedupView$ = props.session$.pipe(
     debounceTime(160),
     switchMap((session) =>
       from(
         props.findDuplicates({
-          url: session.draft.link,
-          doi: session.draft.doi,
+          texts: [session.draft.body, ...Object.values(session.draft.fields).filter((v): v is string => typeof v === "string")],
           title: session.draft.title,
-          body: session.draft.body,
           excludeLocalId: session.editingLocalId ?? undefined,
         }),
       ),
@@ -96,196 +203,51 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
     }),
   );
 
-  const headTitle$ = props.session$.pipe(
-    map((s) => (s.mode === "create" ? "New Item" : "Edit Item")),
-    distinctUntilChanged(),
-  );
-
-  const submitLabel$ = props.session$.pipe(
-    map((s) => (s.mode === "create" ? "Confirm & Sync" : "Save Changes")),
-    distinctUntilChanged(),
-  );
-
-  const categorySection$ = props.session$.pipe(
-    map((s) => {
-      if (s.mode !== "create") return nothing;
-      return html`
-        <div class="seg" aria-label="Category">
-          ${CATEGORY_LIST.map(
-            (cat) => html` <button type="button" aria-pressed=${String(s.draft.category === cat)} @click=${() => selectCategory(cat)}>${cat}</button> `,
-          )}
-        </div>
-      `;
-    }),
-  );
-
-  const titleValue$ = props.session$.pipe(
-    map((s) => s.draft.title),
-    distinctUntilChanged(),
-  );
-
   const labelsView$ = combineLatest([props.labels$, props.session$]).pipe(
     map(([repoLabels, session]) => {
-      const hasRemoteLabels = repoLabels.some((l) => !l.id.startsWith("local:label:"));
-      const names = new Set<string>(hasRemoteLabels ? repoLabels.map((l) => l.name) : [...DEFAULT_FALLBACK_LABELS, ...repoLabels.map((l) => l.name)]);
-      for (const l of session.draft.labels) names.add(l);
-      const sorted = [...names];
+      const names = [...new Set([...repoLabels.map((l) => l.name), ...session.draft.labels])];
+      if (names.length === 0) return nothing;
       const active = new Set(session.draft.labels.map((l) => l.toLowerCase()));
-
       return html`
         <div class="seg">
-          ${sorted.map((label) => {
-            const isSelected = active.has(label.toLowerCase());
-            return html`<button type="button" aria-pressed=${String(isSelected)} @click=${() => toggleLabel(label)}>${label}</button>`;
-          })}
+          ${names.map((label) => html`<button type="button" aria-pressed=${String(active.has(label.toLowerCase()))} @click=${() => toggleLabel(label)}>${label}</button>`)}
         </div>
       `;
     }),
   );
 
-  const dynamicFieldsView$ = combineLatest([props.session$, props.fields$]).pipe(
-    map(([session, fields]) => {
+  const dynamicFieldsView$ = combineLatest([props.session$, props.fields$, props.activeView$]).pipe(
+    map(([session, fields, activeView]) => {
+      const writable = fields.filter(isWritableField);
+      if (writable.length === 0) return nothing;
       const d = session.draft;
-      const spec = CATEGORY_SPECS[d.category];
-      const statusField = fields.find((f) => f.name.toLowerCase() === "status");
-      const sizeField = fields.find((f) => f.name.toLowerCase() === "size");
-      const domainsField = fields.find((f) => f.name.toLowerCase() === "domains");
 
-      const statusOptions = statusField?.options.length ? statusField.options.map((o) => o.name) : [...DEFAULT_STATUS_OPTIONS];
-      const sizeOptions = sizeField?.options.length ? sizeField.options.map((o) => o.name) : [...DEFAULT_SIZE_OPTIONS];
-      const domainOptions = domainsField?.options.length ? domainsField.options.map((o) => o.name) : [...DEFAULT_DOMAIN_OPTIONS];
-
-      const showLink = session.mode === "edit" || spec.showLink || Boolean(d.link);
-      const showPaper = session.mode === "edit" ? d.category === "Paper" || Boolean(d.doi || d.published_on) : spec.showPaperFields;
-      const showUrop =
-        session.mode === "edit" ? d.category === "UROP" || Boolean(d.size || d.domains.length || d.mission != null || d.creative != null) : spec.showUropFields;
+      let primary = writable;
+      let extra: ProjectFieldRecord[] = [];
+      if (activeView?.visibleFieldIds.length) {
+        const byId = new Map(writable.map((f) => [f.id, f]));
+        const seen = new Set<string>();
+        primary = [];
+        const add = (f: ProjectFieldRecord | undefined) => {
+          if (f && !seen.has(f.id)) {
+            seen.add(f.id);
+            primary.push(f);
+          }
+        };
+        for (const id of activeView.visibleFieldIds) add(byId.get(id));
+        for (const f of writable) if (formatFieldValue(d.fields[f.id])) add(f);
+        extra = writable.filter((f) => !seen.has(f.id));
+      }
 
       return html`
-        <div class="field">
-          <label for="d-status">Status</label>
-          <select id="d-status" @change=${(e: Event) => patchDraft({ status: (e.currentTarget as HTMLSelectElement).value })}>
-            ${statusOptions.map((opt) => html`<option value=${opt} ?selected=${opt === d.status}>${opt}</option>`)}
-          </select>
-        </div>
-
+        ${primary.map((f) => renderFieldInput(f, d.fields[f.id]))}
         ${
-          showLink
+          extra.length > 0
             ? html`
-                <div class="field">
-                  <label for="d-link">Link</label>
-                  <input
-                    id="d-link"
-                    type="url"
-                    .value=${d.link}
-                    placeholder="https://..."
-                    @input=${(e: InputEvent) => patchDraft({ link: (e.currentTarget as HTMLInputElement).value })}
-                  />
-                </div>
-              `
-            : nothing
-        }
-        ${
-          showPaper
-            ? html`
-                <div class="field">
-                  <label for="d-doi">DOI</label>
-                  <input
-                    id="d-doi"
-                    type="url"
-                    .value=${d.doi}
-                    placeholder="https://doi.org/..."
-                    @input=${(e: InputEvent) => patchDraft({ doi: (e.currentTarget as HTMLInputElement).value })}
-                  />
-                </div>
-                <div class="field">
-                  <label for="d-pub">Published on</label>
-                  <input
-                    id="d-pub"
-                    type="text"
-                    .value=${d.published_on}
-                    placeholder="YYYY-MM-DD or YYYY"
-                    @input=${(e: InputEvent) => patchDraft({ published_on: (e.currentTarget as HTMLInputElement).value })}
-                  />
-                </div>
-              `
-            : nothing
-        }
-        ${
-          showUrop
-            ? html`
-                <div class="field">
-                  <label>Size</label>
-                  <div class="seg">
-                    ${sizeOptions.map(
-                      (s) => html`
-                        <button
-                          type="button"
-                          aria-pressed=${String(d.size === s)}
-                          @click=${() => props.onUpdateDraft((prev) => ({ ...prev, size: prev.size === s ? "" : s }))}
-                        >
-                          ${s}
-                        </button>
-                      `,
-                    )}
-                  </div>
-                </div>
-
-                <div class="field">
-                  <label>Domains</label>
-                  <div class="seg">
-                    ${domainOptions.map((dom) => {
-                      const active = d.domains.includes(dom);
-                      return html`
-                        <button
-                          type="button"
-                          aria-pressed=${String(active)}
-                          @click=${() =>
-                            props.onUpdateDraft((prev) => ({
-                              ...prev,
-                              domains: prev.domains.includes(dom) ? prev.domains.filter((x) => x !== dom) : [...prev.domains, dom],
-                            }))}
-                        >
-                          ${dom}
-                        </button>
-                      `;
-                    })}
-                  </div>
-                </div>
-
-                <div class="score-grid">
-                  <div class="field">
-                    <label>Mission (1–5)</label>
-                    <div class="seg">
-                      ${[1, 2, 3, 4, 5].map(
-                        (n) => html`
-                          <button
-                            type="button"
-                            aria-pressed=${String(d.mission === n)}
-                            @click=${() => props.onUpdateDraft((prev) => ({ ...prev, mission: prev.mission === n ? null : n }))}
-                          >
-                            ${n}
-                          </button>
-                        `,
-                      )}
-                    </div>
-                  </div>
-                  <div class="field">
-                    <label>Creative (1–5)</label>
-                    <div class="seg">
-                      ${[1, 2, 3, 4, 5].map(
-                        (n) => html`
-                          <button
-                            type="button"
-                            aria-pressed=${String(d.creative === n)}
-                            @click=${() => props.onUpdateDraft((prev) => ({ ...prev, creative: prev.creative === n ? null : n }))}
-                          >
-                            ${n}
-                          </button>
-                        `,
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <details class="more-fields">
+                  <summary>More fields (${extra.length})</summary>
+                  <div class="more-fields-body">${extra.map((f) => renderFieldInput(f, d.fields[f.id]))}</div>
+                </details>
               `
             : nothing
         }
@@ -293,48 +255,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
     }),
   );
 
-  function patchDraft(patch: Partial<ItemDraft>): void {
-    props.onUpdateDraft((prev) => ({ ...prev, ...patch }));
-  }
-
-  function selectCategory(cat: CategoryName): void {
-    const spec = CATEGORY_SPECS[cat];
-    props.onUpdateDraft((prev) => ({
-      ...prev,
-      category: cat,
-      labels: [...spec.defaultLabels],
-      status: spec.defaultStatus,
-      size: spec.showUropFields ? prev.size || "M" : "",
-    }));
-  }
-
-  function toggleLabel(label: string): void {
-    props.onUpdateDraft((prev) => {
-      const has = prev.labels.some((x) => x.toLowerCase() === label.toLowerCase());
-      return {
-        ...prev,
-        labels: has ? prev.labels.filter((x) => x.toLowerCase() !== label.toLowerCase()) : [...prev.labels, label],
-      };
-    });
-  }
-
-  async function handleAddNewLabel(): Promise<void> {
-    const name = newLabelText$.value.trim();
-    if (!name) return;
-    const created = await props.onCreateLabel(name);
-    newLabelText$.next("");
-    props.onUpdateDraft((prev) =>
-      prev.labels.some((l) => l.toLowerCase() === created.name.toLowerCase()) ? prev : { ...prev, labels: [...prev.labels, created.name] },
-    );
-  }
-
-  async function handleFileAttach(file: File): Promise<void> {
-    const asset = await props.onAttachImage(file);
-    editorHandle?.insertSnippet(`\n![screenshot](opfs://${asset.filename})\n`);
-  }
-
   let mountSeq = 0;
-
   function mountEditorIfNeeded(el: Element | undefined): void {
     const htmlEl = (el as HTMLElement) || null;
     if (!htmlEl) {
@@ -357,13 +278,8 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
         placeholderText: "Description (Markdown, # to link items, paste screenshot)...",
         searchItems: props.searchFts,
         mediaResolver: props.mediaResolver,
-        onAttachImage: async (file) => {
-          const asset = await props.onAttachImage(file);
-          return asset.filename;
-        },
-        onChange: (value) => {
-          patchDraft({ body: value });
-        },
+        onAttachImage: async (file) => (await props.onAttachImage(file)).filename,
+        onChange: (value) => patchDraft({ body: value }),
       });
     });
   }
@@ -389,13 +305,20 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   const template = html`
     <div class="detail-form-component">
       <div class="d-head">
-        <span>${observe(headTitle$)}</span>
+        <span
+          >${observe(
+            props.session$.pipe(
+              map((s) => (s.mode === "create" ? "New Item" : "Edit Item")),
+              distinctUntilChanged(),
+            ),
+          )}</span
+        >
         <div class="d-head-actions">
           <button type="button" class="btn-link" @click=${props.onCancel}>Cancel (Esc)</button>
         </div>
       </div>
 
-      ${observe(categorySection$)} ${observe(dedupView$)}
+      ${observe(dedupView$)}
 
       <div class="field">
         <label for="d-title">Title</label>
@@ -403,7 +326,12 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
           id="d-title"
           type="text"
           placeholder="Item title..."
-          .value=${observe(titleValue$)}
+          .value=${observe(
+            props.session$.pipe(
+              map((s) => s.draft.title),
+              distinctUntilChanged(),
+            ),
+          )}
           ${ref((el) => {
             titleInputEl = (el as HTMLInputElement) || null;
           })}
@@ -423,7 +351,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
             })}
             @change=${(e: Event) => {
               const file = (e.currentTarget as HTMLInputElement).files?.[0];
-              if (file) void handleFileAttach(file);
+              if (file) void props.onAttachImage(file).then((asset) => editorHandle?.insertSnippet(`\n![screenshot](opfs://${asset.filename})\n`));
               (e.currentTarget as HTMLInputElement).value = "";
             }}
           />
@@ -456,7 +384,14 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
 
       <div class="d-foot">
         <button type="button" class="btn-ghost" @click=${props.onOpenPreview}>Preview</button>
-        <button type="button" class="btn-primary" @click=${props.onSubmit}>${observe(submitLabel$)}</button>
+        <button type="button" class="btn-primary" @click=${props.onSubmit}>
+          ${observe(
+            props.session$.pipe(
+              map((s) => (s.mode === "create" ? "Confirm & Sync" : "Save Changes")),
+              distinctUntilChanged(),
+            ),
+          )}
+        </button>
       </div>
     </div>
   `;

@@ -127,7 +127,13 @@ export interface AttachedProjectItemResult {
   updatedAt: string;
 }
 
-export type ProjectV2FieldValue = { singleSelectOptionId: string } | { multiSelectOptionIds: string[] } | { text: string } | { number: number };
+export type ProjectV2FieldValue =
+  | { singleSelectOptionId: string }
+  | { multiSelectOptionIds: string[] }
+  | { text: string }
+  | { number: number }
+  | { date: string }
+  | { iterationId: string };
 
 export type BatchFieldMutationOp = { kind: "update"; fieldId: string; value: ProjectV2FieldValue } | { kind: "clear"; fieldId: string };
 

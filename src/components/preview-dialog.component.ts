@@ -1,6 +1,6 @@
 import { html } from "lit";
 import { combineLatest, map, type Observable } from "rxjs";
-import { CATEGORY_SPECS } from "../domain/categories";
+import type { ProjectFieldRecord } from "../domain/item";
 import { extractIssueRefs, extractLocalRefs, extractOpfsMediaFilenames } from "../domain/text";
 import type { GitHubConfig } from "../github/types";
 import { closeModalDialog, component, observe, supportsCommandFor } from "../ui-kit";
@@ -10,26 +10,21 @@ import "./preview-dialog.component.css";
 export interface PreviewDialogProps {
   session$: Observable<DetailFormSession | null>;
   config$: Observable<GitHubConfig>;
+  fields$: Observable<ProjectFieldRecord[]>;
   onConfirm: () => void;
 }
 
 export const PreviewDialogComponent = component((props: PreviewDialogProps) => {
-  const jsonView$ = combineLatest([props.session$, props.config$]).pipe(
-    map(([session, latestConfig]) => {
+  const jsonView$ = combineLatest([props.session$, props.config$, props.fields$]).pipe(
+    map(([session, latestConfig, projectFields]) => {
       if (!session) return "{}";
       const d = session.draft;
-      const spec = CATEGORY_SPECS[d.category];
-      const fields: Record<string, unknown> = { Status: d.status };
-      if (d.link) fields.Link = d.link;
-      if (spec.showPaperFields || d.doi || d.published_on) {
-        if (d.doi) fields.DOI = d.doi;
-        if (d.published_on) fields["Published on"] = d.published_on;
-      }
-      if (spec.showUropFields || d.size || d.domains.length || d.mission != null || d.creative != null) {
-        if (d.size) fields.Size = d.size;
-        if (d.domains.length) fields.Domains = d.domains;
-        if (d.mission != null) fields.Mission = d.mission;
-        if (d.creative != null) fields.Creative = d.creative;
+      const nameById = new Map(projectFields.map((f) => [f.id, f.name]));
+      const namedFields: Record<string, unknown> = {};
+      for (const [id, val] of Object.entries(d.fields)) {
+        if (val != null && (!Array.isArray(val) || val.length > 0)) {
+          namedFields[nameById.get(id) ?? id] = val;
+        }
       }
 
       const refs = [...extractIssueRefs(d.body).map((n) => `#${n}`), ...extractLocalRefs(d.body).map((id) => `#local:${id.slice(0, 6)}`)];
@@ -46,7 +41,7 @@ export const PreviewDialogComponent = component((props: PreviewDialogProps) => {
           },
           crossRefs: refs,
           pendingMediaUploads: media,
-          projectFields: fields,
+          projectFields: namedFields,
         },
         null,
         2,

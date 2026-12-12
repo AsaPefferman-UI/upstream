@@ -71,3 +71,27 @@
   - Stopped `Escape` event propagation inside CodeMirror's `domEventHandlers.keydown` and guarded `e.defaultPrevented` in `src/app.component.ts` so the first `Escape` dismisses only the `#` tooltip while keeping the creation panel open, and a second `Escape` exits the form cleanly.
 - [x] **Dismissible reading side panel:** Added a `×` close button (plus `Escape` support in reading mode) to `src/components/detail-reader.component.ts` and `data-detail-open` layout collapse in `src/app.component.css`, allowing the Master Table to expand to 100% full width until another row is clicked or navigated.
 - [x] Verified all 5 fixes via Vitest (`17/17` passing) and headless Chromium assertions + screenshot audit.
+
+## Phase 8 — Dev Tools, Unclamped Split & Research Reports
+
+- [x] Added subtraction-first refactoring workflow to `AGENTS.md`.
+- [x] Added Local Database dev tools to `SettingsDialogComponent` (size/free/item stats, `Export .sqlite3`, `Clean (VACUUM)`, 2-click `Reset & Re-sync`).
+- [x] Unclamped side panel resize (`0%–100%`, removed `74ch` detail cap; fixed fresh-profile `Number(null) === 0` edge case in `loadSplitPct()`).
+- [x] Produced architecture research docs: `docs/08-dynamic-project-schema.md`, `docs/09-DB-migration-issue.md`, `docs/10-git-provider-research.md`.
+
+## Phase 9 — Generic Dynamic ProjectV2 Architecture & Schema v2 (Zero Hardcoding)
+
+- [x] **Deleted hardcoded domain assumptions**: Removed `src/domain/categories.ts`, `src/db/live-query.ts`, and the dead `item_labels` SQLite table; zero hardcoded project names, views, categories, labels, or custom field names remain anywhere in `src/` (excluding live dev test guardrail).
+- [x] **Generic domain & view filter engine**:
+  - Replaced rigid item columns with `ItemSnapshot.fields: Record<string, FieldValue>` keyed by immutable GitHub `field.id` (`SINGLE_SELECT`, `MULTI_SELECT`, `TEXT`, `NUMBER`, `DATE`, `ITERATION`) and dynamic `MergeableField = "title" | "body" | "state" | "labels" | "field:${string}"`.
+  - Added `src/domain/view-filter.ts` evaluating GitHub ProjectV2 view filters (`label:`, `-qualifier:`, comma OR, quotes, `is:open/closed/issue/draft/pr`, `no:/has:`, custom field slugs, numeric ranges, free text) and pre-filling positive constraints + URL/DOI fields on create.
+- [x] **Simplified SQLite Schema v2 & zero-migration recovery**:
+  - `SCHEMA_VERSION = 2` in `src/db/schema.ts`: permanent core columns + `fields_json` / `fields_text`, `visible_field_ids_json` on `project_views`, 4-column `items_fts` (`title, body, labels_text, fields_text`), and indexed `item_urls(item_local_id, normalized_url)` for O(1) dedup across `body` and all `TEXT` fields.
+  - `src/db/sqlite.worker.ts`: checks `PRAGMA user_version`, auto-wipes & re-inits when version mismatches with 0 pending outbox jobs, surfaces `schema-error` banner + Settings recovery (`Export .sqlite3` / `Reset & Re-sync` bypass `ensureReady()`) when outbox is non-empty or DB is unreadable, and fixes `opfs-sahpool` `pauseVfs()`/`unpauseVfs()` tab takeover.
+- [x] **Dynamic GitHub API, Sync Engine & UI**:
+  - `BOOTSTRAP_QUERY` & `ITEM_NODE_FRAGMENT` fetch `ProjectV2View.fields(first: 30)` and all 6 writable field types (`SINGLE_SELECT`, `MULTI_SELECT`, `TEXT`, `NUMBER`, `DATE`, `ITERATION`).
+  - `threeWayMerge` auto-unions `labels` and any `MULTI_SELECT` array field generically.
+  - Facetbar shows `All` + all remote views dynamically with live counts and dynamic primary `SINGLE_SELECT` dropdown; MasterTable adapts up to 3 dynamic columns per view; DetailReader parses clickable URLs/DOIs in any `TEXT` field via `renderTextWithLinks`; DetailForm renders dynamic field inputs with unconstrained `<input type="number" step="any">` and collapses non-view fields into `<details class="more-fields">`.
+- [x] **Ruthless Refactoring & Verification**:
+  - Reduced non-test TypeScript LOC from ~8,521 → **7,686 lines** (total TS `9,441` → **8,803**, main bundle `172.89 kB` → `165.47 kB`) while adding full dynamic schema support, filter parser, `item_urls` index, and schema recovery.
+  - Verified `19/19` unit tests passing, live integration test on `chuanqisun/paper-db-dev` Project `#9` passing with full cleanup, and headless Chromium screenshot audit across desktop + mobile 390px viewports.

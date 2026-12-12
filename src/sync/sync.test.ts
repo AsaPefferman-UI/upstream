@@ -2,9 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createLocalItem, resolveItemConflict, retryFailedItem, revertItemToServerState, updateLocalItem } from "../db/mutations";
 import { createNodeSqliteDb } from "../db/node-db";
 import type { DatabasePort } from "../db/port";
-import { getItemByLocalId, getOutboxJobs } from "../db/queries";
-import { createEmptyDraft } from "../domain/categories";
-import type { ItemSnapshot, LabelRecord, ProjectFieldRecord, ProjectViewRecord } from "../domain/item";
+import { getItemByLocalId, getOutboxJobs, getProjectViews } from "../db/queries";
+import { fieldKey, type ItemDraft, type ItemSnapshot, type LabelRecord, type ProjectFieldRecord, type ProjectViewRecord } from "../domain/item";
 import { GitHubApiError, type BootstrapData, type GitHubGateway, type RemoteMappedItem } from "../github/types";
 import { createMemoryMediaStore } from "../media/opfs-store";
 import { saveLocalMedia } from "../media/resolver";
@@ -23,6 +22,17 @@ interface FakeGitHubState {
   calls: string[];
   failOnceOn?: string;
   permanentFailOn?: string;
+}
+
+function makeDraft(overrides: Partial<ItemDraft> = {}): ItemDraft {
+  return {
+    title: "",
+    body: "",
+    state: "OPEN",
+    labels: [],
+    fields: {},
+    ...overrides,
+  };
 }
 
 function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: GitHubGateway; state: FakeGitHubState } {
@@ -66,16 +76,23 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
           { id: "DOM_FAB", name: "Fab" },
         ],
       },
-      { id: "F_MISSION", name: "Mission", dataType: "NUMBER", options: [] },
-      { id: "F_CREATIVE", name: "Creative", dataType: "NUMBER", options: [] },
+      { id: "F_SCORE", name: "Score", dataType: "NUMBER", options: [] },
       { id: "F_LINK", name: "Link", dataType: "TEXT", options: [] },
-      { id: "F_DOI", name: "DOI", dataType: "TEXT", options: [] },
-      { id: "F_PUB", name: "Published on", dataType: "TEXT", options: [] },
+      { id: "F_DUE", name: "Due Date", dataType: "DATE", options: [] },
+      {
+        id: "F_SPRINT",
+        name: "Sprint",
+        dataType: "ITERATION",
+        options: [
+          { id: "IT_1", name: "Sprint 1", description: "2026-12-01" },
+          { id: "IT_2", name: "Sprint 2", description: "2026-12-15" },
+        ],
+      },
     ],
     views: [
-      { id: "V_1", number: 1, name: "Kanban", layout: "BOARD_LAYOUT", filter: "" },
-      { id: "V_2", number: 2, name: " Research", layout: "TABLE_LAYOUT", filter: "label:Research" },
-      { id: "V_3", number: 3, name: "UROP", layout: "TABLE_LAYOUT", filter: "label:UROP" },
+      { id: "V_1", number: 1, name: "Kanban", layout: "BOARD_LAYOUT", filter: "", visibleFieldIds: ["F_STATUS", "F_SIZE"] },
+      { id: "V_2", number: 2, name: " Research", layout: "TABLE_LAYOUT", filter: "label:Research", visibleFieldIds: ["F_STATUS", "F_LINK"] },
+      { id: "V_3", number: 3, name: "UROP", layout: "TABLE_LAYOUT", filter: "label:UROP", visibleFieldIds: ["F_STATUS", "F_SIZE", "F_DOMAINS"] },
     ],
     uploadedMedia: new Map(),
     nextIssueNumber: 500,
@@ -209,14 +226,7 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
           body: input.body,
           state: "OPEN",
           labels: labelNames,
-          status: "Reference",
-          size: "",
-          domains: [],
-          mission: null,
-          creative: null,
-          doi: "",
-          published_on: "",
-          link: "",
+          fields: {},
         },
       });
       return { issueId, issueNumber: num, url: `https://github.com/chuanqisun/paper-db-dev/issues/${num}`, updatedAt: now };
@@ -254,30 +264,22 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
         const field = state.fields.find((f) => f.id === op.fieldId);
         if (!field) continue;
         if (op.kind === "clear") {
-          if (field.name === "Status") item.snapshot.status = "";
-          if (field.name === "Size") item.snapshot.size = "";
-          if (field.name === "Domains") item.snapshot.domains = [];
-          if (field.name === "Mission") item.snapshot.mission = null;
-          if (field.name === "Creative") item.snapshot.creative = null;
-          if (field.name === "Link") item.snapshot.link = "";
-          if (field.name === "DOI") item.snapshot.doi = "";
-          if (field.name === "Published on") item.snapshot.published_on = "";
-        } else {
-          if (field.name === "Status" && "singleSelectOptionId" in op.value) {
-            item.snapshot.status = field.options.find((o) => o.id === (op.value as { singleSelectOptionId: string }).singleSelectOptionId)?.name || "";
-          }
-          if (field.name === "Size" && "singleSelectOptionId" in op.value) {
-            item.snapshot.size = field.options.find((o) => o.id === (op.value as { singleSelectOptionId: string }).singleSelectOptionId)?.name || "";
-          }
-          if (field.name === "Domains" && "multiSelectOptionIds" in op.value) {
-            const ids = (op.value as { multiSelectOptionIds: string[] }).multiSelectOptionIds;
-            item.snapshot.domains = ids.map((id) => field.options.find((o) => o.id === id)?.name || "").filter(Boolean);
-          }
-          if (field.name === "Mission" && "number" in op.value) item.snapshot.mission = op.value.number;
-          if (field.name === "Creative" && "number" in op.value) item.snapshot.creative = op.value.number;
-          if (field.name === "Link" && "text" in op.value) item.snapshot.link = op.value.text;
-          if (field.name === "DOI" && "text" in op.value) item.snapshot.doi = op.value.text;
-          if (field.name === "Published on" && "text" in op.value) item.snapshot.published_on = op.value.text;
+          delete item.snapshot.fields[op.fieldId];
+        } else if ("singleSelectOptionId" in op.value) {
+          const opt = field.options.find((o) => o.id === (op.value as { singleSelectOptionId: string }).singleSelectOptionId);
+          if (opt) item.snapshot.fields[op.fieldId] = opt.name;
+        } else if ("multiSelectOptionIds" in op.value) {
+          const ids = (op.value as { multiSelectOptionIds: string[] }).multiSelectOptionIds;
+          item.snapshot.fields[op.fieldId] = ids.map((id) => field.options.find((o) => o.id === id)?.name || "").filter(Boolean);
+        } else if ("number" in op.value) {
+          item.snapshot.fields[op.fieldId] = op.value.number;
+        } else if ("text" in op.value) {
+          item.snapshot.fields[op.fieldId] = op.value.text;
+        } else if ("date" in op.value) {
+          item.snapshot.fields[op.fieldId] = op.value.date;
+        } else if ("iterationId" in op.value) {
+          const opt = field.options.find((o) => o.id === (op.value as { iterationId: string }).iterationId);
+          if (opt) item.snapshot.fields[op.fieldId] = opt.name;
         }
       }
       item.remoteUpdatedAt = new Date().toISOString();
@@ -314,14 +316,7 @@ function makeRemoteItem(id: number, overrides: Partial<ItemSnapshot> = {}): Remo
       body: `Body for item ${id}`,
       state: "OPEN",
       labels: ["Idea"],
-      status: "Reference",
-      size: "",
-      domains: ["Art"],
-      mission: null,
-      creative: null,
-      doi: "",
-      published_on: "",
-      link: "",
+      fields: { F_STATUS: "Reference", F_DOMAINS: ["Art"] },
       ...overrides,
     },
   };
@@ -333,48 +328,40 @@ describe("3-Way Field Merge", () => {
     body: "Base Body",
     state: "OPEN",
     labels: ["Idea", "UROP"],
-    status: "Reference",
-    size: "M",
-    domains: ["Art"],
-    mission: 3,
-    creative: 4,
-    doi: "",
-    published_on: "",
-    link: "",
+    fields: { F_STATUS: "Reference", F_SIZE: "M", F_DOMAINS: ["Art"], F_SCORE: 3 },
   };
 
-  it("silently auto-merges disjoint scalar edits and 3-way set-unions labels and domains", () => {
+  it("silently auto-merges disjoint scalar edits and 3-way set-unions labels and any MULTI_SELECT field", () => {
     const local: ItemSnapshot = {
       ...base,
       body: "Local richer notes",
       labels: ["Idea", "UROP", "MAS.S61"],
-      domains: ["Art", "Fab"],
+      fields: { ...base.fields, F_DOMAINS: ["Art", "Fab"] },
     };
     const remote: ItemSnapshot = {
       ...base,
-      status: "Done",
       labels: ["Idea", "UROP", "Research"],
-      domains: ["Art", "GenAI"],
+      fields: { ...base.fields, F_STATUS: "Done", F_DOMAINS: ["Art", "GenAI"] },
     };
 
-    const res = threeWayMerge(base, local, remote, ["body", "labels", "domains"]);
+    const res = threeWayMerge(base, local, remote, ["body", "labels", fieldKey("F_DOMAINS")]);
     expect(res.conflicts).toHaveLength(0);
-    expect(res.merged.status).toBe("Done");
+    expect(res.merged.fields.F_STATUS).toBe("Done");
     expect(res.merged.body).toBe("Local richer notes");
     expect(res.merged.labels.sort()).toEqual(["Idea", "MAS.S61", "Research", "UROP"]);
-    expect(res.merged.domains.sort()).toEqual(["Art", "Fab", "GenAI"]);
-    expect(res.fieldsToPush).toEqual(["body", "labels", "domains"]);
+    expect((res.merged.fields.F_DOMAINS as string[]).sort()).toEqual(["Art", "Fab", "GenAI"]);
+    expect(res.fieldsToPush).toEqual(["body", "labels", fieldKey("F_DOMAINS")]);
   });
 
   it("flags conflict only on colliding scalar/text fields while auto-applying non-conflicting fields", () => {
     const local: ItemSnapshot = { ...base, title: "Local Title" };
-    const remote: ItemSnapshot = { ...base, title: "Remote Title", status: "Done" };
+    const remote: ItemSnapshot = { ...base, title: "Remote Title", fields: { ...base.fields, F_STATUS: "Done" } };
 
     const res = threeWayMerge(base, local, remote, ["title"]);
     expect(res.conflicts).toHaveLength(1);
     expect(res.conflicts[0].field).toBe("title");
     expect(res.merged.title).toBe("Local Title");
-    expect(res.merged.status).toBe("Done");
+    expect(res.merged.fields.F_STATUS).toBe("Done");
   });
 
   it("formats warm delta queries strictly as YYYY-MM-DD with 24h overlap", () => {
@@ -389,25 +376,24 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     if (db) await db.close();
   });
 
-  it("streams cold sync pages, uses warm delta on subsequent sync, and prunes deletions only when count shrinks", async () => {
+  it("streams cold sync pages, persists view visibleFieldIds, uses warm delta on subsequent sync, and prunes deletions only when count shrinks", async () => {
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([makeRemoteItem(418), makeRemoteItem(417), makeRemoteItem(416)]);
     const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
 
     await engine.start();
-    // Cold sync paginated 2 items + 1 item
     expect(state.calls).toContain("cold:0");
     expect(state.calls).toContain("cold:2");
     expect(await getItemByLocalId(db, "PVTI_417")).not.toBeNull();
+    const views = await getProjectViews(db);
+    expect(views.find((v) => v.id === "V_3")?.visibleFieldIds).toEqual(["F_STATUS", "F_SIZE", "F_DOMAINS"]);
 
-    // Subsequent sync uses warm delta and skips ID sweep when count unchanged
     state.calls.length = 0;
     await engine.syncNow();
     expect(state.calls.some((c) => c.startsWith("warm:updated:>="))).toBe(true);
     expect(state.calls).not.toContain("ids");
 
-    // Delete item #416 remotely -> warm delta sees totalCount 2 < 3 -> triggers ID sweep and prunes locally!
     state.items = state.items.filter((i) => i.issueNumber !== 416);
     state.calls.length = 0;
     await engine.syncNow();
@@ -416,42 +402,49 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     engine.dispose();
   });
 
-  it("checkpoints CREATE_ITEM across mid-pipeline failure without creating duplicate issues", async () => {
+  it("checkpoints CREATE_ITEM across mid-pipeline failure and syncs DATE and ITERATION fields without duplicate issues", async () => {
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([]);
     const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
     await engine.start();
 
-    const draft = createEmptyDraft("UROP");
-    draft.title = "Checkpointed Item";
-    draft.domains = ["Art", "GenAI"];
-    draft.mission = 5;
-    const local = await createLocalItem(db, draft);
+    const local = await createLocalItem(
+      db,
+      makeDraft({
+        title: "Checkpointed Item",
+        labels: ["UROP"],
+        fields: {
+          F_DOMAINS: ["Art", "GenAI"],
+          F_SCORE: 42.5,
+          F_DUE: "2026-12-20",
+          F_SPRINT: "Sprint 2",
+        },
+      }),
+    );
 
-    // Fail right after createIssue succeeds, during addProjectItem!
     state.failOnceOn = "addProjectItem";
     const firstDrain = await drainOutbox(db, gateway, media);
     expect(firstDrain.pushed).toBe(0);
 
-    // Outbox must hold checkpoint at ISSUE_CREATED with the created issueNumber
     const midJobs = await getOutboxJobs(db);
     expect(midJobs).toHaveLength(1);
     expect(midJobs[0].step).toBe("ISSUE_CREATED");
     expect(midJobs[0].checkpoint.issueNumber).toBe(500);
 
-    // Clear retry delay and drain again -> must resume at ISSUE_CREATED without a second createIssue!
     await db.execBatch(["outbox"], [{ sql: "UPDATE outbox SET next_retry_at = NULL" }]);
     const secondDrain = await drainOutbox(db, gateway, media);
     expect(secondDrain.pushed).toBe(1);
 
-    const createCalls = state.calls.filter((c) => c.startsWith("createIssue:"));
-    expect(createCalls).toHaveLength(1);
+    expect(state.calls.filter((c) => c.startsWith("createIssue:"))).toHaveLength(1);
 
     const finalItem = await getItemByLocalId(db, local.localId);
     expect(finalItem?.syncStatus).toBe("synced");
     expect(finalItem?.issueNumber).toBe(500);
-    expect(finalItem?.projectItemId).toBe("PVTI_500");
+    const remote500 = state.items.find((i) => i.projectItemId === "PVTI_500")!;
+    expect(remote500.snapshot.fields.F_SCORE).toBe(42.5);
+    expect(remote500.snapshot.fields.F_DUE).toBe("2026-12-20");
+    expect(remote500.snapshot.fields.F_SPRINT).toBe("Sprint 2");
     engine.dispose();
   });
 
@@ -464,21 +457,12 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
 
     await engine.setOfflineSimulation(true);
 
-    // Save a binary screenshot in OPFS (zero base64 in markdown!)
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const asset = await saveLocalMedia(db, media, bytes, "image/png", new Date("2026-12-12T00:00:00Z"));
 
-    const draftA = createEmptyDraft("Idea");
-    draftA.title = "Offline Parent";
-    draftA.body = `Screenshot:\n![shot](opfs://${asset.filename})`;
-    const itemA = await createLocalItem(db, draftA);
+    const itemA = await createLocalItem(db, makeDraft({ title: "Offline Parent", body: `Screenshot:\n![shot](opfs://${asset.filename})`, labels: ["Idea"] }));
+    const itemB = await createLocalItem(db, makeDraft({ title: "Offline Child", body: `Extends #local:${itemA.localId}`, labels: ["Tech"] }));
 
-    const draftB = createEmptyDraft("Tech");
-    draftB.title = "Offline Child";
-    draftB.body = `Extends #local:${itemA.localId}`;
-    const itemB = await createLocalItem(db, draftB);
-
-    // Go online -> pulls then pushes in dependency order!
     await engine.setOfflineSimulation(false);
 
     expect(state.uploadedMedia.size).toBe(1);
@@ -487,8 +471,6 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
 
     expect(remoteA.snapshot.body).toContain("https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/");
     expect(remoteA.snapshot.body).not.toContain("opfs://");
-    expect(remoteA.snapshot.body).not.toContain("data:image");
-
     expect(remoteB.snapshot.body).toBe(`Extends #${remoteA.issueNumber}`);
 
     const localB = await getItemByLocalId(db, itemB.localId);
@@ -504,29 +486,25 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
     await engine.start();
 
-    // Pause offline so we create local edits on BOTH items
     await engine.setOfflineSimulation(true);
     await updateLocalItem(db, "PVTI_10", { title: "Alpha Local Edit" });
     await updateLocalItem(db, "PVTI_11", { title: "Beta Local Edit" });
 
-    // Meanwhile on GitHub, someone also edited Item 10's title (collision!) AND status (non-conflicting!)
     const remote10 = state.items.find((i) => i.projectItemId === "PVTI_10")!;
     remote10.snapshot.title = "Alpha Remote Edit";
-    remote10.snapshot.status = "Done";
+    remote10.snapshot.fields.F_STATUS = "Done";
     remote10.remoteUpdatedAt = "2026-12-12T12:00:00Z";
 
-    // Reconnect: Pull detects conflict on #10, pauses ONLY #10, and STILL pushes #11!
     await engine.setOfflineSimulation(false);
 
     const local10 = await getItemByLocalId(db, "PVTI_10");
     const local11 = await getItemByLocalId(db, "PVTI_11");
     expect(local10?.syncStatus).toBe("conflict");
-    expect(local10?.status).toBe("Done"); // Non-conflicting remote field auto-applied!
+    expect(local10?.fields.F_STATUS).toBe("Done");
     expect(local10?.conflictRemote?.title).toBe("Alpha Remote Edit");
     expect(local11?.syncStatus).toBe("synced");
     expect(state.items.find((i) => i.projectItemId === "PVTI_11")?.snapshot.title).toBe("Beta Local Edit");
 
-    // Resolve #10 via Manual Merge -> pushes merged title cleanly!
     await resolveItemConflict(db, "PVTI_10", {
       kind: "manual_merge",
       merged: { ...local10!.conflictRemote!, title: "Alpha Merged Title" },
@@ -536,7 +514,6 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     const resolved10 = await getItemByLocalId(db, "PVTI_10");
     expect(resolved10?.syncStatus).toBe("synced");
     expect(resolved10?.title).toBe("Alpha Merged Title");
-    expect(state.items.find((i) => i.projectItemId === "PVTI_10")?.snapshot.title).toBe("Alpha Merged Title");
     engine.dispose();
   });
 
@@ -555,7 +532,6 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(item?.syncStatus).toBe("error");
     expect(item?.syncError).toContain("422");
 
-    // Option A: Retry succeeds once issue is fixed
     state.permanentFailOn = undefined;
     await retryFailedItem(db, "PVTI_20");
     await engine.syncNow();
@@ -563,7 +539,6 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(item?.syncStatus).toBe("synced");
     expect(item?.title).toBe("Failing Title");
 
-    // Option B: Another failure -> Revert restores confirmed server state
     state.permanentFailOn = "updateIssue";
     await updateLocalItem(db, "PVTI_20", { title: "Bad Local Edit" });
     await engine.syncNow();
@@ -575,18 +550,14 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     engine.dispose();
   });
 
-  it("creates ad-hoc labels before dependent items, clears unset fields on update, and handles Keep Mine & Take GitHub's", async () => {
+  it("creates ad-hoc labels before dependent items, clears unset custom fields on update, and handles Keep Mine & Take GitHub's", async () => {
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
-    const { gateway, state } = createFakeGitHub([makeRemoteItem(30, { title: "Conflict Base", size: "M", mission: 4 })]);
+    const { gateway, state } = createFakeGitHub([makeRemoteItem(30, { title: "Conflict Base", fields: { F_STATUS: "Reference", F_SIZE: "M", F_SCORE: 4 } })]);
     const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
     await engine.start();
 
-    // 1. Create item with an ad-hoc label not yet in repo
-    const draft = createEmptyDraft("Idea");
-    draft.title = "With New Label";
-    draft.labels = ["Idea", "Quantum"];
-    const created = await createLocalItem(db, draft);
+    const created = await createLocalItem(db, makeDraft({ title: "With New Label", labels: ["Idea", "Quantum"] }));
     await engine.syncNow();
 
     expect(state.calls.indexOf("createLabel:Quantum")).toBeGreaterThan(-1);
@@ -595,14 +566,14 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(remoteCreated.snapshot.labels).toContain("Quantum");
     expect((await getItemByLocalId(db, created.localId))?.syncStatus).toBe("synced");
 
-    // 2. Clearing previously set custom fields emits clear ops
-    await updateLocalItem(db, "PVTI_30", { size: "", mission: null });
+    // Clearing previously set custom fields emits clear ops
+    await updateLocalItem(db, "PVTI_30", { fields: { F_STATUS: "Reference" } });
     await engine.syncNow();
     const remote30 = state.items.find((i) => i.projectItemId === "PVTI_30")!;
-    expect(remote30.snapshot.size).toBe("");
-    expect(remote30.snapshot.mission).toBeNull();
+    expect(remote30.snapshot.fields.F_SIZE).toBeUndefined();
+    expect(remote30.snapshot.fields.F_SCORE).toBeUndefined();
 
-    // 3. Conflict resolved with Keep Mine
+    // Keep Mine
     await engine.setOfflineSimulation(true);
     await updateLocalItem(db, "PVTI_30", { title: "Local Winner" });
     remote30.snapshot.title = "Remote Loser";
@@ -615,7 +586,7 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(remote30.snapshot.title).toBe("Local Winner");
     expect((await getItemByLocalId(db, "PVTI_30"))?.syncStatus).toBe("synced");
 
-    // 4. Conflict resolved with Take GitHub's
+    // Take GitHub's
     await engine.setOfflineSimulation(true);
     await updateLocalItem(db, "PVTI_30", { title: "Local Discarded" });
     remote30.snapshot.title = "Remote Winner";

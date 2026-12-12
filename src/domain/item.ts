@@ -4,36 +4,24 @@ export type IssueState = "OPEN" | "CLOSED";
 
 export type ItemType = "ISSUE" | "DRAFT_ISSUE" | "PULL_REQUEST";
 
-export const MERGEABLE_FIELDS = [
-  "title",
-  "body",
-  "state",
-  "labels",
-  "status",
-  "size",
-  "domains",
-  "mission",
-  "creative",
-  "doi",
-  "published_on",
-  "link",
-] as const;
+export const WRITABLE_FIELD_TYPES = ["SINGLE_SELECT", "MULTI_SELECT", "TEXT", "NUMBER", "DATE", "ITERATION"] as const;
 
-export type MergeableField = (typeof MERGEABLE_FIELDS)[number];
+export type WritableFieldType = (typeof WRITABLE_FIELD_TYPES)[number];
+
+export type FieldValue = string | string[] | number | null;
+
+export const CORE_MERGE_FIELDS = ["title", "body", "state", "labels"] as const;
+
+export type CoreMergeField = (typeof CORE_MERGE_FIELDS)[number];
+
+export type MergeableField = CoreMergeField | `field:${string}`;
 
 export interface ItemSnapshot {
   title: string;
   body: string;
   state: IssueState;
   labels: string[];
-  status: string;
-  size: string;
-  domains: string[];
-  mission: number | null;
-  creative: number | null;
-  doi: string;
-  published_on: string;
-  link: string;
+  fields: Record<string, FieldValue>;
 }
 
 export interface KnowledgeItem extends ItemSnapshot {
@@ -59,23 +47,7 @@ export interface KnowledgeItemSummary extends KnowledgeItem {
   incomingCount: number;
 }
 
-export interface ItemDraft {
-  category: CategoryName;
-  title: string;
-  body: string;
-  state: IssueState;
-  labels: string[];
-  status: string;
-  size: string;
-  domains: string[];
-  mission: number | null;
-  creative: number | null;
-  doi: string;
-  published_on: string;
-  link: string;
-}
-
-export type CategoryName = "Research" | "UROP" | "Inspiration" | "Idea" | "Tech" | "Paper";
+export type ItemDraft = ItemSnapshot;
 
 export interface LabelRecord {
   id: string;
@@ -104,6 +76,7 @@ export interface ProjectViewRecord {
   name: string;
   layout: string;
   filter: string;
+  visibleFieldIds: string[];
 }
 
 export type MediaUploadState = "local_only" | "uploading" | "uploaded" | "error";
@@ -175,29 +148,106 @@ export interface SyncStatus {
   recentEvents: SyncEvent[];
 }
 
+const WRITABLE_SET = new Set<string>(WRITABLE_FIELD_TYPES);
+
+export function isWritableField(field: ProjectFieldRecord): boolean {
+  return WRITABLE_SET.has(field.dataType);
+}
+
+export function fieldKey(fieldId: string): `field:${string}` {
+  return `field:${fieldId}`;
+}
+
+export function fieldIdFromKey(key: MergeableField): string | null {
+  return key.startsWith("field:") ? key.slice(6) : null;
+}
+
+export function normalizeFieldValue(val: FieldValue | undefined): FieldValue {
+  if (val === undefined || val === null) return null;
+  if (Array.isArray(val)) return [...new Set(val.map((v) => v.trim()).filter(Boolean))];
+  if (typeof val === "number") return Number.isFinite(val) ? val : null;
+  const trimmed = val.trim();
+  return trimmed ? trimmed : null;
+}
+
+export function normalizeFieldsMap(fields: Record<string, FieldValue> | undefined): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  if (!fields) return out;
+  for (const [id, raw] of Object.entries(fields)) {
+    const val = normalizeFieldValue(raw);
+    if (val !== null && (!Array.isArray(val) || val.length > 0)) {
+      out[id] = val;
+    }
+  }
+  return out;
+}
+
+export function flattenFieldsText(fields: Record<string, FieldValue>): string {
+  const parts: string[] = [];
+  for (const val of Object.values(fields)) {
+    if (val == null) continue;
+    if (Array.isArray(val)) parts.push(...val);
+    else parts.push(String(val));
+  }
+  return parts.join(" ");
+}
+
+export function formatFieldValue(val: FieldValue | undefined): string {
+  if (val == null || val === "") return "";
+  return Array.isArray(val) ? val.join(", ") : String(val);
+}
+
 export function extractSnapshot(item: ItemSnapshot): ItemSnapshot {
   return {
     title: item.title,
     body: item.body,
     state: item.state,
     labels: [...item.labels],
-    status: item.status,
-    size: item.size,
-    domains: [...item.domains],
-    mission: item.mission,
-    creative: item.creative,
-    doi: item.doi,
-    published_on: item.published_on,
-    link: item.link,
+    fields: normalizeFieldsMap(item.fields),
   };
 }
 
-export function isSnapshotFieldEqual(field: MergeableField, a: ItemSnapshot, b: ItemSnapshot): boolean {
-  if (field === "labels" || field === "domains") {
-    if (a[field].length !== b[field].length) return false;
-    const sa = [...a[field]].sort();
-    const sb = [...b[field]].sort();
-    return sa.every((v, i) => v === sb[i]);
+export function getSnapshotValue(snap: ItemSnapshot, key: MergeableField): unknown {
+  const fid = fieldIdFromKey(key);
+  if (fid) return snap.fields[fid] ?? null;
+  return snap[key as CoreMergeField];
+}
+
+export function setSnapshotValue(snap: ItemSnapshot, key: MergeableField, value: unknown): void {
+  const fid = fieldIdFromKey(key);
+  if (fid) {
+    const norm = normalizeFieldValue(value as FieldValue);
+    if (norm === null || (Array.isArray(norm) && norm.length === 0)) {
+      delete snap.fields[fid];
+    } else {
+      snap.fields[fid] = norm;
+    }
+    return;
   }
-  return a[field] === b[field];
+  if (key === "labels") snap.labels = Array.isArray(value) ? [...(value as string[])] : [];
+  else if (key === "state") snap.state = value === "CLOSED" ? "CLOSED" : "OPEN";
+  else if (key === "title" || key === "body") snap[key] = String(value ?? "");
+}
+
+export function isSameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const aa = Array.isArray(a) ? [...a].sort() : [];
+    const bb = Array.isArray(b) ? [...b].sort() : [];
+    return aa.length === bb.length && aa.every((v, i) => v === bb[i]);
+  }
+  return (a ?? null) === (b ?? null);
+}
+
+export function allMergeKeys(...snaps: Array<ItemSnapshot | null | undefined>): MergeableField[] {
+  const keys = new Set<MergeableField>(CORE_MERGE_FIELDS);
+  for (const s of snaps) {
+    if (!s?.fields) continue;
+    for (const fid of Object.keys(s.fields)) keys.add(fieldKey(fid));
+  }
+  return [...keys];
+}
+
+export function buildProjectItemUrl(projectUrl: string, fullDatabaseId: string | null, viewNumber?: number): string {
+  const base = viewNumber != null ? `${projectUrl.replace(/\/+$/, "")}/views/${viewNumber}` : projectUrl.replace(/\/+$/, "");
+  return fullDatabaseId ? `${base}?pane=issue&itemId=${encodeURIComponent(fullDatabaseId)}` : base;
 }

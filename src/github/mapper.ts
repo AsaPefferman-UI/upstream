@@ -1,4 +1,13 @@
-import type { IssueState, ItemSnapshot, ItemType, MergeableField, ProjectFieldRecord } from "../domain/item";
+import {
+  fieldIdFromKey,
+  normalizeFieldsMap,
+  type FieldValue,
+  type IssueState,
+  type ItemSnapshot,
+  type ItemType,
+  type MergeableField,
+  type ProjectFieldRecord,
+} from "../domain/item";
 import type { BatchFieldMutationOp, BootstrapData, PermissionCheckResult, RemoteMappedItem } from "./types";
 
 export interface RawGraphQLItemNode {
@@ -24,8 +33,11 @@ export interface RawGraphQLItemNode {
       name?: string;
       text?: string;
       number?: number;
+      date?: string;
+      title?: string;
+      iterationId?: string;
       options?: Array<{ name?: string }>;
-      field?: { name?: string } | null;
+      field?: { id?: string; name?: string; dataType?: string } | null;
     }>;
   };
 }
@@ -37,45 +49,33 @@ export function maxIsoDate(a?: string | null, b?: string | null): string {
 }
 
 export function mapRemoteNodeToItem(node: RawGraphQLItemNode): RemoteMappedItem | null {
-  if (!node?.id) return null;
+  if (!node?.id || !node.content) return null;
   const content = node.content;
-  if (!content) return null;
 
-  let status = "Reference";
-  let size = "";
-  let domains: string[] = [];
-  let mission: number | null = null;
-  let creative: number | null = null;
-  let doi = "";
-  let publishedOn = "";
-  let link = "";
-
+  const rawFields: Record<string, FieldValue> = {};
   for (const fv of node.fieldValues?.nodes ?? []) {
-    const fieldName = fv?.field?.name?.trim().toLowerCase();
-    if (!fieldName) continue;
+    const fieldId = fv?.field?.id;
+    if (!fieldId) continue;
+    if (fv.field?.dataType === "TITLE" || (!fv.field?.dataType && fv.field?.name?.trim().toLowerCase() === "title")) continue;
 
-    if (fieldName === "status" && fv.name) {
-      status = fv.name;
-    } else if (fieldName === "size" && fv.name) {
-      size = fv.name;
-    } else if (fieldName === "domains" && Array.isArray(fv.options)) {
-      domains = fv.options.map((o) => o.name || "").filter(Boolean);
-    } else if (fieldName === "mission" && typeof fv.number === "number") {
-      mission = fv.number;
-    } else if (fieldName === "creative" && typeof fv.number === "number") {
-      creative = fv.number;
-    } else if (fieldName === "doi" && typeof fv.text === "string") {
-      doi = fv.text;
-    } else if (fieldName === "published on" && typeof fv.text === "string") {
-      publishedOn = fv.text;
-    } else if (fieldName === "link" && typeof fv.text === "string") {
-      link = fv.text;
+    if (Array.isArray(fv.options)) {
+      const vals = fv.options.map((o) => o.name || "").filter(Boolean);
+      if (vals.length > 0) rawFields[fieldId] = vals;
+    } else if (typeof fv.number === "number") {
+      rawFields[fieldId] = fv.number;
+    } else if (typeof fv.date === "string" && fv.date) {
+      rawFields[fieldId] = fv.date;
+    } else if (typeof fv.title === "string" && fv.title) {
+      rawFields[fieldId] = fv.title;
+    } else if (typeof fv.name === "string" && fv.name) {
+      rawFields[fieldId] = fv.name;
+    } else if (typeof fv.text === "string" && fv.text.trim()) {
+      rawFields[fieldId] = fv.text;
     }
   }
 
   const labels = (content.labels?.nodes ?? []).map((l) => l.name || "").filter(Boolean);
-  const stateRaw = (content.state || "OPEN").toUpperCase();
-  const state: IssueState = stateRaw === "CLOSED" ? "CLOSED" : "OPEN";
+  const state: IssueState = (content.state || "OPEN").toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN";
   const itemType = (node.type as ItemType) || (content.__typename === "DraftIssue" ? "DRAFT_ISSUE" : "ISSUE");
 
   const snapshot: ItemSnapshot = {
@@ -83,14 +83,7 @@ export function mapRemoteNodeToItem(node: RawGraphQLItemNode): RemoteMappedItem 
     body: content.body || "",
     state,
     labels,
-    status,
-    size,
-    domains,
-    mission,
-    creative,
-    doi,
-    published_on: publishedOn,
-    link,
+    fields: normalizeFieldsMap(rawFields),
   };
 
   return {
@@ -106,65 +99,67 @@ export function mapRemoteNodeToItem(node: RawGraphQLItemNode): RemoteMappedItem 
   };
 }
 
-const PROJECT_FIELD_MAP: Record<string, string> = {
-  status: "status",
-  size: "size",
-  domains: "domains",
-  mission: "mission",
-  creative: "creative",
-  doi: "doi",
-  published_on: "published on",
-  link: "link",
-};
-
 export function buildFieldMutationOps(
   projectFields: readonly ProjectFieldRecord[],
   snapshot: ItemSnapshot,
   fieldsToSync: readonly MergeableField[],
   isCreate: boolean,
 ): BatchFieldMutationOp[] {
-  const byName = new Map(projectFields.map((f) => [f.name.trim().toLowerCase(), f]));
+  const byId = new Map(projectFields.map((f) => [f.id, f]));
   const ops: BatchFieldMutationOp[] = [];
 
   for (const key of fieldsToSync) {
-    const remoteName = PROJECT_FIELD_MAP[key];
-    if (!remoteName) continue;
-    const field = byName.get(remoteName);
+    const fieldId = fieldIdFromKey(key);
+    if (!fieldId) continue;
+    const field = byId.get(fieldId);
     if (!field) continue;
 
-    if (key === "status" || key === "size") {
-      const value = snapshot[key].trim();
-      if (!value) {
-        if (!isCreate) ops.push({ kind: "clear", fieldId: field.id });
+    const val = snapshot.fields[fieldId] ?? null;
+
+    if (field.dataType === "SINGLE_SELECT") {
+      const str = typeof val === "string" ? val.trim() : "";
+      if (!str) {
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
         continue;
       }
-      const option = field.options.find((o) => o.name.toLowerCase() === value.toLowerCase());
-      if (option) {
-        ops.push({ kind: "update", fieldId: field.id, value: { singleSelectOptionId: option.id } });
-      }
-    } else if (key === "domains") {
-      const ids = snapshot.domains
-        .map((name) => field.options.find((o) => o.name.toLowerCase() === name.toLowerCase())?.id)
-        .filter((id): id is string => Boolean(id));
+      const opt = field.options.find((o) => o.name.toLowerCase() === str.toLowerCase());
+      if (opt) ops.push({ kind: "update", fieldId, value: { singleSelectOptionId: opt.id } });
+    } else if (field.dataType === "MULTI_SELECT") {
+      const arr = Array.isArray(val) ? val : [];
+      const ids = arr.map((name) => field.options.find((o) => o.name.toLowerCase() === name.toLowerCase())?.id).filter((id): id is string => Boolean(id));
       if (ids.length === 0) {
-        if (!isCreate) ops.push({ kind: "clear", fieldId: field.id });
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
       } else {
-        ops.push({ kind: "update", fieldId: field.id, value: { multiSelectOptionIds: ids } });
+        ops.push({ kind: "update", fieldId, value: { multiSelectOptionIds: ids } });
       }
-    } else if (key === "mission" || key === "creative") {
-      const num = snapshot[key];
-      if (num == null || Number.isNaN(num)) {
-        if (!isCreate) ops.push({ kind: "clear", fieldId: field.id });
-      } else {
-        ops.push({ kind: "update", fieldId: field.id, value: { number: num } });
-      }
-    } else if (key === "doi" || key === "published_on" || key === "link") {
-      const text = snapshot[key].trim();
+    } else if (field.dataType === "TEXT") {
+      const text = typeof val === "string" ? val.trim() : "";
       if (!text) {
-        if (!isCreate) ops.push({ kind: "clear", fieldId: field.id });
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
       } else {
-        ops.push({ kind: "update", fieldId: field.id, value: { text } });
+        ops.push({ kind: "update", fieldId, value: { text } });
       }
+    } else if (field.dataType === "NUMBER") {
+      if (typeof val !== "number" || !Number.isFinite(val)) {
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
+      } else {
+        ops.push({ kind: "update", fieldId, value: { number: val } });
+      }
+    } else if (field.dataType === "DATE") {
+      const date = typeof val === "string" ? val.trim() : "";
+      if (!date) {
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
+      } else {
+        ops.push({ kind: "update", fieldId, value: { date } });
+      }
+    } else if (field.dataType === "ITERATION") {
+      const str = typeof val === "string" ? val.trim() : "";
+      if (!str) {
+        if (!isCreate) ops.push({ kind: "clear", fieldId });
+        continue;
+      }
+      const opt = field.options.find((o) => o.name.toLowerCase() === str.toLowerCase());
+      if (opt) ops.push({ kind: "update", fieldId, value: { iterationId: opt.id } });
     }
   }
 

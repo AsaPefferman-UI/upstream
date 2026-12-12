@@ -30,10 +30,9 @@
 
   & .detail-pane {
     flex: 1 1 0;
-    min-width: 280px;
+    min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: var(--s5);
     background: var(--bg-subtle);
     container-type: inline-size;
     container-name: detail;
@@ -50,7 +49,6 @@
       flex: 1 1 auto;
       min-width: 0;
       width: 100%;
-      padding: var(--s4);
     }
 
     & .split[data-detail-open="true"] .master-table-component {
