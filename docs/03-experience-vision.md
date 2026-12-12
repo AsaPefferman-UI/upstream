@@ -7,3 +7,5 @@ As for the user interface, so right now, let's focus on simplicity. Let's use da
 Follow the modern web guide to implement declarative dialogue and popovers. I imagine the dialog is useful for entering the API key, uh, owner, and the project ID, and the popover might be useful to implement the tag picker experience. But, you know, sometimes it's easier to implement it as a flat UI without invoking another layer. So, uh, make your best judgment, follow the principles of, uh, the economic use of space, and choose the, the right interaction pattern, uh, as you see fit.
 
 Dialog and popover pattern: https://developer.chrome.com/docs/modern-web-guidance/guides/ui-behaviors/declarative-dialog-popover-control.md.txt
+
+Finally, we want to use reactive functional programming paradigms plus component-driven UI. So we've, uh, already installed Lit and RxJS for this purpose. And the detailed programming guide, uh, please follow agents.md.

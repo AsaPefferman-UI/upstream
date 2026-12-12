@@ -1,17 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const {
-  GITHUB_API_KEY,
-  GITHUB_OWNER,
-  GITHUB_PROJECT_ID,
-  GITHUB_REPO,
-} = process.env;
+const { GITHUB_API_KEY, GITHUB_OWNER, GITHUB_PROJECT_ID, GITHUB_REPO } = process.env;
 
 if (!GITHUB_API_KEY || !GITHUB_OWNER || !GITHUB_PROJECT_ID) {
-  console.error(
-    "Missing required env vars: GITHUB_API_KEY, GITHUB_OWNER, GITHUB_PROJECT_ID",
-  );
+  console.error("Missing required env vars: GITHUB_API_KEY, GITHUB_OWNER, GITHUB_PROJECT_ID");
   process.exit(1);
 }
 
@@ -347,7 +340,9 @@ function sortEntriesDesc(map) {
 }
 
 function escapeMd(value) {
-  return String(value ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return String(value ?? "")
+    .replace(/\|/g, "\\|")
+    .replace(/\n/g, " ");
 }
 
 function formatFieldValue(fv) {
@@ -509,9 +504,7 @@ function buildMarkdown(project, items) {
     const stat = fieldStats.get(field.id);
     const populated = stat.itemsWithValue;
     const unset = totalItems - populated;
-    lines.push(
-      `| **${escapeMd(field.name)}** | \`${field.dataType}\` | \`${field.id}\` | ${populated} | ${unset} |`,
-    );
+    lines.push(`| **${escapeMd(field.name)}** | \`${field.dataType}\` | \`${field.id}\` | ${populated} | ${unset} |`);
   }
   lines.push("");
 
@@ -531,9 +524,7 @@ function buildMarkdown(project, items) {
       lines.push("| --- | --- | --- | --- | ---: |");
       for (const opt of field.options) {
         const count = stat.counts.get(opt.name) ?? 0;
-        lines.push(
-          `| ${escapeMd(opt.name)} | \`${opt.color}\` | \`${opt.id}\` | ${escapeMd(opt.description || "—")} | ${count} |`,
-        );
+        lines.push(`| ${escapeMd(opt.name)} | \`${opt.color}\` | \`${opt.id}\` | ${escapeMd(opt.description || "—")} | ${count} |`);
       }
       lines.push(`| *(unset)* | — | — | — | ${unset} |`);
       lines.push("");
@@ -542,9 +533,7 @@ function buildMarkdown(project, items) {
       lines.push("| --- | --- | --- | --- | ---: |");
       for (const opt of field.multiSelectOptions ?? []) {
         const count = stat.counts.get(opt.name) ?? 0;
-        lines.push(
-          `| ${escapeMd(opt.name)} | \`${opt.color}\` | \`${opt.id}\` | ${escapeMd(opt.description || "—")} | ${count} |`,
-        );
+        lines.push(`| ${escapeMd(opt.name)} | \`${opt.color}\` | \`${opt.id}\` | ${escapeMd(opt.description || "—")} | ${count} |`);
       }
       lines.push(`| *(unset)* | — | — | — | ${unset} |`);
       lines.push("");
@@ -561,9 +550,7 @@ function buildMarkdown(project, items) {
         lines.push("| --- | --- | --- | ---: | --- | ---: |");
         for (const it of allIterations) {
           const count = stat.counts.get(it.title) ?? 0;
-          lines.push(
-            `| ${escapeMd(it.title)} | \`${it.status}\` | ${it.startDate} | ${it.duration} | \`${it.id}\` | ${count} |`,
-          );
+          lines.push(`| ${escapeMd(it.title)} | \`${it.status}\` | ${it.startDate} | ${it.duration} | \`${it.id}\` | ${count} |`);
         }
         lines.push("");
       }
@@ -589,10 +576,7 @@ function buildMarkdown(project, items) {
     lines.push("| ---: | --- | --- | --- | --- | --- |");
     for (const view of project.views.nodes) {
       const groupBy = (view.groupByFields?.nodes ?? []).map((f) => f.name).join(", ") || "—";
-      const sortBy =
-        (view.sortByFields?.nodes ?? [])
-          .map((s) => `${s.field?.name ?? "?"} (${s.direction})`)
-          .join(", ") || "—";
+      const sortBy = (view.sortByFields?.nodes ?? []).map((s) => `${s.field?.name ?? "?"} (${s.direction})`).join(", ") || "—";
       lines.push(
         `| ${view.number} | ${escapeMd(view.name)} | \`${view.layout}\` | ${escapeMd(groupBy)} | ${escapeMd(sortBy)} | ${view.filter ? `\`${escapeMd(view.filter)}\`` : "—"} |`,
       );
@@ -607,9 +591,7 @@ function buildMarkdown(project, items) {
     lines.push("| --- | --- | --- | ---: |");
     for (const [name, count] of sortEntriesDesc(labelCounts)) {
       const meta = labelMeta.get(name);
-      lines.push(
-        `| \`${escapeMd(name)}\` | \`#${meta?.color ?? ""}\` | ${escapeMd(meta?.description || "—")} | ${count} |`,
-      );
+      lines.push(`| \`${escapeMd(name)}\` | \`#${meta?.color ?? ""}\` | ${escapeMd(meta?.description || "—")} | ${count} |`);
     }
     lines.push("");
   }
