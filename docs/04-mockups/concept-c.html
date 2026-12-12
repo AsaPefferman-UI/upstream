@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>Concept C — Vault &amp; Quick-Drop Band | catch</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000000;
+      --bg-subtle: #0b0b0b;
+      --bg-hover: #151515;
+      --fg: #f5f5f5;
+      --fg-muted: #8a8a8a;
+      --fg-dim: #525252;
+      --line: #202020;
+      --line-strong: #3a3a3a;
+      --accent: #3b82f6; /* Single accent reserved strictly for primary workflow CTA */
+      --accent-fg: #ffffff;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+      --xs: 11px; --sm: 13px; --base: 14px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100dvh; overflow: hidden;
+      background: var(--bg); color: var(--fg);
+      font-family: var(--font-sans); font-size: var(--base); line-height: 1.42;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; background: transparent; }
+    mark { background: #262626; color: #ffffff; padding: 0 2px; }
+
+    /* =========================================================
+       App Frame: Expandable Quick-Drop Band + 3-Col Vault
+       ========================================================= */
+    .vault-shell {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      height: 100dvh;
+    }
+
+    /* Top Expandable Quick-Drop Band */
+    .drop-band {
+      border-bottom: 1px solid var(--line-strong);
+      background: var(--bg);
+
+      & .drop-strip {
+        height: 44px;
+        padding: 0 var(--s4);
+        display: flex;
+        align-items: center;
+        gap: var(--s3);
+
+        & .brand {
+          font-weight: 600;
+          white-space: nowrap;
+          & span { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); font-weight: 400; margin-left: 6px; }
+        }
+
+        & .drop-input-wrap {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          gap: var(--s2);
+          border-left: 1px solid var(--line);
+          padding-left: var(--s3);
+
+          & .glyph { font-family: var(--font-mono); color: var(--fg-muted); font-size: var(--xs); }
+          & input {
+            flex: 1; border: none; outline: none; font-size: var(--base);
+            &::placeholder { color: var(--fg-dim); }
+          }
+        }
+
+        & .strip-right {
+          display: flex; align-items: center; gap: var(--s3);
+          font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
+        }
+      }
+
+      & .composer {
+        border-top: 1px solid var(--line);
+        padding: var(--s4) var(--s5);
+        background: var(--bg-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: var(--s3);
+
+        & .comp-head {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: var(--s3);
+        }
+
+        & .comp-grid {
+          display: grid;
+          grid-template-columns: 1fr 1.35fr;
+          gap: var(--s5);
+
+          & .col { display: flex; flex-direction: column; gap: var(--s2); }
+
+          & .kv {
+            display: grid; grid-template-columns: 82px 1fr; align-items: baseline; gap: var(--s2);
+            & label { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
+            & input, & select {
+              width: 100%; border: none; border-bottom: 1px solid var(--line-strong); padding: 3px 0; font-size: var(--sm); outline: none;
+              &:focus { border-bottom-color: var(--fg); }
+            }
+            & select { background: var(--bg-subtle); }
+          }
+        }
+
+        & .cm-box {
+          position: relative;
+          display: flex; flex-direction: column; gap: 6px;
+
+          & .cm-bar {
+            display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted);
+          }
+
+          & textarea {
+            width: 100%; min-height: 76px;
+            border: 1px solid var(--line-strong); background: var(--bg);
+            padding: var(--s2) var(--s3); font-family: var(--font-mono); font-size: var(--xs); line-height: 1.5;
+            resize: vertical; outline: none;
+          }
+
+          & .hash-list {
+            position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
+            background: var(--bg); border: 1px solid var(--fg); max-height: 170px; overflow-y: auto;
+            & button {
+              width: 100%; border: none; border-bottom: 1px solid var(--line);
+              padding: 5px var(--s3); text-align: left; font-size: var(--xs); cursor: pointer;
+              display: flex; justify-content: space-between;
+              &:hover, &[data-active="true"] { background: var(--bg-hover); }
+              & .mono { font-family: var(--font-mono); color: var(--fg-muted); }
+            }
+          }
+
+          & .att-row {
+            display: flex; gap: 6px; flex-wrap: wrap;
+            & .att-chip {
+              display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); padding: 2px 6px;
+              font-family: var(--font-mono); font-size: 10px;
+              & img { width: 32px; height: 20px; object-fit: cover; }
+            }
+          }
+        }
+
+        & .urop-line {
+          display: flex; align-items: center; gap: var(--s5); flex-wrap: wrap; font-size: var(--xs);
+          & .g { display: flex; align-items: center; gap: var(--s2); & span { font-family: var(--font-mono); color: var(--fg-muted); } }
+        }
+
+        & .comp-foot {
+          display: flex; justify-content: space-between; align-items: center;
+          font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
+          & .btns { display: flex; gap: var(--s3); align-items: center; }
+        }
+      }
+    }
+
+    /* =========================================================
+       3-Column Vault: Facets Rail | FTS5 Stream | Reader & Graph
+       ========================================================= */
+    .vault {
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr) 390px;
+      min-height: 0;
+    }
+
+    .facet-rail {
+      border-right: 1px solid var(--line);
+      overflow-y: auto;
+      padding: var(--s4) var(--s3);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s5);
+
+      & .rail-sec {
+        display: flex; flex-direction: column; gap: 2px;
+
+        & .sec-head {
+          padding: 0 var(--s2) var(--s1);
+          font-family: var(--font-mono); font-size: 10px; color: var(--fg-dim);
+          text-transform: uppercase; letter-spacing: 0.08em;
+        }
+
+        & button.nav-item {
+          border: none;
+          padding: 5px var(--s2);
+          display: flex; justify-content: space-between; align-items: center;
+          font-size: var(--sm); color: var(--fg-muted); cursor: pointer; text-align: left;
+
+          &:hover { color: var(--fg); background: var(--bg-hover); }
+          &[aria-pressed="true"] { color: var(--fg); background: var(--bg-subtle); font-weight: 600; border-left: 2px solid var(--fg); }
+          & .cnt { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-dim); }
+        }
+      }
+
+      & .sync-box {
+        margin-top: auto;
+        border-top: 1px solid var(--line);
+        padding: var(--s3) var(--s2) 0;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-muted);
+        display: flex; flex-direction: column; gap: 4px;
+      }
+    }
+
+    .stream-pane {
+      display: grid;
+      grid-template-rows: 40px 1fr;
+      min-height: 0;
+
+      & .search-row {
+        display: flex; align-items: center; gap: var(--s3);
+        padding: 0 var(--s4);
+        border-bottom: 1px solid var(--line);
+
+        & input {
+          flex: 1; border: none; outline: none; font-size: var(--sm);
+          &::placeholder { color: var(--fg-dim); }
+        }
+        & .meta { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); }
+      }
+
+      & .stream-scroll {
+        overflow-y: auto;
+
+        & .row {
+          padding: var(--s3) var(--s4);
+          border-bottom: 1px solid var(--line);
+          cursor: pointer;
+          display: flex; flex-direction: column; gap: 3px;
+
+          &:hover { background: var(--bg-hover); }
+          &[aria-selected="true"] { background: var(--bg-subtle); border-left: 2px solid var(--fg); }
+
+          & .row-top {
+            display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3);
+            & .title { font-weight: 500; font-size: var(--base); }
+            & .num { font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); flex-shrink: 0; }
+          }
+          & .row-snip { font-size: var(--xs); color: var(--fg-muted); }
+          & .row-meta {
+            display: flex; justify-content: space-between;
+            font-family: var(--font-mono); font-size: 11px; color: var(--fg-dim);
+          }
+        }
+      }
+    }
+
+    .reader-pane {
+      border-left: 1px solid var(--line);
+      overflow-y: auto;
+      padding: var(--s5);
+      display: flex; flex-direction: column; gap: var(--s4);
+
+      & .r-top {
+        display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
+        & a { color: var(--fg); }
+      }
+      & h1 { margin: 0; font-size: 18px; font-weight: 600; }
+      & .kv {
+        width: 100%; border-collapse: collapse; font-size: var(--xs);
+        & tr { border-bottom: 1px solid var(--line); }
+        & th { text-align: left; padding: 5px var(--s3) 5px 0; font-family: var(--font-mono); color: var(--fg-muted); font-weight: 400; width: 88px; }
+        & td { padding: 5px 0; word-break: break-word; }
+      }
+      & .body {
+        font-size: var(--sm); line-height: 1.6; white-space: pre-wrap;
+        & .ref-btn {
+          font-family: var(--font-mono); font-size: var(--xs); border: 1px solid var(--line-strong); padding: 0 5px; cursor: pointer;
+          &:hover { border-color: var(--fg); }
+        }
+        & img.att { display: block; margin-top: var(--s3); max-width: 100%; border: 1px solid var(--line-strong); }
+      }
+      & .links-sec {
+        border-top: 1px solid var(--line); padding-top: var(--s3);
+        display: flex; flex-direction: column; gap: 6px;
+        & .h { font-family: var(--font-mono); font-size: 10px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+        & button.lk {
+          border: none; padding: 2px 0; text-align: left; font-size: var(--xs); cursor: pointer; display: flex; gap: var(--s2);
+          &:hover { text-decoration: underline; }
+          & span.mono { font-family: var(--font-mono); color: var(--fg-muted); }
+        }
+      }
+    }
+
+    /* Shared Minimal Controls */
+    .seg {
+      display: inline-flex; gap: 3px; flex-wrap: wrap;
+      & button {
+        border: 1px solid var(--line-strong); padding: 1px 8px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
+        &:hover { color: var(--fg); }
+        &[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+      }
+    }
+    .btn-ghost {
+      border: 1px solid var(--line-strong); padding: 4px 10px; font-size: var(--xs); color: var(--fg-muted); cursor: pointer;
+      &:hover { color: var(--fg); border-color: var(--fg); }
+    }
+    .btn-link {
+      border: none; padding: 0; font-size: var(--xs); color: var(--fg-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+      &:hover { color: var(--fg); }
+    }
+    .btn-primary {
+      border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
+      padding: 5px 14px; font-size: var(--sm); font-weight: 600; cursor: pointer;
+      &:hover { opacity: 0.9; }
+    }
+
+    dialog {
+      background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong);
+      padding: var(--s5); width: min(500px, 92vw);
+      &::backdrop { background: rgba(0, 0, 0, 0.8); }
+      & h2 { margin: 0 0 var(--s4); font-size: 16px; }
+      & pre { margin: 0; padding: var(--s3); background: var(--bg-subtle); border: 1px solid var(--line); font-family: var(--font-mono); font-size: var(--xs); white-space: pre-wrap; }
+      & form { display: flex; flex-direction: column; gap: var(--s3); }
+      & label { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: var(--xs); color: var(--fg-muted);
+        & input { border: none; border-bottom: 1px solid var(--line-strong); padding: 5px 0; color: var(--fg); outline: none; }
+      }
+      & .dlg-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s4); }
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="vault-shell">
+    <!-- Top Expandable Quick-Drop Band -->
+    <section class="drop-band" aria-label="Quick drop composer">
+      <div class="drop-strip">
+        <div class="brand">catch <span>CONCEPT C · VAULT + QUICK-DROP</span></div>
+        <div class="drop-input-wrap">
+          <span class="glyph">+&gt;</span>
+          <input id="quick-drop" type="text" placeholder="Drop URL, DOI, or thought here to expand composer (or press C)..." />
+        </div>
+        <div class="strip-right">
+          <button class="btn-link" data-sample="paper">Try: Paper</button>
+          <button class="btn-link" data-sample="urop">Try: UROP</button>
+          <button id="toggle-comp" class="btn-ghost">Expand Capture</button>
+          <button class="btn-ghost" commandfor="settings-dlg" command="show-modal" id="open-settings">Settings</button>
+        </div>
+      </div>
+
+      <!-- Expandable Inline Composer -->
+      <div id="composer" class="composer hidden">
+        <div class="comp-head">
+          <div class="seg" id="c-cats">
+            <button data-cat="Research" aria-pressed="false">Research</button>
+            <button data-cat="UROP" aria-pressed="false">UROP</button>
+            <button data-cat="Inspiration" aria-pressed="false">Inspiration</button>
+            <button data-cat="Idea" aria-pressed="false">Idea</button>
+            <button data-cat="Tech" aria-pressed="false">Tech</button>
+            <button data-cat="Paper" aria-pressed="true">Paper</button>
+          </div>
+          <span id="c-ai-note" style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">AI → Paper (0.97) · Canonical DOI extracted</span>
+        </div>
+
+        <div class="comp-grid">
+          <div class="col">
+            <div class="kv"><label for="c-title">Title</label><input id="c-title" type="text" value="Spatial Sketch Instruments" /></div>
+            <div class="kv">
+              <label for="c-status">Status</label>
+              <select id="c-status">
+                <option value="Todo">Todo</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Reference" selected>Reference</option>
+                <option value="Done">Done</option>
+              </select>
+            </div>
+            <div class="kv hidden" data-for="Tech Inspiration"><label for="c-link">Link</label><input id="c-link" type="text" placeholder="https://..." /></div>
+            <div class="kv" data-for="Paper"><label for="c-doi">DOI</label><input id="c-doi" type="text" value="https://doi.org/10.1145/3706598.3714154" placeholder="https://doi.org/..." /></div>
+            <div class="kv" data-for="Paper"><label for="c-pub">Published</label><input id="c-pub" type="text" value="2025-04-25" placeholder="YYYY-MM-DD or YYYY" /></div>
+            <div class="kv"><label>Labels</label><div class="seg" id="c-labels"></div></div>
+          </div>
+
+          <div class="col">
+            <div class="cm-box">
+              <div class="cm-bar">
+                <span>CodeMirror 6 · type <code>#</code> to link · paste screenshot</span>
+                <span style="display:flex; gap:10px;">
+                  <button type="button" class="btn-link" id="btn-hash">+ #ref</button>
+                  <button type="button" class="btn-link" id="btn-shot">+ Paste Screenshot</button>
+                </span>
+              </div>
+              <textarea id="c-body">Direct-manipulation ink bindings for spatial computing interfaces. Builds on #380 and #392.</textarea>
+              <div id="c-hash-list" class="hash-list hidden"></div>
+              <div id="c-atts" class="att-row"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="urop-line hidden" data-for="UROP">
+          <div class="g"><span>Size</span><div class="seg" id="c-size"><button data-v="S" aria-pressed="false">S</button><button data-v="M" aria-pressed="true">M</button><button data-v="L" aria-pressed="false">L</button></div></div>
+          <div class="g"><span>Mission</span><div class="seg" id="c-mis"><button data-v="1" aria-pressed="false">1</button><button data-v="2" aria-pressed="false">2</button><button data-v="3" aria-pressed="false">3</button><button data-v="4" aria-pressed="true">4</button><button data-v="5" aria-pressed="false">5</button></div></div>
+          <div class="g"><span>Creative</span><div class="seg" id="c-cre"><button data-v="1" aria-pressed="false">1</button><button data-v="2" aria-pressed="false">2</button><button data-v="3" aria-pressed="false">3</button><button data-v="4" aria-pressed="false">4</button><button data-v="5" aria-pressed="true">5</button></div></div>
+          <div class="g"><span>Domains</span><div class="seg" id="c-doms">
+            <button data-v="Art" aria-pressed="false">Art</button><button data-v="Fab" aria-pressed="false">Fab</button><button data-v="EE" aria-pressed="false">EE</button>
+            <button data-v="GenAI" aria-pressed="true">GenAI</button><button data-v="CV" aria-pressed="false">CV</button><button data-v="CS" aria-pressed="false">CS</button>
+            <button data-v="NLP" aria-pressed="false">NLP</button><button data-v="UI/UX" aria-pressed="true">UI/UX</button><button data-v="Team" aria-pressed="false">Team</button>
+          </div></div>
+        </div>
+
+        <div class="comp-foot">
+          <span id="c-dedup">Local FTS5 dedup: no duplicate URL/DOI · Refs: #380, #392</span>
+          <div class="btns">
+            <button class="btn-ghost" id="collapse-btn">Collapse</button>
+            <button class="btn-primary" commandfor="preview-dlg" command="show-modal" id="open-preview">Review &amp; Commit</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 3-Column Retrieval Vault -->
+    <main class="vault">
+      <!-- Col 1: Facets & Local SQLite Sync Status -->
+      <aside class="facet-rail">
+        <div class="rail-sec">
+          <div class="sec-head">Views</div>
+          <div id="view-nav"></div>
+        </div>
+        <div class="rail-sec">
+          <div class="sec-head">Domains</div>
+          <div id="domain-nav"></div>
+        </div>
+        <div class="sync-box">
+          <div id="sync-status">SQLite OPFS · Synced</div>
+          <div id="sync-counts">7 items · 14 labels cached</div>
+          <button class="btn-link" id="sync-now" style="text-align:left; margin-top:4px;">Sync with GitHub now</button>
+        </div>
+      </aside>
+
+      <!-- Col 2: Instant FTS5 Search & Dense Results -->
+      <section class="stream-pane">
+        <div class="search-row">
+          <input id="vault-search" type="search" placeholder="FTS5 search title, body, DOI, URL, labels... (/)" autofocus />
+          <span class="meta" id="vault-meta">7 results · 0.5 ms</span>
+        </div>
+        <div class="stream-scroll" id="stream-scroll"></div>
+      </section>
+
+      <!-- Col 3: Borderless Reader & Bidirectional Backlinks -->
+      <aside class="reader-pane" id="reader-pane"></aside>
+    </main>
+  </div>
+
+  <!-- Preview Dialog -->
+  <dialog id="preview-dlg">
+    <h2>Transparent Write Preview</h2>
+    <pre id="preview-pre"></pre>
+    <div class="dlg-foot">
+      <button class="btn-ghost" commandfor="preview-dlg" command="close" id="close-preview">Back</button>
+      <button class="btn-primary" id="confirm-save">Save to SQLite &amp; Sync</button>
+    </div>
+  </dialog>
+
+  <!-- Settings Dialog -->
+  <dialog id="settings-dlg">
+    <h2>GitHub &amp; SQLite OPFS</h2>
+    <form method="dialog">
+      <label>PAT (localStorage)<input type="password" value="ghp_••••••••••••" /></label>
+      <label>Owner<input type="text" value="chuanqisun" /></label>
+      <label>Repo<input type="text" value="paper-db-dev" /></label>
+      <label>Project Number<input type="number" value="9" /></label>
+      <div id="perm-out" style="font-family:var(--font-mono); font-size:var(--xs); color:var(--fg-muted);">Prefetches labels, fields &amp; views once on startup.</div>
+      <div class="dlg-foot">
+        <button type="button" class="btn-ghost" id="test-perm">Test Permissions</button>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="btn-ghost">Cancel</button>
+          <button type="submit" class="btn-primary">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const ALL_LABELS = ["Idea", "Inspiration", "Research", "UROP", "Tech", "Paper", "MAS.834", "MAS.S61", "MAS.863", "MAS.S60", "MAS.S63", "Log", "Life", "Prompt"];
+    const VIEWS = ["ALL", "Research", "UROP", "Inspiration", "Idea", "Tech", "Paper"];
+    const DOMAINS = ["GenAI", "Art", "UI/UX", "Fab", "EE", "CV", "CS", "NLP", "Team"];
+
+    let ITEMS = [
+      { number: 418, title: "Code Money", status: "Reference", labels: ["Idea"], body: "Programmable visual primitives for micro-grants. Links to #404.", link: "", doi: "", pub: "", domains: [], size: "", mission: null, creative: null, sync: "synced" },
+      { number: 417, title: "A fictional device to steer AI models in realtime", status: "Reference", labels: ["Idea", "UROP"], body: "Physical speculative controller for real-time diffusion steering. Inspired by #392.", link: "", doi: "", pub: "", domains: ["Art", "Fab", "GenAI"], size: "M", mission: 4, creative: 5, sync: "synced" },
+      { number: 415, title: "Cactus Compute", status: "Reference", labels: ["Tech"], body: "Edge inference engine for mobile chips. Relevant for #417.", link: "https://cactuscompute.com/", doi: "", pub: "", domains: ["CS", "GenAI"], size: "", mission: null, creative: null, sync: "synced" },
+      { number: 414, title: "Apple Depth Pro 2", status: "Reference", labels: ["Tech"], body: "Monocular metric depth estimation in a single pass.", link: "https://apple.github.io/ml-sharp/", doi: "", pub: "", domains: ["CV"], size: "", mission: null, creative: null, sync: "synced" },
+      { number: 404, title: "Agent Behavioral Conditioning", status: "In Progress", labels: ["Research", "Idea"], body: "Reward shaping loops for creative coding agents. See #392 and #380.", link: "", doi: "", pub: "", domains: ["GenAI", "UI/UX"], size: "", mission: null, creative: null, sync: "synced" },
+      { number: 392, title: "AI-Instruments: Embodying Prompts as Instruments", status: "Reference", labels: ["Paper"], body: "CHI 2025 paper proposing embodied prompt instruments to abstract GUI commands.", link: "", doi: "https://doi.org/10.1145/3706598.3713924", pub: "2025-04-25", domains: ["GenAI", "UI/UX"], size: "", mission: null, creative: null, sync: "synced" },
+      { number: 380, title: "A Neural Representation of Sketch Drawings", status: "Reference", labels: ["Paper", "MAS.S61"], body: "Sketch-RNN sequence-to-sequence VAE for vector stroke drawings.", link: "", doi: "https://doi.org/10.48550/arXiv.1704.03477", pub: "2017-04-11", domains: ["Art", "GenAI"], size: "", mission: null, creative: null, sync: "synced" }
+    ];
+
+    const state = {
+      composerOpen: false,
+      activeView: "ALL",
+      activeDomain: null,
+      selectedNum: 392,
+      capCat: "Paper",
+      capLabels: ["Paper"],
+      capSize: "M",
+      capMis: 4,
+      capCre: 5,
+      capDoms: ["GenAI", "UI/UX"],
+      atts: [],
+      hashStart: -1,
+      hashIdx: 0
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const extractRefs = (body) => [...new Set([...body.matchAll(/(?:^|[^\w/])#(\d+)\b/g)].map((m) => Number(m[1])))];
+
+    function makeShot() {
+      const c = document.createElement("canvas");
+      c.width = 320; c.height = 140;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#101010"; ctx.fillRect(0, 0, 320, 140);
+      ctx.strokeStyle = "#f5f5f5"; ctx.strokeRect(10, 10, 300, 120);
+      ctx.fillStyle = "#8a8a8a"; ctx.font = "11px monospace";
+      ctx.fillText("Pasted Screenshot · OPFS -> assets/", 22, 38);
+      for (let i = 0; i < 6; i++) { ctx.strokeRect(24 + i * 44, 58, 32, 52); }
+      return c.toDataURL("image/png");
+    }
+
+    function setComposer(open) {
+      state.composerOpen = open;
+      $("composer").classList.toggle("hidden", !open);
+      $("toggle-comp").textContent = open ? "Collapse" : "Expand Capture";
+      if (open) renderComposer();
+    }
+
+    function renderVault() {
+      // Facet counts
+      $("view-nav").innerHTML = VIEWS.map((v) => {
+        const cnt = v === "ALL" ? ITEMS.length : ITEMS.filter((i) => i.labels.includes(v)).length;
+        return `<button class="nav-item" data-v="${v}" aria-pressed="${state.activeView === v}"><span>${v === "ALL" ? "All Items" : v}</span><span class="cnt">${cnt}</span></button>`;
+      }).join("");
+      $("view-nav").querySelectorAll("button").forEach((b) => {
+        b.onclick = () => { state.activeView = b.dataset.v; renderVault(); };
+      });
+
+      $("domain-nav").innerHTML = DOMAINS.map((d) => {
+        const cnt = ITEMS.filter((i) => i.domains.includes(d)).length;
+        return `<button class="nav-item" data-d="${d}" aria-pressed="${state.activeDomain === d}"><span>${d}</span><span class="cnt">${cnt}</span></button>`;
+      }).join("");
+      $("domain-nav").querySelectorAll("button").forEach((b) => {
+        b.onclick = () => { state.activeDomain = state.activeDomain === b.dataset.d ? null : b.dataset.d; renderVault(); };
+      });
+
+      // Stream filter
+      const q = $("vault-search").value.trim().toLowerCase();
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const filtered = ITEMS.filter((it) => {
+        if (state.activeView !== "ALL" && !it.labels.includes(state.activeView)) return false;
+        if (state.activeDomain && !it.domains.includes(state.activeDomain)) return false;
+        if (!tokens.length) return true;
+        const hay = `${it.number} ${it.title} ${it.body} ${it.link} ${it.doi} ${it.labels.join(" ")} ${it.domains.join(" ")}`.toLowerCase();
+        return tokens.every((t) => hay.includes(t));
+      });
+
+      $("vault-meta").textContent = `${filtered.length} results · 0.5 ms (FTS5)`;
+      $("sync-counts").textContent = `${ITEMS.length} items · 14 labels cached`;
+
+      const sc = $("stream-scroll");
+      sc.innerHTML = "";
+      filtered.forEach((it) => {
+        const outC = extractRefs(it.body).length;
+        const inC = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number)).length;
+        const div = document.createElement("div");
+        div.className = "row";
+        div.setAttribute("aria-selected", String(it.number === state.selectedNum));
+        div.innerHTML = `
+          <div class="row-top"><span class="title">${it.title}</span><span class="num">#${it.number}${it.sync === "pending" ? "*" : ""}</span></div>
+          <div class="row-snip">${it.body.slice(0, 96)}${it.body.length > 96 ? "…" : ""}</div>
+          <div class="row-meta"><span>${it.labels.join(", ")} · ${it.status}</span><span>${outC}↗ ${inC}↙</span></div>
+        `;
+        div.onclick = () => { state.selectedNum = it.number; renderVault(); };
+        sc.appendChild(div);
+      });
+
+      renderReader(filtered.find((x) => x.number === state.selectedNum) || filtered[0]);
+    }
+
+    function renderReader(it) {
+      const pane = $("reader-pane");
+      if (!it) { pane.innerHTML = `<div style="color:var(--fg-muted);">No matching items.</div>`; return; }
+      const outgoing = extractRefs(it.body).map((n) => ITEMS.find((x) => x.number === n)).filter(Boolean);
+      const incoming = ITEMS.filter((x) => x.number !== it.number && extractRefs(x.body).includes(it.number));
+
+      const rows = [["Status", it.status], ["Labels", it.labels.join(", ")], ["Sync", it.sync === "pending" ? "pending_create" : "synced (SQLite OPFS)"]];
+      if (it.link) rows.push(["Link", it.link]);
+      if (it.doi) rows.push(["DOI", it.doi]);
+      if (it.pub) rows.push(["Published", it.pub]);
+      if (it.size) rows.push(["Size", it.size]);
+      if (it.domains.length) rows.push(["Domains", it.domains.join(", ")]);
+      if (it.mission) rows.push(["Scores", `Mission ${it.mission}/5 · Creative ${it.creative}/5`]);
+
+      const bodyHtml = it.body
+        .replace(/</g, "&lt;")
+        .replace(/#(\d+)/g, `<button class="ref-btn" data-jump="$1">#$1</button>`)
+        .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => {
+          const att = state.atts.find((a) => src.includes(a.name));
+          return att ? `<img class="att" alt="${alt}" src="${att.dataUrl}" />` : `[image: ${alt}]`;
+        });
+
+      pane.innerHTML = `
+        <div class="r-top"><span>#${it.number} · paper-db-dev</span><a href="https://github.com/users/chuanqisun/projects/9" target="_blank" rel="noreferrer">Open in Kanban #9 ↗</a></div>
+        <h1>${it.title}</h1>
+        <table class="kv">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>
+        <div class="body">${bodyHtml}</div>
+        <div class="links-sec">
+          <div class="h">Outgoing #refs (${outgoing.length})</div>
+          ${outgoing.map((o) => `<button class="lk" data-jump="${o.number}"><span class="mono">#${o.number}</span><span>${o.title}</span></button>`).join("") || `<span style="font-size:var(--xs);color:var(--fg-dim);">None</span>`}
+          <div class="h" style="margin-top:8px;">Backlinks / Referenced By (${incoming.length})</div>
+          ${incoming.map((o) => `<button class="lk" data-jump="${o.number}"><span class="mono">#${o.number}</span><span>${o.title}</span></button>`).join("") || `<span style="font-size:var(--xs);color:var(--fg-dim);">None yet</span>`}
+        </div>
+      `;
+      pane.querySelectorAll("[data-jump]").forEach((b) => {
+        b.onclick = () => { state.selectedNum = Number(b.dataset.jump); state.activeView = "ALL"; state.activeDomain = null; renderVault(); };
+      });
+    }
+
+    function renderComposer() {
+      document.querySelectorAll("#c-cats button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === state.capCat)));
+      document.querySelectorAll("[data-for]").forEach((el) => el.classList.toggle("hidden", !el.dataset.for.split(" ").includes(state.capCat)));
+
+      const lc = $("c-labels");
+      lc.innerHTML = ALL_LABELS.map((l) => `<button type="button" data-l="${l}" aria-pressed="${state.capLabels.includes(l)}">${l}</button>`).join("");
+      lc.querySelectorAll("button").forEach((b) => {
+        b.onclick = () => {
+          const l = b.dataset.l;
+          state.capLabels = state.capLabels.includes(l) ? state.capLabels.filter((x) => x !== l) : [...state.capLabels, l];
+          renderComposer();
+        };
+      });
+
+      $("c-atts").innerHTML = state.atts.map((a) => `<div class="att-chip"><img src="${a.dataUrl}"/><span>${a.name}</span></div>`).join("");
+
+      const rawUrl = ($("c-link").value || $("c-doi").value || $("quick-drop").value).toLowerCase();
+      const dup = ITEMS.find((i) => (i.link && rawUrl.includes(i.link.toLowerCase())) || (i.doi && rawUrl.includes(i.doi.toLowerCase())));
+      const refs = extractRefs($("c-body").value);
+      $("c-dedup").textContent = `${dup ? `⚠ Duplicate URL/DOI matches #${dup.number}` : "No duplicate URL/DOI"} · Refs: ${refs.map((r) => "#" + r).join(", ") || "none"}`;
+
+      const payload = {
+        pipeline: "SQLite OPFS insert -> Outbox -> GitHub GraphQL",
+        issue: { repo: "chuanqisun/paper-db-dev", title: $("c-title").value, body: $("c-body").value, labels: state.capLabels },
+        crossRefs: refs.map((r) => `#${r}`),
+        mediaUploads: state.atts.map((a) => `assets/2026/12/${a.name}`),
+        fields: {
+          Status: $("c-status").value,
+          ...(state.capCat === "Paper" ? { DOI: $("c-doi").value, "Published on": $("c-pub").value } : {}),
+          ...(state.capCat === "Tech" || state.capCat === "Inspiration" ? { Link: $("c-link").value } : {}),
+          ...(state.capCat === "UROP" ? { Size: state.capSize, Domains: state.capDoms, Mission: state.capMis, Creative: state.capCre } : {})
+        }
+      };
+      $("preview-pre").textContent = JSON.stringify(payload, null, 2);
+    }
+
+    function updateHashList() {
+      const ta = $("c-body");
+      const pos = ta.selectionStart;
+      const m = ta.value.slice(0, pos).match(/(?:^|[\s(])#([a-zA-Z0-9_-]*)$/);
+      const list = $("c-hash-list");
+      if (!m) { list.classList.add("hidden"); state.hashStart = -1; return; }
+      state.hashStart = pos - m[1].length - 1;
+      const q = m[1].toLowerCase();
+      const hits = ITEMS.filter((it) => String(it.number).startsWith(q) || it.title.toLowerCase().includes(q)).slice(0, 5);
+      if (!hits.length) { list.classList.add("hidden"); return; }
+      state.hashIdx = Math.min(state.hashIdx, hits.length - 1);
+      list.classList.remove("hidden");
+      list.innerHTML = hits.map((h, i) => `<button type="button" data-n="${h.number}" data-active="${i === state.hashIdx}"><span><span class="mono">#${h.number}</span> ${h.title}</span><span class="mono">${h.labels[0]}</span></button>`).join("");
+      list.querySelectorAll("button").forEach((b) => {
+        b.onmousedown = (e) => { e.preventDefault(); applyHash(Number(b.dataset.n)); };
+      });
+    }
+
+    function applyHash(num) {
+      const ta = $("c-body");
+      const pos = ta.selectionStart;
+      const start = state.hashStart >= 0 ? state.hashStart : pos;
+      ta.value = ta.value.slice(0, start) + `#${num} ` + ta.value.slice(pos);
+      $("c-hash-list").classList.add("hidden");
+      ta.focus();
+      renderComposer();
+    }
+
+    // Wire events
+    $("toggle-comp").onclick = () => setComposer(!state.composerOpen);
+    $("collapse-btn").onclick = () => setComposer(false);
+    $("quick-drop").addEventListener("input", () => { if (!state.composerOpen && $("quick-drop").value.trim()) setComposer(true); renderComposer(); });
+    $("vault-search").oninput = renderVault;
+
+    document.querySelectorAll("[data-sample]").forEach((b) => {
+      b.onclick = () => {
+        setComposer(true);
+        if (b.dataset.sample === "paper") {
+          $("quick-drop").value = "https://doi.org/10.1145/3706598.3714154 — Spatial Sketch Instruments";
+          state.capCat = "Paper"; state.capLabels = ["Paper"];
+          $("c-title").value = "Spatial Sketch Instruments";
+          $("c-body").value = "Direct-manipulation ink bindings for spatial computing interfaces. Builds on #380 and #392.";
+          $("c-doi").value = "https://doi.org/10.1145/3706598.3714154"; $("c-pub").value = "2025-04-25"; $("c-link").value = "";
+          $("c-ai-note").textContent = "AI → Paper (0.97) · Canonical DOI extracted";
+        } else {
+          $("quick-drop").value = "Haptic steering knob for live latent interpolation";
+          state.capCat = "UROP"; state.capLabels = ["UROP", "Idea"];
+          $("c-title").value = "Haptic Prompt Steering Dial";
+          $("c-body").value = "Motorized rotary knob mapping prompt steering to physical torque. Extends #417.";
+          $("c-doi").value = ""; $("c-pub").value = ""; $("c-link").value = "";
+          $("c-ai-note").textContent = "AI → UROP (0.91) · Suggested Size M, Domains [GenAI, UI/UX]";
+        }
+        renderComposer();
+      };
+    });
+
+    document.querySelectorAll("#c-cats button").forEach((b) => {
+      b.onclick = () => {
+        state.capCat = b.dataset.cat;
+        const req = { UROP: ["UROP", "Idea"], Paper: ["Paper"], Tech: ["Tech"], Inspiration: ["Inspiration"], Idea: ["Idea"], Research: ["Research"] };
+        state.capLabels = [...req[state.capCat]];
+        renderComposer();
+      };
+    });
+
+    function wireMini(id, key, num = false) {
+      $(id).querySelectorAll("button").forEach((b) => {
+        b.onclick = () => {
+          state[key] = num ? Number(b.dataset.v) : b.dataset.v;
+          $(id).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          renderComposer();
+        };
+      });
+    }
+    wireMini("c-size", "capSize");
+    wireMini("c-mis", "capMis", true);
+    wireMini("c-cre", "capCre", true);
+    $("c-doms").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        const v = b.dataset.v;
+        state.capDoms = state.capDoms.includes(v) ? state.capDoms.filter((x) => x !== v) : [...state.capDoms, v];
+        b.setAttribute("aria-pressed", String(state.capDoms.includes(v)));
+        renderComposer();
+      };
+    });
+
+    $("c-body").addEventListener("input", () => { updateHashList(); renderComposer(); });
+    $("c-body").addEventListener("keydown", (e) => {
+      const list = $("c-hash-list");
+      if (list.classList.contains("hidden")) return;
+      const btns = [...list.querySelectorAll("button")];
+      if (e.key === "ArrowDown") { e.preventDefault(); state.hashIdx = (state.hashIdx + 1) % btns.length; updateHashList(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); state.hashIdx = (state.hashIdx - 1 + btns.length) % btns.length; updateHashList(); }
+      else if (e.key === "Enter") { e.preventDefault(); applyHash(Number(btns[state.hashIdx].dataset.n)); }
+      else if (e.key === "Escape") { list.classList.add("hidden"); }
+    });
+    $("c-body").addEventListener("paste", (e) => {
+      const img = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+      if (img) {
+        e.preventDefault();
+        const r = new FileReader();
+        r.onload = () => {
+          const name = `paste-${Math.random().toString(16).slice(2, 7)}.png`;
+          state.atts.push({ name, dataUrl: r.result });
+          $("c-body").value = $("c-body").value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+          renderComposer();
+        };
+        r.readAsDataURL(img.getAsFile());
+      }
+    });
+
+    $("btn-hash").onclick = () => { const ta = $("c-body"); ta.focus(); ta.value += " #"; ta.selectionStart = ta.selectionEnd = ta.value.length; updateHashList(); };
+    $("btn-shot").onclick = () => {
+      const name = `shot-${Math.random().toString(16).slice(2, 7)}.png`;
+      state.atts.push({ name, dataUrl: makeShot() });
+      $("c-body").value = $("c-body").value.trimEnd() + `\n\n![screenshot](https://github.com/chuanqisun/paper-db-dev/blob/main/assets/2026/12/${name}?raw=true)`;
+      renderComposer();
+    };
+    ["c-title", "c-link", "c-doi", "c-pub"].forEach((id) => $(id).addEventListener("input", renderComposer));
+    $("c-status").onchange = renderComposer;
+
+    $("confirm-save").onclick = () => {
+      $("preview-dlg").close();
+      const nextNum = Math.max(...ITEMS.map((x) => x.number)) + 1;
+      const created = {
+        number: nextNum, title: $("c-title").value || "Untitled", status: $("c-status").value,
+        labels: [...state.capLabels], body: $("c-body").value, link: $("c-link").value, doi: $("c-doi").value, pub: $("c-pub").value,
+        domains: state.capCat === "UROP" ? [...state.capDoms] : [], size: state.capCat === "UROP" ? state.capSize : "",
+        mission: state.capCat === "UROP" ? state.capMis : null, creative: state.capCat === "UROP" ? state.capCre : null,
+        sync: "pending"
+      };
+      ITEMS.unshift(created);
+      state.selectedNum = nextNum;
+      setComposer(false);
+      $("quick-drop").value = "";
+      $("sync-status").textContent = "SQLite OPFS · Syncing 1 outbox…";
+      renderVault();
+      setTimeout(() => {
+        created.sync = "synced";
+        $("sync-status").textContent = "SQLite OPFS · Synced";
+        renderVault();
+      }, 900);
+    };
+
+    $("sync-now").onclick = () => {
+      $("sync-status").textContent = "Syncing with GitHub…";
+      setTimeout(() => { $("sync-status").textContent = "SQLite OPFS · Synced just now"; }, 550);
+    };
+    $("test-perm").onclick = () => { $("perm-out").textContent = "✓ Verified PAT · paper-db-dev (ADMIN) · Project #9 (write)"; };
+
+    document.addEventListener("keydown", (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+      if (e.key === "/") { e.preventDefault(); $("vault-search").focus(); }
+      if (e.key.toLowerCase() === "c") { e.preventDefault(); setComposer(true); $("quick-drop").focus(); }
+    });
+
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
+      $("open-settings").onclick = () => $("settings-dlg").showModal();
+      $("open-preview").onclick = () => { renderComposer(); $("preview-dlg").showModal(); };
+      $("close-preview").onclick = () => $("preview-dlg").close();
+    }
+
+    renderVault();
+  </script>
+</body>
+</html>
