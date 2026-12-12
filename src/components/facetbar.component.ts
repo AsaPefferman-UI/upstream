@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { combineLatest, map, type Observable } from "rxjs";
 import type { ProjectFieldRecord, ProjectViewRecord } from "../domain/item";
-import { component, icon, observe } from "../ui-kit";
+import { boldStable, component, icon, observe } from "../ui-kit";
 import "./facetbar.component.css";
 
 export interface FacetbarProps {
@@ -25,8 +25,7 @@ export const FacetbarComponent = component((props: FacetbarProps) => {
         (t) => html`
           <button type="button" aria-pressed=${String(active === t.id)} @click=${() => props.onSelectView(t.id)}>
             <span class="tab-inner">
-              ${icon(t.isBoard ? "project" : "table")}
-              <span>${t.label}</span>
+              ${icon(t.isBoard ? "project" : "table")} ${boldStable(t.label)}
               <span class="counter">${counts[t.id] ?? 0}</span>
             </span>
           </button>

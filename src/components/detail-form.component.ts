@@ -15,7 +15,7 @@ import {
 } from "../domain/item";
 import type { MarkdownEditorHandle } from "../editor/markdown-editor";
 import type { MediaUrlResolver } from "../media/resolver";
-import { component, icon, labelColorCss, observe, optionColorCss, withEffect } from "../ui-kit";
+import { boldStable, component, icon, labelColorCss, observe, optionColorCss, withEffect } from "../ui-kit";
 import "./detail-form.component.css";
 
 export interface DetailFormSession {
@@ -96,7 +96,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
                   aria-pressed=${String(active)}
                   @click=${() => setFieldValue(field.id, next)}
                 >
-                  <span class="lbl">${opt.name}</span>
+                  ${boldStable(opt.name)}
                 </button>
               `;
             })}
@@ -203,7 +203,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
                 aria-pressed=${String(active.has(label.toLowerCase()))}
                 @click=${() => toggleLabel(label)}
               >
-                <span class="dot"></span><span class="lbl">${label}</span>
+                <span class="dot"></span>${boldStable(label)}
               </button>
             `,
           )}

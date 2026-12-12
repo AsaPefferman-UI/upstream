@@ -26,6 +26,7 @@
       position: relative;
       display: inline-flex;
       align-items: center;
+      flex-shrink: 0;
       border: none;
       padding: 0;
       color: var(--fgColor-muted);
@@ -40,10 +41,6 @@
         gap: 6px;
         padding: 4px 8px;
         border-radius: var(--radius-md);
-
-        & > span:not(.counter) {
-          text-box: trim-both cap alphabetic;
-        }
       }
 
       &:hover .tab-inner {

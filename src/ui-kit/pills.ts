@@ -15,6 +15,10 @@ export function optionColorCss(field: ProjectFieldRecord | undefined, optionName
   return c && OPTION_COLORS.has(c) ? `var(--opt-${c})` : "var(--fgColor-muted)";
 }
 
+export function boldStable(text: string): TemplateResult {
+  return html`<span class="bold-stable" data-text=${text}><span>${text}</span></span>`;
+}
+
 export function renderLabelPill(name: string, labelMap?: ReadonlyMap<string, LabelRecord>): TemplateResult {
   const c = labelColorCss(labelMap?.get(name.toLowerCase())?.color);
   return html`<span class="gh-label" style=${`--c:${c}`}><span class="dot"></span><span class="lbl">${name}</span></span>`;

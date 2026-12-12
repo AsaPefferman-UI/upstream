@@ -1,6 +1,6 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
-import { BehaviorSubject, map, Observable, Subject, switchMap, tap } from "rxjs";
+import { BehaviorSubject, catchError, EMPTY, from, map, Observable, scan, shareReplay, startWith, Subject, switchMap, tap } from "rxjs";
 import { formatFieldValue, type KnowledgeItem, type SyncStatus } from "../domain/item";
 import { escapeRegExp, normalizeUrlForDedup } from "../domain/text";
 import type { GitHubConfig } from "../github/types";
@@ -11,6 +11,16 @@ import "./topbar.component.css";
 type QuickOption =
   | { kind: "create"; query: string; label: string; exactNote: string }
   | { kind: "item"; item: KnowledgeItem; isExact: boolean; tokens: string[] };
+
+interface SearchResult {
+  raw: string;
+  options: QuickOption[];
+  statusText: string;
+}
+
+interface MenuState extends SearchResult {
+  activeIdx: number;
+}
 
 export interface TopbarProps {
   config$: Observable<GitHubConfig>;
@@ -59,17 +69,45 @@ function formatSyncTrigger(status: SyncStatus, configured: boolean): { state: st
   return { state: "synced", label: "Synced" };
 }
 
+function buildSearchResult(raw: string, hits: KnowledgeItem[], elapsedMs: number): SearchResult {
+  const normRaw = raw ? normalizeUrlForDedup(raw) : "";
+  const exactDup = normRaw
+    ? hits.find(
+        (it) =>
+          it.body.toLowerCase().includes(raw.toLowerCase()) ||
+          Object.values(it.fields).some((v) => typeof v === "string" && (normalizeUrlForDedup(v) === normRaw || v.toLowerCase().includes(raw.toLowerCase()))),
+      )
+    : undefined;
+
+  const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  const createOpt: QuickOption = {
+    kind: "create",
+    query: raw,
+    label: raw ? `Create "${raw.slice(0, 56)}${raw.length > 56 ? "…" : ""}"` : "New item…",
+    exactNote: exactDup ? `Duplicate of ${exactDup.issueNumber != null ? `#${exactDup.issueNumber}` : "Draft"}` : "",
+  };
+  const itemOpts: QuickOption[] = hits.map((item) => ({
+    kind: "item",
+    item,
+    isExact: Boolean(exactDup && exactDup.localId === item.localId),
+    tokens,
+  }));
+  const prioritizeCreate = Boolean(raw && !exactDup && (hits.length === 0 || /^https?:\/\//i.test(raw) || raw.length > 32));
+  const options = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
+  const statusText = raw ? `${hits.length} ${hits.length === 1 ? "match" : "matches"} (${elapsedMs.toFixed(1)} ms)` : `Recent (${hits.length})`;
+  return { raw, options, statusText };
+}
+
 export const TopbarComponent = component((props: TopbarProps) => {
   const query$ = new BehaviorSubject<string>("");
   const menuOpen$ = new BehaviorSubject<boolean>(false);
-  const options$ = new BehaviorSubject<QuickOption[]>([]);
-  const activeIdx$ = new BehaviorSubject<number>(0);
-  const statusText$ = new BehaviorSubject<string>("Recent");
   const refresh$ = new Subject<void>();
+  const setActiveIdx$ = new Subject<number | ((idx: number, len: number) => number)>();
 
   let inputEl: HTMLInputElement | null = null;
   let wrapEl: HTMLElement | null = null;
   let menuEl: HTMLElement | null = null;
+  let latestState: MenuState = { raw: "", options: [], statusText: "Recent", activeIdx: 0 };
 
   function positionMenuFallback(): void {
     if (!menuEl || !wrapEl) return;
@@ -115,44 +153,29 @@ export const TopbarComponent = component((props: TopbarProps) => {
     }
   }
 
-  function buildCreateOption(raw: string, exactDup?: KnowledgeItem): QuickOption {
-    return {
-      kind: "create",
-      query: raw,
-      label: raw ? `Create "${raw.slice(0, 56)}${raw.length > 56 ? "…" : ""}"` : "New item…",
-      exactNote: exactDup ? `Duplicate of ${exactDup.issueNumber != null ? `#${exactDup.issueNumber}` : "Draft"}` : "",
-    };
-  }
-
-  const searchEffect$ = refresh$.pipe(
-    switchMap(async () => {
+  // Pure RxJS pipeline: switchMap cancels stale async queries and retains the
+  // settled list while the next query resolves — zero flicker and atomic activeIdx reset.
+  const menuState$ = refresh$.pipe(
+    switchMap(() => {
       const raw = query$.value.trim();
       const t0 = performance.now();
-      const hits = await props.searchFts(raw, 6);
-      if (raw !== query$.value.trim()) return;
-      const elapsed = (performance.now() - t0).toFixed(1);
-
-      const normRaw = raw ? normalizeUrlForDedup(raw) : "";
-      const exactDup = normRaw
-        ? hits.find(
-            (it) =>
-              it.body.toLowerCase().includes(raw.toLowerCase()) ||
-              Object.values(it.fields).some(
-                (v) => typeof v === "string" && (normalizeUrlForDedup(v) === normRaw || v.toLowerCase().includes(raw.toLowerCase())),
-              ),
-          )
-        : undefined;
-
-      const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
-      const createOpt = buildCreateOption(raw, exactDup);
-      const itemOpts: QuickOption[] = hits.map((item) => ({ kind: "item", item, isExact: Boolean(exactDup && exactDup.localId === item.localId), tokens }));
-      const prioritizeCreate = Boolean(raw && !exactDup && (hits.length === 0 || /^https?:\/\//i.test(raw) || raw.length > 32));
-      const nextOpts = prioritizeCreate ? [createOpt, ...itemOpts] : [...itemOpts, createOpt];
-
-      options$.next(nextOpts);
-      activeIdx$.next(Math.max(0, Math.min(activeIdx$.value, nextOpts.length - 1)));
-      statusText$.next(raw ? `${hits.length} ${hits.length === 1 ? "match" : "matches"} (${elapsed} ms)` : `Recent (${hits.length})`);
+      return from(props.searchFts(raw, 6)).pipe(
+        map((hits) => buildSearchResult(raw, hits, performance.now() - t0)),
+        catchError(() => EMPTY),
+      );
     }),
+    switchMap((res) =>
+      setActiveIdx$.pipe(
+        scan((idx, action) => (typeof action === "function" ? action(idx, res.options.length) : action), 0),
+        startWith(0),
+        map((activeIdx): MenuState => ({ ...res, activeIdx })),
+      ),
+    ),
+    startWith(latestState),
+    tap((state) => {
+      latestState = state;
+    }),
+    shareReplay({ bufferSize: 1, refCount: true }),
   );
 
   const focusEffect$ = props.focusOmnibox$.pipe(
@@ -180,69 +203,64 @@ export const TopbarComponent = component((props: TopbarProps) => {
 
   const syncTriggerView$ = props.syncStatus$.pipe(switchMap((status) => props.isConfigured$.pipe(map((cfg) => formatSyncTrigger(status, cfg)))));
 
-  const listView$ = options$.pipe(
-    switchMap((opts) =>
-      activeIdx$.pipe(
-        map((activeIdx) =>
-          opts.map((opt, idx) => {
-            const selected = idx === activeIdx;
-            if (opt.kind === "create") {
-              return html`
-                <li
-                  class="qm-opt is-create"
-                  role="option"
-                  aria-selected=${String(selected)}
-                  @mouseenter=${() => activeIdx$.next(idx)}
-                  @mousedown=${(e: MouseEvent) => {
-                    e.preventDefault();
-                    executeOption(opt);
-                  }}
-                >
-                  <div class="qm-main">
-                    <span class="qm-ic-create">${icon("plus")}</span>
-                    <div class="qm-text">
-                      <div class="qm-title">${opt.label}</div>
-                      ${opt.exactNote ? html`<div class="qm-sub">${opt.exactNote}</div>` : nothing}
-                    </div>
-                  </div>
-                  <div class="qm-meta">NEW</div>
-                </li>
-              `;
-            }
-
-            const it = opt.item;
-            const numLabel = it.issueNumber != null ? `#${it.issueNumber}` : "draft";
-            const firstField = Object.values(it.fields).map(formatFieldValue).find(Boolean);
-            const metaBadge = it.labels[0] || firstField || "";
-            return html`
-              <li
-                class="qm-opt"
-                role="option"
-                aria-selected=${String(selected)}
-                @mouseenter=${() => activeIdx$.next(idx)}
-                @mousedown=${(e: MouseEvent) => {
-                  e.preventDefault();
-                  executeOption(opt);
-                }}
-              >
-                <div class="qm-main">
-                  ${renderItemStateIcon(it)}
-                  <div class="qm-text">
-                    <div class="qm-title">${highlightFragments(it.title, opt.tokens)}${opt.isExact ? " [EXACT]" : nothing}</div>
-                    ${it.body ? html`<div class="qm-sub">${highlightFragments(it.body.slice(0, 88), opt.tokens)}</div>` : nothing}
-                  </div>
+  const listView$ = menuState$.pipe(
+    map(({ options, activeIdx }) =>
+      options.map((opt, idx) => {
+        const selected = idx === activeIdx;
+        if (opt.kind === "create") {
+          return html`
+            <li
+              class="qm-opt is-create"
+              role="option"
+              aria-selected=${String(selected)}
+              @mouseenter=${() => setActiveIdx$.next(idx)}
+              @mousedown=${(e: MouseEvent) => {
+                e.preventDefault();
+                executeOption(opt);
+              }}
+            >
+              <div class="qm-main">
+                <span class="qm-ic-create">${icon("plus")}</span>
+                <div class="qm-text">
+                  <div class="qm-title">${opt.label}</div>
+                  ${opt.exactNote ? html`<div class="qm-sub">${opt.exactNote}</div>` : nothing}
                 </div>
-                <div class="qm-meta tabular">${metaBadge ? `${numLabel} · ${metaBadge}` : numLabel}</div>
-              </li>
-            `;
-          }),
-        ),
-      ),
+              </div>
+              <div class="qm-meta">NEW</div>
+            </li>
+          `;
+        }
+
+        const it = opt.item;
+        const numLabel = it.issueNumber != null ? `#${it.issueNumber}` : "draft";
+        const firstField = Object.values(it.fields).map(formatFieldValue).find(Boolean);
+        const metaBadge = it.labels[0] || firstField || "";
+        return html`
+          <li
+            class="qm-opt"
+            role="option"
+            aria-selected=${String(selected)}
+            @mouseenter=${() => setActiveIdx$.next(idx)}
+            @mousedown=${(e: MouseEvent) => {
+              e.preventDefault();
+              executeOption(opt);
+            }}
+          >
+            <div class="qm-main">
+              ${renderItemStateIcon(it)}
+              <div class="qm-text">
+                <div class="qm-title">${highlightFragments(it.title, opt.tokens)}${opt.isExact ? " [EXACT]" : nothing}</div>
+                ${it.body ? html`<div class="qm-sub">${highlightFragments(it.body.slice(0, 88), opt.tokens)}</div>` : nothing}
+              </div>
+            </div>
+            <div class="qm-meta tabular">${metaBadge ? `${numLabel} · ${metaBadge}` : numLabel}</div>
+          </li>
+        `;
+      }),
     ),
   );
 
   function onInputKeyDown(e: KeyboardEvent): void {
-    const opts = options$.value;
     if (!menuOpen$.value && (e.key === "ArrowDown" || e.key === "Enter")) {
       showMenu();
       return;
@@ -251,13 +269,18 @@ export const TopbarComponent = component((props: TopbarProps) => {
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      if (opts.length) activeIdx$.next((activeIdx$.value + 1) % opts.length);
+      setActiveIdx$.next((i, len) => (len ? (i + 1) % len : 0));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (opts.length) activeIdx$.next((activeIdx$.value - 1 + opts.length) % opts.length);
+      setActiveIdx$.next((i, len) => (len ? (i - 1 + len) % len : 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      executeOption(opts[activeIdx$.value]);
+      const raw = query$.value.trim();
+      if (latestState.raw !== raw) {
+        void props.searchFts(raw, 6).then((hits) => executeOption(buildSearchResult(raw, hits, 0).options[0]));
+      } else {
+        executeOption(latestState.options[latestState.activeIdx]);
+      }
     } else if (e.key === "Escape") {
       e.preventDefault();
       hideMenu();
@@ -291,10 +314,7 @@ export const TopbarComponent = component((props: TopbarProps) => {
           })}
           @focus=${() => showMenu()}
           @input=${(e: InputEvent) => {
-            const val = (e.currentTarget as HTMLInputElement).value;
-            query$.next(val);
-            options$.next([buildCreateOption(val.trim())]);
-            activeIdx$.next(0);
+            query$.next((e.currentTarget as HTMLInputElement).value);
             showMenu();
           }}
           @blur=${() => setTimeout(hideMenu, 140)}
@@ -358,7 +378,7 @@ export const TopbarComponent = component((props: TopbarProps) => {
       })}
     >
       <div class="qm-head">
-        <span>${observe(statusText$)}</span>
+        <span>${observe(menuState$.pipe(map((s) => s.statusText)))}</span>
         <span><kbd>↑↓</kbd> <kbd>↵</kbd> <kbd>Esc</kbd></span>
       </div>
       <ul class="qm-list">
@@ -369,17 +389,15 @@ export const TopbarComponent = component((props: TopbarProps) => {
 
   return withEffect(
     template,
-    new Observable((sub) => {
-      const s1 = searchEffect$.subscribe(sub);
-      const s2 = focusEffect$.subscribe();
+    new Observable(() => {
+      const s = focusEffect$.subscribe();
       const onResize = () => {
         if (menuOpen$.value) positionMenuFallback();
       };
       window.addEventListener("resize", onResize);
       return () => {
         window.removeEventListener("resize", onResize);
-        s1.unsubscribe();
-        s2.unsubscribe();
+        s.unsubscribe();
       };
     }),
   );

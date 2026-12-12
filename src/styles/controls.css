@@ -321,3 +321,24 @@
   gap: 4px;
   align-items: center;
 }
+
+/* Reserves bold (600) inline width so active/selected weight toggles cause zero layout shift */
+.bold-stable {
+  display: inline-grid;
+  text-align: center;
+
+  & > span {
+    text-box: trim-both cap alphabetic;
+  }
+
+  &::after {
+    content: attr(data-text);
+    content: attr(data-text) / "";
+    font-weight: 600;
+    height: 0;
+    overflow: clip;
+    visibility: hidden;
+    user-select: none;
+    pointer-events: none;
+  }
+}
