@@ -5,6 +5,7 @@ import { getAllSyncMeta, getOutboxCounts } from "../db/queries";
 import type { SyncEvent, SyncStatus } from "../domain/item";
 import { GitHubApiError, type GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
+import { isSameRemote } from "../state/config";
 import { drainOutbox } from "./outbox";
 import { pullColdStreaming, pullWarmDelta, syncMetadata } from "./pull";
 
@@ -28,6 +29,7 @@ export interface SyncEngine {
   setOfflineSimulation(offline: boolean): Promise<void>;
   setAutoSyncPaused(paused: boolean): Promise<void>;
   refreshCounts(): Promise<void>;
+  waitForIdle(): Promise<void>;
   dispose(): void;
 }
 
@@ -54,6 +56,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  let syncEpoch = 0;
 
   const status$ = new BehaviorSubject<SyncStatus>(createInitialStatus(isNavOnline()));
   const isEffectivelyOnline = () => !simulatedOffline && isNavOnline();
@@ -167,6 +170,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
 
   const runPushOnly = () =>
     runExclusive(async (gateway) => {
+      const myEpoch = syncEpoch;
       await refreshCounts();
       if (status$.value.outgoing.total === 0) return;
       const meta = await getAllSyncMeta(opts.db);
@@ -175,19 +179,23 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
         const boot = await syncMetadata(opts.db, gateway);
         if (boot.rateLimit) patchStatus((p) => ({ ...p, rateLimitRemaining: boot.rateLimit!.remaining }));
       }
+      if (disposed || syncEpoch !== myEpoch) return;
       await runDrain(gateway, false);
     });
 
   const syncNow = (syncOpts?: { forceFullCold?: boolean }) =>
     runExclusive(async (gateway) => {
+      const myEpoch = syncEpoch;
+      const isAborted = () => disposed || syncEpoch !== myEpoch;
       await refreshCounts();
       const meta = await getAllSyncMeta(opts.db);
       const configChanged =
-        meta.owner !== gateway.config.owner || meta.repo !== gateway.config.repo || meta.project_number !== String(gateway.config.projectNumber);
+        !meta.owner || !isSameRemote({ owner: meta.owner, repo: meta.repo || "", projectNumber: Number(meta.project_number) || 0 }, gateway.config);
 
       if (!meta.repo_id || !meta.project_id || configChanged || syncOpts?.forceFullCold || !meta.last_schema_sync_at) {
         patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
         const boot = await syncMetadata(opts.db, gateway);
+        if (isAborted()) return;
         patchStatus((p) => ({
           ...p,
           rateLimitRemaining: boot.rateLimit?.remaining ?? p.rateLimitRemaining,
@@ -208,8 +216,13 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
         }));
 
       const pull = shouldCold
-        ? await pullColdStreaming(opts.db, gateway, onProgress)
-        : await pullWarmDelta(opts.db, gateway, latestMeta.last_items_sync_at, onProgress);
+        ? await pullColdStreaming(opts.db, gateway, onProgress, isAborted)
+        : await pullWarmDelta(opts.db, gateway, latestMeta.last_items_sync_at, onProgress, isAborted);
+
+      if (isAborted()) {
+        patchStatus((p) => ({ ...p, phase: "idle", incoming: { ...p.incoming, active: false } }));
+        return;
+      }
 
       patchStatus((p) => ({
         ...p,
@@ -306,6 +319,19 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     },
 
     refreshCounts,
+
+    async waitForIdle(): Promise<void> {
+      syncEpoch += 1;
+      if (pushTimer) {
+        clearTimeout(pushTimer);
+        pushTimer = null;
+      }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (inFlightSync) await inFlightSync;
+    },
 
     dispose(): void {
       disposed = true;

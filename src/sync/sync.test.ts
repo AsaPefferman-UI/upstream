@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createLocalItem, resolveItemConflict, retryFailedItem, revertItemToServerState, updateLocalItem } from "../db/mutations";
+import { createLocalItem, createLocalLabel, resolveItemConflict, retryFailedItem, revertItemToServerState, updateLocalItem } from "../db/mutations";
 import { createNodeSqliteDb } from "../db/node-db";
 import type { DatabasePort } from "../db/port";
-import { getItemByLocalId, getOutboxJobs, getProjectViews } from "../db/queries";
+import { getItemByLocalId, getOutboxJobs, getProjectViews, getSyncBindingState } from "../db/queries";
 import { fieldKey, type ItemDraft, type ItemSnapshot, type LabelRecord, type ProjectFieldRecord, type ProjectViewRecord } from "../domain/item";
 import { GitHubApiError, type BootstrapData, type GitHubGateway, type RemoteMappedItem } from "../github/types";
 import { createMemoryMediaStore } from "../media/opfs-store";
 import { saveLocalMedia } from "../media/resolver";
+import { isSameRemote } from "../state/config";
 import { createSyncEngine } from "./engine";
 import { threeWayMerge } from "./merge";
 import { drainOutbox } from "./outbox";
@@ -598,6 +599,109 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     const afterTake = await getItemByLocalId(db, "PVTI_30");
     expect(afterTake?.title).toBe("Remote Winner");
     expect(afterTake?.syncStatus).toBe("synced");
+    engine.dispose();
+  });
+
+  it("merges unbound local-first items, media, matching labels, and forward/backward #local refs on first connect", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    expect(await getSyncBindingState(db)).toEqual({ bound: null, unsyncedItems: 0, outboxCount: 0 });
+
+    // Create local data completely offline before any remote binding exists
+    await createLocalLabel(db, { name: "idea" }); // matches remote "Idea" case-insensitively
+    await createLocalLabel(db, { name: "FreshLocal" });
+    const asset = await saveLocalMedia(db, media, new Uint8Array([1, 2, 3, 4]), "image/png");
+    const itemA = await createLocalItem(db, makeDraft({ title: "Local A", body: `Img ![pic](opfs://${asset.filename})`, labels: ["idea", "FreshLocal"] }));
+    const itemB = await createLocalItem(db, makeDraft({ title: "Local B", body: `Backref #local:${itemA.localId}` }));
+    // Forward reference: A created before B, then edited to link to B
+    await updateLocalItem(db, itemA.localId, { body: `${itemA.body} & fwd #local:${itemB.localId}` });
+
+    const beforeConnect = await getSyncBindingState(db);
+    expect(beforeConnect.bound).toBeNull();
+    expect(beforeConnect.unsyncedItems).toBe(2);
+    expect(beforeConnect.outboxCount).toBeGreaterThan(0);
+
+    // Connect to Remote A (which already has existing item #101)
+    const { gateway, state } = createFakeGitHub([makeRemoteItem(101, { title: "Existing Remote Item" })]);
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
+    await engine.syncNow();
+
+    // Existing remote item pulled, local items pushed, matching label deduplicated without createLabel call
+    expect((await getItemByLocalId(db, "PVTI_101"))?.title).toBe("Existing Remote Item");
+    expect(state.calls.filter((c) => c.startsWith("createLabel:"))).toEqual(["createLabel:FreshLocal"]);
+
+    const syncedA = await getItemByLocalId(db, itemA.localId);
+    const syncedB = await getItemByLocalId(db, itemB.localId);
+    expect(syncedA?.syncStatus).toBe("synced");
+    expect(syncedB?.syncStatus).toBe("synced");
+    expect(syncedA?.body).toContain(`#${syncedB!.issueNumber}`);
+    expect(syncedA?.body).toContain("https://github.com/chuanqisun/paper-db-dev/blob/main/");
+    expect(syncedB?.body).toContain(`#${syncedA!.issueNumber}`);
+
+    // Verify forward #local ref was also pushed to GitHub on item A
+    const remoteA = state.items.find((i) => i.issueNumber === syncedA!.issueNumber)!;
+    const remoteB = state.items.find((i) => i.issueNumber === syncedB!.issueNumber)!;
+    expect(remoteA.snapshot.body).toContain(`#${syncedB!.issueNumber}`);
+    expect(remoteB.snapshot.body).toContain(`#${syncedA!.issueNumber}`);
+
+    expect(await getSyncBindingState(db)).toEqual({
+      bound: { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9 },
+      unsyncedItems: 0,
+      outboxCount: 0,
+    });
+    engine.dispose();
+  });
+
+  it("treats owner/repo casing changes as the same remote and stops in-flight pulls cleanly on waitForIdle", async () => {
+    expect(isSameRemote({ owner: "ChuanqiSun", repo: "Paper-DB-Dev", projectNumber: 9 }, { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9 })).toBe(
+      true,
+    );
+    expect(isSameRemote({ owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9 }, { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 7 })).toBe(
+      false,
+    );
+
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    const { gateway, state } = createFakeGitHub([makeRemoteItem(1, { title: "Alpha" })]);
+    let currentGateway: GitHubGateway = gateway;
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => currentGateway, isNavigatorOnline: () => true });
+    await engine.start();
+
+    state.calls.length = 0;
+    currentGateway = { ...gateway, config: { ...gateway.config, owner: "ChuanqiSun", repo: "Paper-DB-Dev" } };
+    await engine.syncNow();
+    expect(state.calls).not.toContain("bootstrap");
+    expect(state.calls).not.toContain("fetchColdItemsPage");
+
+    // In-flight multi-page cold pull interrupted by waitForIdle() does not write post-abort page
+    let releasePage2!: () => void;
+    const page2Blocked = new Promise<void>((r) => {
+      releasePage2 = r;
+    });
+    let page1Done!: () => void;
+    const waitPage1 = new Promise<void>((r) => {
+      page1Done = r;
+    });
+
+    currentGateway = {
+      ...gateway,
+      async fetchColdItemsPage(cursor) {
+        if (!cursor) {
+          page1Done();
+          return { items: [makeRemoteItem(1, { title: "Alpha" })], totalCount: 2, hasNextPage: true, endCursor: "p2", rateLimit: null };
+        }
+        await page2Blocked;
+        return { items: [makeRemoteItem(2, { title: "Should Not Write" })], totalCount: 2, hasNextPage: false, endCursor: null, rateLimit: null };
+      },
+    };
+
+    const pullPromise = engine.syncNow({ forceFullCold: true });
+    await waitPage1;
+    const idlePromise = engine.waitForIdle();
+    releasePage2();
+    await Promise.all([pullPromise, idlePromise]);
+
+    expect(await getItemByLocalId(db, "PVTI_2")).toBeNull();
     engine.dispose();
   });
 });

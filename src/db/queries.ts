@@ -345,6 +345,27 @@ export async function getOutboxCounts(db: DatabasePort) {
   return { total: activeTotal, creates, updates, mediaUploads, conflicts: Number(conflictRows[0]?.c ?? 0), failed };
 }
 
+export interface SyncBindingState {
+  bound: { owner: string; repo: string; projectNumber: number } | null;
+  unsyncedItems: number;
+  outboxCount: number;
+}
+
+export async function getSyncBindingState(db: DatabasePort): Promise<SyncBindingState> {
+  const [meta, unsyncedRows, outboxRows] = await Promise.all([
+    getAllSyncMeta(db),
+    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE sync_status != 'synced'"),
+    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM outbox"),
+  ]);
+  const projectNumber = Number(meta.project_number);
+  const bound = meta.project_id && meta.owner && meta.repo && projectNumber > 0 ? { owner: meta.owner, repo: meta.repo, projectNumber } : null;
+  return {
+    bound,
+    unsyncedItems: Number(unsyncedRows[0]?.c ?? 0),
+    outboxCount: Number(outboxRows[0]?.c ?? 0),
+  };
+}
+
 export async function getMediaAssetByFilename(db: DatabasePort, filename: string): Promise<MediaAssetRecord | null> {
   const rows = await db.query<{
     asset_id: string;

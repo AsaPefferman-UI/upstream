@@ -82,13 +82,15 @@ async function ensureMissingLabelsQueued(tx: SqlTx, labels: readonly string[], n
   return lastLabelOutboxId;
 }
 
-async function findHighestDependencyId(tx: SqlTx, body: string, labelDepId: number | null): Promise<number | null> {
+async function findHighestDependencyId(tx: SqlTx, body: string, labelDepId: number | null, excludeSelfId?: number): Promise<number | null> {
   const depIds: number[] = labelDepId != null ? [labelDepId] : [];
   for (const targetLocalId of extractLocalRefs(body)) {
     const rows = await tx.query<{ id: number }>("SELECT id FROM outbox WHERE op_type = 'CREATE_ITEM' AND entity_local_id = ? ORDER BY id DESC LIMIT 1", [
       targetLocalId,
     ]);
-    if (rows[0]) depIds.push(Number(rows[0].id));
+    const id = rows[0] ? Number(rows[0].id) : null;
+    // Only depend on strictly earlier CREATE_ITEM jobs to guarantee an acyclic outbox DAG (forward refs resolve via UPDATE_ITEM)
+    if (id != null && (excludeSelfId == null || id < excludeSelfId)) depIds.push(id);
   }
   for (const filename of extractOpfsMediaFilenames(body)) {
     const rows = await tx.query<{ id: number }>(
@@ -152,8 +154,11 @@ export async function updateLocalItem(db: DatabasePort, localId: string, patch: 
     const nextDirty = [...mergedDirty];
 
     const labelDepId = await ensureMissingLabelsQueued(tx, nextSnap.labels, now);
-    const bodyDepId = await findHighestDependencyId(tx, nextSnap.body, labelDepId);
     const isPendingCreate = current.syncStatus === "pending_create" || !current.projectItemId;
+    const existingCreateJob = isPendingCreate
+      ? (await tx.query<{ id: number }>("SELECT id FROM outbox WHERE entity_local_id = ? AND op_type = 'CREATE_ITEM' ORDER BY id DESC LIMIT 1", [localId]))[0]
+      : undefined;
+    const bodyDepId = await findHighestDependencyId(tx, nextSnap.body, labelDepId, existingCreateJob ? Number(existingCreateJob.id) : undefined);
     const nextSyncStatus = isPendingCreate ? "pending_create" : nextDirty.length > 0 ? "pending_update" : "synced";
 
     await updateItemRow(tx, localId, nextSnap, { localUpdatedAt: now, dirtyFields: nextDirty, syncStatus: nextSyncStatus, syncError: "" });

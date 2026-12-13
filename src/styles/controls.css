@@ -215,6 +215,10 @@
     gap: 6px;
     font-weight: 600;
 
+    & > span {
+      text-box: trim-both cap alphabetic;
+    }
+
     & .octicon {
       color: var(--fgColor-attention);
     }

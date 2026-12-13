@@ -1,7 +1,9 @@
 import { html, nothing } from "lit";
 import { BehaviorSubject, combineLatest, map, type Observable } from "rxjs";
 import type { StorageBackend } from "../db/port";
+import type { SyncBindingState } from "../db/queries";
 import type { GitHubConfig, PermissionCheckResult } from "../github/types";
+import { isConfigReady, isSameRemote } from "../state/config";
 import { closeModalDialog, component, icon, observe } from "../ui-kit";
 import "./settings-dialog.component.css";
 
@@ -11,13 +13,18 @@ export interface DbStats {
   itemCount: number;
 }
 
+type PendingDecision =
+  | { kind: "unbound_dirty"; cfg: GitHubConfig; count: number }
+  | { kind: "bound_dirty_switch"; cfg: GitHubConfig; boundLabel: string; count: number };
+
 export interface SettingsDialogProps {
   storageBackend$: Observable<StorageBackend>;
   schemaError$: Observable<string>;
   getConfig: () => GitHubConfig;
   getDbStats: () => Promise<DbStats>;
+  getSyncBinding: () => Promise<SyncBindingState>;
   onTestPermissions: (cfg: GitHubConfig) => Promise<PermissionCheckResult>;
-  onSaveConfig: (cfg: GitHubConfig) => Promise<void>;
+  onSaveConfig: (cfg: GitHubConfig, opts?: { resetLocal?: boolean }) => Promise<void>;
   onDisconnectToken: () => void;
   onExportDb: () => Promise<Uint8Array>;
   onCleanDb: () => Promise<void>;
@@ -33,13 +40,18 @@ function formatBytes(bytes: number): string {
 export const SettingsDialogComponent = component((props: SettingsDialogProps) => {
   const permStatus$ = new BehaviorSubject<PermissionCheckResult | null>(null);
   const testing$ = new BehaviorSubject<boolean>(false);
+  const saving$ = new BehaviorSubject<boolean>(false);
+  const pendingDecision$ = new BehaviorSubject<PendingDecision | null>(null);
   const draft$ = new BehaviorSubject<GitHubConfig>(props.getConfig());
   const dbStats$ = new BehaviorSubject<DbStats | null>(null);
   const devMsg$ = new BehaviorSubject<string>("");
   const devBusy$ = new BehaviorSubject<boolean>(false);
   const confirmReset$ = new BehaviorSubject<boolean>(false);
 
-  const patchDraft = (patch: Partial<GitHubConfig>) => draft$.next({ ...draft$.value, ...patch });
+  const patchDraft = (patch: Partial<GitHubConfig>) => {
+    pendingDecision$.next(null);
+    draft$.next({ ...draft$.value, ...patch });
+  };
 
   async function refreshDbStats(): Promise<void> {
     try {
@@ -59,16 +71,57 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     }
   }
 
+  async function commitSave(cfg: GitHubConfig, resetLocal = false): Promise<void> {
+    pendingDecision$.next(null);
+    closeModalDialog("settings-dlg");
+    await props.onSaveConfig(cfg, { resetLocal });
+  }
+
   async function handleSave(e: Event): Promise<void> {
     e.preventDefault();
-    const cfg = draft$.value;
-    closeModalDialog("settings-dlg");
-    await props.onSaveConfig({
-      token: cfg.token.trim(),
-      owner: cfg.owner.trim(),
-      repo: cfg.repo.trim(),
-      projectNumber: Number(cfg.projectNumber) || 0,
-    });
+    if (saving$.value) return;
+    const raw = draft$.value;
+    const next: GitHubConfig = {
+      token: raw.token.trim(),
+      owner: raw.owner.trim(),
+      repo: raw.repo.trim(),
+      projectNumber: Number(raw.projectNumber) || 0,
+    };
+
+    if (!isConfigReady(next)) {
+      await commitSave(next, false);
+      return;
+    }
+
+    saving$.next(true);
+    pendingDecision$.next(null);
+    try {
+      const { bound, unsyncedItems, outboxCount } = await props.getSyncBinding();
+      const dirty = unsyncedItems > 0 || outboxCount > 0;
+      const count = unsyncedItems || outboxCount;
+
+      if ((bound && isSameRemote(bound, next)) || (!bound && !dirty)) {
+        await commitSave(next, false);
+        return;
+      }
+
+      const check = await props.onTestPermissions(next);
+      permStatus$.next(check);
+      if (!check.ok) return;
+
+      if (bound && !dirty) {
+        await commitSave(next, true);
+        return;
+      }
+
+      pendingDecision$.next(
+        bound
+          ? { kind: "bound_dirty_switch", cfg: next, boundLabel: `${bound.owner}/${bound.repo} #${bound.projectNumber}`, count }
+          : { kind: "unbound_dirty", cfg: next, count },
+      );
+    } finally {
+      saving$.next(false);
+    }
   }
 
   function handleDisconnect(): void {
@@ -156,6 +209,37 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     ),
   );
 
+  const decisionView$ = pendingDecision$.pipe(
+    map((d) => {
+      if (!d) return nothing;
+      if (d.kind === "unbound_dirty") {
+        const noun = d.count === 1 ? "local change" : "local changes";
+        return html`
+          <div class="flash" role="alert">
+            <div class="flash-head">${icon("alert")}<span>${d.count} ${noun} in local workspace</span></div>
+            <div>Push to ${d.cfg.owner}/${d.cfg.repo} #${d.cfg.projectNumber}, or discard and load remote cleanly?</div>
+            <div class="flash-actions">
+              <button type="button" class="btn btn-primary" @click=${() => void commitSave(d.cfg, false)}>Push &amp; Sync</button>
+              <button type="button" class="btn btn-danger" @click=${() => void commitSave(d.cfg, true)}>Discard &amp; Pull</button>
+              <button type="button" class="btn" @click=${() => pendingDecision$.next(null)}>Cancel</button>
+            </div>
+          </div>
+        `;
+      }
+      const noun = d.count === 1 ? "unsynced change" : "unsynced changes";
+      return html`
+        <div class="flash flash-danger" role="alert">
+          <div class="flash-head">${icon("alert")}<span>${d.count} ${noun} on ${d.boundLabel}</span></div>
+          <div>Sync or export below before switching, or discard to load ${d.cfg.owner}/${d.cfg.repo} #${d.cfg.projectNumber}.</div>
+          <div class="flash-actions">
+            <button type="button" class="btn" @click=${() => pendingDecision$.next(null)}>Cancel</button>
+            <button type="button" class="btn btn-danger" @click=${() => void commitSave(d.cfg, true)}>Discard &amp; Switch</button>
+          </div>
+        </div>
+      `;
+    }),
+  );
+
   return html`
     <dialog
       id="settings-dlg"
@@ -163,6 +247,8 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
       closedby="any"
       @toggle=${() => {
         draft$.next(props.getConfig());
+        pendingDecision$.next(null);
+        permStatus$.next(null);
         confirmReset$.next(false);
         devMsg$.next("");
         void refreshDbStats();
@@ -193,7 +279,6 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
               <input
                 id="s-owner"
                 type="text"
-                required
                 placeholder="octocat"
                 .value=${observe(draft$.pipe(map((c) => c.owner)))}
                 @input=${(e: InputEvent) => patchDraft({ owner: (e.currentTarget as HTMLInputElement).value })}
@@ -205,7 +290,6 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
               <input
                 id="s-repo"
                 type="text"
-                required
                 placeholder="my-repo"
                 .value=${observe(draft$.pipe(map((c) => c.repo)))}
                 @input=${(e: InputEvent) => patchDraft({ repo: (e.currentTarget as HTMLInputElement).value })}
@@ -218,7 +302,6 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
                 id="s-proj"
                 type="number"
                 min="1"
-                required
                 placeholder="1"
                 .value=${observe(draft$.pipe(map((c) => (c.projectNumber > 0 ? String(c.projectNumber) : ""))))}
                 @input=${(e: InputEvent) => patchDraft({ projectNumber: Number((e.currentTarget as HTMLInputElement).value) || 0 })}
@@ -226,7 +309,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
             </div>
           </div>
 
-          ${observe(permView$)}
+          ${observe(permView$)} ${observe(decisionView$)}
 
           <div class="danger-box">
             <div class="dev-head">
@@ -248,7 +331,13 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
           </div>
           <div class="dlg-actions">
             <button type="button" class="btn" @click=${() => closeModalDialog("settings-dlg")}>Cancel</button>
-            <button type="submit" class="btn btn-primary">Save</button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              ?disabled=${observe(combineLatest([saving$, pendingDecision$]).pipe(map(([s, d]) => s || Boolean(d))))}
+            >
+              ${observe(saving$.pipe(map((s) => (s ? "Checking…" : "Save"))))}
+            </button>
           </div>
         </div>
       </form>

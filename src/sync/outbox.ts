@@ -68,19 +68,49 @@ async function resolveAndPersistBody(
 }
 
 async function propagateResolvedLocalRef(db: DatabasePort, targetLocalId: string, issueNumber: number): Promise<void> {
-  const referencing = await db.query<{ local_id: string; body: string; fields_json: string }>(
-    "SELECT local_id, body, fields_json FROM items WHERE body LIKE ?",
-    [`%#local:${targetLocalId}%`],
-  );
+  const referencing = await db.query<{
+    local_id: string;
+    body: string;
+    fields_json: string;
+    issue_id: string | null;
+    dirty_fields_json: string;
+    sync_status: string;
+  }>("SELECT local_id, body, fields_json, issue_id, dirty_fields_json, sync_status FROM items WHERE body LIKE ?", [`%#local:${targetLocalId}%`]);
   if (referencing.length === 0) return;
 
-  await db.transaction(["items", "item_links", "item_urls"], async (tx) => {
+  const now = new Date().toISOString();
+  await db.transaction(["items", "item_links", "item_urls", "outbox"], async (tx) => {
     for (const row of referencing) {
       const updatedBody = rewriteLocalRef(row.body, targetLocalId, issueNumber);
-      if (updatedBody !== row.body) {
-        const fields = JSON.parse(row.fields_json || "{}") as Record<string, FieldValue>;
-        await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [updatedBody, row.local_id]);
-        await syncItemIndexes(tx, row.local_id, updatedBody, fields);
+      if (updatedBody === row.body) continue;
+
+      const fields = JSON.parse(row.fields_json || "{}") as Record<string, FieldValue>;
+      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [updatedBody, row.local_id]);
+      await syncItemIndexes(tx, row.local_id, updatedBody, fields);
+
+      // Forward #local: ref: referencing item was already pushed to GitHub — enqueue body update
+      if (row.issue_id && row.sync_status !== "pending_create") {
+        const dirty = [...new Set<MergeableField>([...(JSON.parse(row.dirty_fields_json || "[]") as MergeableField[]), "body"])];
+        if (row.sync_status !== "conflict") {
+          await tx.exec("UPDATE items SET dirty_fields_json = ?, sync_status = 'pending_update', local_updated_at = ? WHERE local_id = ?", [
+            JSON.stringify(dirty),
+            now,
+            row.local_id,
+          ]);
+        }
+        const existing = await tx.query<{ id: number }>(
+          "SELECT id FROM outbox WHERE entity_local_id = ? AND op_type = 'UPDATE_ITEM' AND status = 'queued' ORDER BY id DESC LIMIT 1",
+          [row.local_id],
+        );
+        if (existing[0]) {
+          await tx.exec("UPDATE outbox SET payload_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify({ dirtyFields: dirty }), now, existing[0].id]);
+        } else {
+          await tx.exec(
+            `INSERT INTO outbox (op_type, entity_local_id, depends_on_id, step, checkpoint_json, payload_json, status, attempts, next_retry_at, last_error, created_at, updated_at)
+             VALUES ('UPDATE_ITEM', ?, NULL, 'INIT', '{}', ?, 'queued', 0, NULL, '', ?, ?)`,
+            [row.local_id, JSON.stringify({ dirtyFields: dirty }), now, now],
+          );
+        }
       }
     }
   });

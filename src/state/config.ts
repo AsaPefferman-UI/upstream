@@ -47,6 +47,14 @@ export function isConfigReady(config: GitHubConfig): boolean {
   return Boolean(config.token.trim() && config.owner.trim() && config.repo.trim() && config.projectNumber > 0);
 }
 
+export function isSameRemote(a: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">, b: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">): boolean {
+  return (
+    a.owner.trim().toLowerCase() === b.owner.trim().toLowerCase() &&
+    a.repo.trim().toLowerCase() === b.repo.trim().toLowerCase() &&
+    a.projectNumber === b.projectNumber
+  );
+}
+
 export function loadSplitPct(): number {
   try {
     const raw = localStorage.getItem(SPLIT_STORAGE_KEY);

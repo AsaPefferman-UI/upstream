@@ -35,7 +35,7 @@ export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Pro
   const boot = await github.bootstrap();
   const now = new Date().toISOString();
 
-  await db.transaction(["sync_meta", "labels", "project_fields", "project_views"], async (tx) => {
+  await db.transaction(["sync_meta", "labels", "project_fields", "project_views", "outbox"], async (tx) => {
     const meta: Record<string, string> = {
       owner: github.config.owner,
       repo: github.config.repo,
@@ -48,7 +48,11 @@ export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Pro
       meta.default_branch = boot.repository.defaultBranch;
       await tx.exec("DELETE FROM labels WHERE id NOT LIKE 'local:label:%'");
       for (const l of boot.repository.labels) {
-        await tx.exec("DELETE FROM labels WHERE lower(name) = lower(?) AND id LIKE 'local:label:%'", [l.name]);
+        const matchedLocal = await tx.query<{ id: string }>("SELECT id FROM labels WHERE lower(name) = lower(?) AND id LIKE 'local:label:%'", [l.name]);
+        for (const m of matchedLocal) {
+          await tx.exec("DELETE FROM labels WHERE id = ?", [m.id]);
+          await tx.exec("DELETE FROM outbox WHERE op_type = 'CREATE_LABEL' AND entity_local_id = ?", [m.id]);
+        }
         await tx.exec(
           `INSERT INTO labels (id, name, color, description) VALUES (?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, description = excluded.description`,
@@ -209,6 +213,7 @@ async function streamPages(
   }>,
   onProgress?: (p: PullProgress) => void,
   seenIds?: Set<string>,
+  isAborted?: () => boolean,
 ): Promise<Omit<PullSummary, "removed">> {
   let cursor: string | null = null;
   let fetchedCount = 0;
@@ -219,7 +224,9 @@ async function streamPages(
   let rateLimitRemaining: number | null = null;
 
   while (true) {
+    if (isAborted?.()) break;
     const page = await fetchPage(cursor);
+    if (isAborted?.()) break;
     totalCount = page.totalCount;
     if (page.rateLimitRemaining != null) rateLimitRemaining = page.rateLimitRemaining;
     if (seenIds) for (const item of page.items) seenIds.add(item.projectItemId);
@@ -238,7 +245,12 @@ async function streamPages(
   return { added, updated, conflicts, totalCount, rateLimitRemaining };
 }
 
-export async function pullColdStreaming(db: DatabasePort, github: GitHubGateway, onProgress?: (p: PullProgress) => void): Promise<PullSummary> {
+export async function pullColdStreaming(
+  db: DatabasePort,
+  github: GitHubGateway,
+  onProgress?: (p: PullProgress) => void,
+  isAborted?: () => boolean,
+): Promise<PullSummary> {
   const seenIds = new Set<string>();
   const summary = await streamPages(
     db,
@@ -254,7 +266,9 @@ export async function pullColdStreaming(db: DatabasePort, github: GitHubGateway,
     },
     onProgress,
     seenIds,
+    isAborted,
   );
+  if (isAborted?.()) return { ...summary, removed: 0 };
   const removed = await pruneMissingRemoteIds(db, seenIds);
   await setSyncMeta(db, { last_items_sync_at: new Date().toISOString(), remote_total_count: String(summary.totalCount) });
   return { ...summary, removed };
@@ -265,6 +279,7 @@ export async function pullWarmDelta(
   github: GitHubGateway,
   lastItemsSyncAt: string,
   onProgress?: (p: PullProgress) => void,
+  isAborted?: () => boolean,
 ): Promise<PullSummary> {
   const deltaQuery = formatWarmDeltaQuery(lastItemsSyncAt);
   const summary = await streamPages(
@@ -280,7 +295,10 @@ export async function pullWarmDelta(
       };
     },
     onProgress,
+    undefined,
+    isAborted,
   );
+  if (isAborted?.()) return { ...summary, removed: 0 };
 
   const localSyncedCount = Number(
     (await db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE project_item_id IS NOT NULL AND sync_status = 'synced'"))[0]?.c ?? 0,
@@ -292,7 +310,9 @@ export async function pullWarmDelta(
     const validIds = new Set<string>();
     let idCursor: string | null = null;
     while (true) {
+      if (isAborted?.()) return { ...summary, removed: 0, rateLimitRemaining };
       const idPage = await github.fetchProjectItemIdsPage(idCursor);
+      if (isAborted?.()) return { ...summary, removed: 0, rateLimitRemaining };
       if (idPage.rateLimit) rateLimitRemaining = idPage.rateLimit.remaining;
       for (const id of idPage.ids) validIds.add(id);
       if (!idPage.hasNextPage || !idPage.endCursor) break;

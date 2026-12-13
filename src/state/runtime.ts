@@ -18,10 +18,12 @@ import {
   getOutboxJobs,
   getProjectFields,
   getProjectViews,
+  getSyncBindingState,
   getSyncMeta,
   queryAllItems,
   searchItemsFts,
   type DuplicateMatchResult,
+  type SyncBindingState,
 } from "../db/queries";
 import { createWorkerSqliteDb } from "../db/worker-db";
 import type {
@@ -74,7 +76,8 @@ export interface AppRuntime {
   resolveConflict(localId: string, resolution: ConflictResolution): Promise<KnowledgeItem>;
   retryItem(localId: string): Promise<void>;
   revertItem(localId: string): Promise<KnowledgeItem | null>;
-  updateConfig(next: GitHubConfig): Promise<void>;
+  getSyncBinding(): Promise<SyncBindingState>;
+  saveConfig(next: GitHubConfig, opts?: { resetLocal?: boolean }): Promise<void>;
   disconnectToken(): void;
   testPermissions(candidate: GitHubConfig): Promise<PermissionCheckResult>;
   syncNow(opts?: { forceFullCold?: boolean }): Promise<void>;
@@ -223,18 +226,20 @@ function createAppRuntime(): AppRuntime {
       return item;
     },
 
-    async updateConfig(next) {
-      const prev = config$.value;
-      const targetChanged = prev.owner !== next.owner || prev.repo !== next.repo || prev.projectNumber !== next.projectNumber;
-      saveGitHubConfig(next);
-      cachedGateway = null;
-      config$.next(next);
-      if (targetChanged) {
+    getSyncBinding: () => getSyncBindingState(db),
+
+    async saveConfig(next, opts) {
+      if (opts?.resetLocal) {
+        await syncEngine.waitForIdle();
         await db.resetDatabase();
         await mediaStore.clear();
         mediaResolver.revokeAll();
+        await syncEngine.refreshCounts();
       }
-      if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: targetChanged });
+      saveGitHubConfig(next);
+      cachedGateway = null;
+      config$.next(next);
+      if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: Boolean(opts?.resetLocal) });
     },
 
     disconnectToken() {
@@ -272,6 +277,7 @@ function createAppRuntime(): AppRuntime {
     cleanDatabase: () => db.vacuum(),
 
     async forceResetDatabase() {
+      await syncEngine.waitForIdle();
       await db.resetDatabase();
       await mediaStore.clear();
       mediaResolver.revokeAll();
