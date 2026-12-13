@@ -1,58 +1,25 @@
-import { html, nothing, type TemplateResult } from "lit";
+import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
-import { BehaviorSubject, combineLatest, debounceTime, distinctUntilChanged, from, map, Observable, switchMap } from "rxjs";
-import type { DuplicateMatchResult } from "../db/queries";
-import {
-  formatFieldValue,
-  isWritableField,
-  type FieldValue,
-  type ItemDraft,
-  type KnowledgeItem,
-  type LabelRecord,
-  type MediaAssetRecord,
-  type ProjectFieldRecord,
-  type ProjectViewRecord,
-} from "../domain/item";
-import type { MarkdownEditorHandle } from "../editor/markdown-editor";
-import type { MediaUrlResolver } from "../media/resolver";
-import { boldStable, component, icon, labelColorCss, observe, optionColorCss, withEffect } from "../ui-kit";
+import { BehaviorSubject, debounceTime, distinctUntilChanged, from, map, Observable, switchMap } from "rxjs";
+import { orderProjectFields, type FieldValue, type ItemDraft } from "../domain/item";
+import "../editor/markdown-editor.element";
+import type { UpMarkdownEditorElement } from "../editor/markdown-editor.element";
+import type { UiStore } from "../state/ui-store";
+import type { WorkspaceStore } from "../state/workspace-store";
+import { component, derive, observe, renderFlash, renderPillPicker, slice, withEffect } from "../ui-kit";
 import "./detail-form.component.css";
+import { labelColorCss, renderFieldControl, renderItemRefButton } from "./project-field";
 
-export interface DetailFormSession {
-  mode: "create" | "edit";
-  editingLocalId: string | null;
-  draft: ItemDraft;
-}
-
-export interface DetailFormProps {
-  session$: Observable<DetailFormSession>;
-  labels$: Observable<LabelRecord[]>;
-  fields$: Observable<ProjectFieldRecord[]>;
-  activeView$: Observable<ProjectViewRecord | null>;
-  mediaResolver: MediaUrlResolver;
-  searchFts: (query: string, limit?: number) => Promise<KnowledgeItem[]>;
-  findDuplicates: (input: { texts?: readonly string[]; title?: string; excludeLocalId?: string }) => Promise<DuplicateMatchResult>;
-  onUpdateDraft: (updater: (prev: ItemDraft) => ItemDraft) => void;
-  onCreateLabel: (name: string) => Promise<LabelRecord>;
-  onAttachImage: (file: File) => Promise<MediaAssetRecord>;
-  onOpenPreview: () => void;
-  onSubmit: () => void;
-  onCancel: () => void;
-  onJumpExisting: (localId: string) => void;
-}
-
-export const DetailFormComponent = component((props: DetailFormProps) => {
+export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; ui: UiStore }) => {
   const newLabelText$ = new BehaviorSubject<string>("");
-  let editorMountEl: HTMLElement | null = null;
-  let editorHandle: MarkdownEditorHandle | null = null;
+  let editorEl: UpMarkdownEditorElement | null = null;
   let fileInputEl: HTMLInputElement | null = null;
   let titleInputEl: HTMLInputElement | null = null;
-  let currentDraft: ItemDraft | null = null;
 
-  const patchDraft = (patch: Partial<ItemDraft>) => props.onUpdateDraft((prev) => ({ ...prev, ...patch }));
+  const patchDraft = (patch: Partial<ItemDraft>) => ui.updateDraft((prev) => ({ ...prev, ...patch }));
 
   function setFieldValue(fieldId: string, val: FieldValue): void {
-    props.onUpdateDraft((prev) => {
+    ui.updateDraft((prev) => {
       const nextFields = { ...prev.fields };
       if (val === null || val === "" || (Array.isArray(val) && val.length === 0)) delete nextFields[fieldId];
       else nextFields[fieldId] = val;
@@ -61,7 +28,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   }
 
   function toggleLabel(label: string): void {
-    props.onUpdateDraft((prev) => {
+    ui.updateDraft((prev) => {
       const has = prev.labels.some((x) => x.toLowerCase() === label.toLowerCase());
       return { ...prev, labels: has ? prev.labels.filter((x) => x.toLowerCase() !== label.toLowerCase()) : [...prev.labels, label] };
     });
@@ -70,246 +37,91 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
   async function handleAddNewLabel(): Promise<void> {
     const name = newLabelText$.value.trim();
     if (!name) return;
-    const created = await props.onCreateLabel(name);
+    const created = await ws.createLabel(name);
     newLabelText$.next("");
-    props.onUpdateDraft((prev) =>
+    ui.updateDraft((prev) =>
       prev.labels.some((l) => l.toLowerCase() === created.name.toLowerCase()) ? prev : { ...prev, labels: [...prev.labels, created.name] },
     );
   }
 
-  function renderFieldInput(field: ProjectFieldRecord, val: FieldValue | undefined): TemplateResult | typeof nothing {
-    if (field.dataType === "MULTI_SELECT" || (field.dataType === "SINGLE_SELECT" && field.options.length > 0 && field.options.length <= 6)) {
-      const multi = field.dataType === "MULTI_SELECT";
-      const current = multi ? (Array.isArray(val) ? val : []) : typeof val === "string" ? [val] : [];
-      return html`
-        <div class="form-field">
-          <label>${field.name}</label>
-          <div class="pill-picker">
-            ${field.options.map((opt) => {
-              const active = current.includes(opt.name);
-              const next = multi ? (active ? current.filter((x) => x !== opt.name) : [...current, opt.name]) : active ? null : opt.name;
-              return html`
-                <button
-                  type="button"
-                  class="gh-label"
-                  style=${`--c:${optionColorCss(field, opt.name)}`}
-                  aria-pressed=${String(active)}
-                  @click=${() => setFieldValue(field.id, next)}
-                >
-                  ${boldStable(opt.name)}
-                </button>
-              `;
-            })}
-          </div>
-        </div>
-      `;
-    }
-
-    if (field.dataType === "SINGLE_SELECT" || field.dataType === "ITERATION") {
-      const current = typeof val === "string" ? val : "";
-      return html`
-        <div class="form-field">
-          <label for=${`f-${field.id}`}>${field.name}</label>
-          <select id=${`f-${field.id}`} @change=${(e: Event) => setFieldValue(field.id, (e.currentTarget as HTMLSelectElement).value || null)}>
-            <option value="" ?selected=${!current}>—</option>
-            ${field.options.map(
-              (opt) =>
-                html`<option value=${opt.name} ?selected=${current === opt.name}>
-                  ${opt.name}${field.dataType === "ITERATION" && opt.description ? ` (${opt.description})` : ""}
-                </option>`,
-            )}
-          </select>
-        </div>
-      `;
-    }
-
-    if (field.dataType === "TEXT" || field.dataType === "NUMBER" || field.dataType === "DATE") {
-      const type = field.dataType === "NUMBER" ? "number" : field.dataType === "DATE" ? "date" : "text";
-      const strVal = typeof val === "number" ? String(val) : typeof val === "string" ? val : "";
-      return html`
-        <div class="form-field">
-          <label for=${`f-${field.id}`}>${field.name}</label>
-          <input
-            id=${`f-${field.id}`}
-            type=${type}
-            step=${type === "number" ? "any" : nothing}
-            .value=${strVal}
-            @input=${(e: InputEvent) => {
-              const raw = (e.currentTarget as HTMLInputElement).value;
-              if (type === "number") setFieldValue(field.id, raw.trim() === "" ? null : Number(raw));
-              else setFieldValue(field.id, raw || null);
-            }}
-          />
-        </div>
-      `;
-    }
-
-    return nothing;
-  }
-
-  const dedupView$ = props.session$.pipe(
+  // Only re-query duplicates when title, body, or URL/DOI text fields change (zero queries on label/select toggles)
+  const dedupView$ = ui.activeFormSession$.pipe(
+    map((s) => {
+      const urlFields = Object.entries(s.draft.fields)
+        .filter(([, v]) => typeof v === "string" && (v.includes("http") || v.includes("10.")))
+        .map(([k, v]) => `${k}=${v}`)
+        .sort()
+        .join("\0");
+      return {
+        key: `${s.editingLocalId ?? ""}\0${s.draft.title}\0${s.draft.body}\0${urlFields}`,
+        texts: [s.draft.body, ...Object.values(s.draft.fields).filter((v): v is string => typeof v === "string")],
+        title: s.draft.title,
+        excludeLocalId: s.editingLocalId ?? undefined,
+      };
+    }),
+    distinctUntilChanged((a, b) => a.key === b.key),
     debounceTime(160),
-    switchMap((session) =>
-      from(
-        props.findDuplicates({
-          texts: [session.draft.body, ...Object.values(session.draft.fields).filter((v): v is string => typeof v === "string")],
-          title: session.draft.title,
-          excludeLocalId: session.editingLocalId ?? undefined,
-        }),
-      ),
-    ),
+    switchMap((inp) => from(ws.findDuplicates({ texts: inp.texts, title: inp.title, excludeLocalId: inp.excludeLocalId }))),
     map((res) => {
       if (res.exact.length === 0 && res.similar.length === 0) return nothing;
-      return html`
-        <div class="flash" role="status">
-          <div class="flash-head">${icon("alert")} ${res.exact.length > 0 ? `Exact match (${res.exact.length})` : `Similar (${res.similar.length})`}</div>
+      const jump = (id: string) => ui.selectItem(id, true);
+      return renderFlash({
+        role: "status",
+        title: res.exact.length > 0 ? `Exact match (${res.exact.length})` : `Similar (${res.similar.length})`,
+        body: html`
           <div class="dedup-list">
-            ${res.exact.map(
-              (it) => html`
-                <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
-                  <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "draft"}</span>
-                  <span class="lbl">${it.title}</span>
-                </button>
-              `,
-            )}
-            ${res.similar.slice(0, 3).map(
-              (it) => html`
-                <button type="button" class="dedup-item" @click=${() => props.onJumpExisting(it.localId)}>
-                  <span class="mono">${it.issueNumber != null ? `#${it.issueNumber}` : "draft"}</span>
-                  <span class="lbl">${it.title}</span>
-                </button>
-              `,
-            )}
+            ${res.exact.map((it) => renderItemRefButton(it, "dedup-item", jump))}
+            ${res.similar.slice(0, 3).map((it) => renderItemRefButton(it, "dedup-item", jump))}
           </div>
-        </div>
-      `;
-    }),
-  );
-
-  const labelsView$ = combineLatest([props.labels$, props.session$]).pipe(
-    map(([repoLabels, session]) => {
-      const labelMap = new Map(repoLabels.map((l) => [l.name.toLowerCase(), l]));
-      const names = [...new Set([...repoLabels.map((l) => l.name), ...session.draft.labels])];
-      if (names.length === 0) return nothing;
-      const active = new Set(session.draft.labels.map((l) => l.toLowerCase()));
-      return html`
-        <div class="pill-picker">
-          ${names.map(
-            (label) => html`
-              <button
-                type="button"
-                class="gh-label"
-                style=${`--c:${labelColorCss(labelMap.get(label.toLowerCase())?.color)}`}
-                aria-pressed=${String(active.has(label.toLowerCase()))}
-                @click=${() => toggleLabel(label)}
-              >
-                <span class="dot"></span>${boldStable(label)}
-              </button>
-            `,
-          )}
-        </div>
-      `;
-    }),
-  );
-
-  const dynamicFieldsView$ = combineLatest([props.session$, props.fields$, props.activeView$]).pipe(
-    map(([session, fields, activeView]) => {
-      const writable = fields.filter(isWritableField);
-      if (writable.length === 0) return nothing;
-      const d = session.draft;
-
-      let primary = writable;
-      let extra: ProjectFieldRecord[] = [];
-      if (activeView?.visibleFieldIds.length) {
-        const byId = new Map(writable.map((f) => [f.id, f]));
-        const seen = new Set<string>();
-        primary = [];
-        const add = (f: ProjectFieldRecord | undefined) => {
-          if (f && !seen.has(f.id)) {
-            seen.add(f.id);
-            primary.push(f);
-          }
-        };
-        for (const id of activeView.visibleFieldIds) add(byId.get(id));
-        for (const f of writable) if (formatFieldValue(d.fields[f.id])) add(f);
-        extra = writable.filter((f) => !seen.has(f.id));
-      }
-
-      return html`
-        ${primary.map((f) => renderFieldInput(f, d.fields[f.id]))}
-        ${
-          extra.length > 0
-            ? html`
-                <details class="more-fields">
-                  <summary>More fields (${extra.length})</summary>
-                  <div class="more-fields-body">${extra.map((f) => renderFieldInput(f, d.fields[f.id]))}</div>
-                </details>
-              `
-            : nothing
-        }
-      `;
-    }),
-  );
-
-  let mountSeq = 0;
-  function mountEditorIfNeeded(el: Element | undefined): void {
-    const htmlEl = (el as HTMLElement) || null;
-    if (!htmlEl) {
-      mountSeq += 1;
-      editorHandle?.destroy();
-      editorHandle = null;
-      editorMountEl = null;
-      return;
-    }
-    if (editorMountEl === htmlEl && editorHandle) return;
-    editorHandle?.destroy();
-    editorHandle = null;
-    editorMountEl = htmlEl;
-    const seq = ++mountSeq;
-
-    void import("../editor/markdown-editor").then(({ mountMarkdownEditor }) => {
-      if (seq !== mountSeq || editorMountEl !== htmlEl) return;
-      editorHandle = mountMarkdownEditor(htmlEl, {
-        initialValue: currentDraft?.body ?? "",
-        placeholderText: "Description...",
-        searchItems: props.searchFts,
-        mediaResolver: props.mediaResolver,
-        onAttachImage: async (file) => (await props.onAttachImage(file)).filename,
-        onChange: (value) => patchDraft({ body: value }),
+        `,
       });
-    });
-  }
+    }),
+  );
 
-  const syncEditorEffect$ = new Observable<void>(() => {
-    let prevKey = "";
-    const sub = props.session$.subscribe((session) => {
-      currentDraft = session.draft;
-      const key = `${session.mode}:${session.editingLocalId ?? "new"}`;
-      editorHandle?.setValue(session.draft.body);
-      if (key !== prevKey) {
-        prevKey = key;
-        setTimeout(() => titleInputEl?.focus(), 0);
-      }
+  const draftLabels$ = slice(ui.activeFormSession$, (s) => s.draft.labels);
+  const draftFields$ = slice(ui.activeFormSession$, (s) => s.draft.fields);
+  const draftTitle$ = slice(ui.activeFormSession$, (s) => s.draft.title);
+  const draftBody$ = slice(ui.activeFormSession$, (s) => s.draft.body);
+  const formMode$ = slice(ui.activeFormSession$, (s) => s.mode);
+  const sessionKey$ = slice(ui.activeFormSession$, (s) => `${s.mode}:${s.editingLocalId ?? "new"}`);
+
+  const labelsView$ = derive([ws.labels$, ws.labelMap$, draftLabels$], (repoLabels, labelMap, draftLabels) => {
+    const names = [...new Set([...repoLabels.map((l) => l.name), ...draftLabels])];
+    return renderPillPicker({
+      options: names.map((name) => ({ value: name.toLowerCase(), label: name, color: labelColorCss(labelMap.get(name.toLowerCase())?.color), dot: true })),
+      selected: new Set(draftLabels.map((l) => l.toLowerCase())),
+      onToggle: (lower) => toggleLabel(names.find((n) => n.toLowerCase() === lower) ?? lower),
     });
-    return () => {
-      sub.unsubscribe();
-      editorHandle?.destroy();
-      editorHandle = null;
-    };
+  });
+
+  const dynamicFieldsView$ = derive([draftFields$, ws.fields$, ui.activeView$], (draftFields, fields, activeView) => {
+    const { primary, extra } = orderProjectFields(fields, activeView, draftFields);
+    if (primary.length === 0 && extra.length === 0) return nothing;
+    return html`
+      ${primary.map((f) => renderFieldControl(f, draftFields[f.id], (val) => setFieldValue(f.id, val)))}
+      ${
+        extra.length > 0
+          ? html`
+              <details class="more-fields">
+                <summary>More fields (${extra.length})</summary>
+                <div class="more-fields-body">${extra.map((f) => renderFieldControl(f, draftFields[f.id], (val) => setFieldValue(f.id, val)))}</div>
+              </details>
+            `
+          : nothing
+      }
+    `;
+  });
+
+  const focusEffect$ = new Observable<void>(() => {
+    const sub = sessionKey$.subscribe(() => queueMicrotask(() => titleInputEl?.focus()));
+    return () => sub.unsubscribe();
   });
 
   const template = html`
     <div class="detail-form-component">
       <div class="d-head">
-        <strong
-          >${observe(
-            props.session$.pipe(
-              map((s) => (s.mode === "create" ? "New Item" : "Edit Item")),
-              distinctUntilChanged(),
-            ),
-          )}</strong
-        >
-        <button type="button" class="btn btn-invisible btn-sm" @click=${props.onCancel}>Cancel</button>
+        <strong>${observe(formMode$.pipe(map((m) => (m === "create" ? "New Item" : "Edit Item"))))}</strong>
+        <button type="button" class="btn btn-invisible btn-sm" @click=${ui.cancelForm}>Cancel</button>
       </div>
 
       ${observe(dedupView$)}
@@ -320,12 +132,7 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
           id="d-title"
           type="text"
           placeholder="Title..."
-          .value=${observe(
-            props.session$.pipe(
-              map((s) => s.draft.title),
-              distinctUntilChanged(),
-            ),
-          )}
+          .value=${observe(draftTitle$)}
           ${ref((el) => {
             titleInputEl = (el as HTMLInputElement) || null;
           })}
@@ -345,13 +152,23 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
             })}
             @change=${(e: Event) => {
               const file = (e.currentTarget as HTMLInputElement).files?.[0];
-              if (file) void props.onAttachImage(file).then((asset) => editorHandle?.insertSnippet(`\n![screenshot](opfs://${asset.filename})\n`));
+              if (file) void ws.attachImage(file).then((asset) => editorEl?.insertSnippet(`\n![screenshot](opfs://${asset.filename})\n`));
               (e.currentTarget as HTMLInputElement).value = "";
             }}
           />
           <button type="button" class="btn btn-invisible btn-sm" @click=${() => fileInputEl?.click()}>Attach image</button>
         </div>
-        <div ${ref(mountEditorIfNeeded)}></div>
+        <up-markdown-editor
+          placeholder="Description..."
+          .value=${observe(draftBody$)}
+          .searchItems=${ws.searchFts}
+          .mediaResolver=${ws.mediaResolver}
+          .onAttachImage=${async (file: File) => (await ws.attachImage(file)).filename}
+          ${ref((el) => {
+            editorEl = (el as UpMarkdownEditorElement) || null;
+          })}
+          @value-change=${(e: CustomEvent<string>) => patchDraft({ body: e.detail })}
+        ></up-markdown-editor>
       </div>
 
       <div class="form-field">
@@ -377,18 +194,13 @@ export const DetailFormComponent = component((props: DetailFormProps) => {
       ${observe(dynamicFieldsView$)}
 
       <div class="d-foot">
-        <button type="button" class="btn" @click=${props.onOpenPreview}>Preview</button>
-        <button type="button" class="btn btn-primary" @click=${props.onSubmit}>
-          ${observe(
-            props.session$.pipe(
-              map((s) => (s.mode === "create" ? "Create & Sync" : "Save")),
-              distinctUntilChanged(),
-            ),
-          )}
+        <button type="button" class="btn" @click=${() => ui.openDialog("preview")}>Preview</button>
+        <button type="button" class="btn btn-primary" @click=${() => void ui.commitForm()}>
+          ${observe(formMode$.pipe(map((m) => (m === "create" ? "Create & Sync" : "Save"))))}
         </button>
       </div>
     </div>
   `;
 
-  return withEffect(template, syncEditorEffect$);
+  return withEffect(template, focusEffect$);
 });

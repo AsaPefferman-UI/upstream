@@ -1,15 +1,5 @@
-import { BehaviorSubject, Subject } from "rxjs";
-import {
-  ALL_TABLES,
-  type DatabasePort,
-  type DbLockState,
-  type ExecResult,
-  type SqlParam,
-  type SqlStatement,
-  type SqlTx,
-  type StorageBackend,
-  type TableName,
-} from "./port";
+import { BehaviorSubject } from "rxjs";
+import { createSerializedDb, type DatabasePort, type DbLockState, type ExecResult, type SqlParam, type SqlStatement, type StorageBackend } from "./port";
 
 interface WorkerResponse {
   id?: number;
@@ -26,14 +16,12 @@ interface PendingRpc {
 
 export function createWorkerSqliteDb(): DatabasePort {
   const worker = new Worker(new URL("./sqlite.worker.ts", import.meta.url), { type: "module" });
-  const tableChanges$ = new Subject<readonly TableName[]>();
   const lockState$ = new BehaviorSubject<DbLockState>("initializing");
   const storageBackend$ = new BehaviorSubject<StorageBackend>("opfs-sahpool");
   const schemaError$ = new BehaviorSubject<string>("");
 
   let nextId = 1;
   const pending = new Map<number, PendingRpc>();
-  let writeChain = Promise.resolve();
 
   worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
     const msg = event.data;
@@ -50,9 +38,10 @@ export function createWorkerSqliteDb(): DatabasePort {
   };
 
   worker.onerror = (event) => {
-    schemaError$.next(event.message || "SQLite worker crashed");
+    const msg = event.message || "SQLite worker crashed";
+    schemaError$.next(msg);
     lockState$.next("error");
-    const err = new Error(event.message || "SQLite worker crashed");
+    const err = new Error(msg);
     for (const req of pending.values()) req.reject(err);
     pending.clear();
   };
@@ -78,123 +67,61 @@ export function createWorkerSqliteDb(): DatabasePort {
     readyPromise = Promise.resolve();
   }
 
-  async function initWorker(): Promise<void> {
-    try {
-      const res = await rpc<{ locked: boolean; backend?: StorageBackend; schemaError?: string }>({ type: "init" });
-      if (res.locked) {
-        lockState$.next("locked-by-other-tab");
-      } else if (res.schemaError) {
-        if (res.backend) storageBackend$.next(res.backend);
-        schemaError$.next(res.schemaError);
-        lockState$.next("schema-error");
-      } else {
-        markReady(res.backend);
-      }
-    } catch (err) {
+  function applyOpenResult(res: { locked: boolean; backend?: StorageBackend; schemaError?: string }): boolean {
+    if (res.locked) {
+      lockState$.next("locked-by-other-tab");
+      return false;
+    }
+    if (res.schemaError) {
+      if (res.backend) storageBackend$.next(res.backend);
+      schemaError$.next(res.schemaError);
+      lockState$.next("schema-error");
+      return false;
+    }
+    markReady(res.backend);
+    return true;
+  }
+
+  void rpc<{ locked: boolean; backend?: StorageBackend; schemaError?: string }>({ type: "init" })
+    .then(applyOpenResult)
+    .catch((err) => {
       schemaError$.next(err instanceof Error ? err.message : String(err));
       lockState$.next("schema-error");
-    }
-  }
+    });
 
-  void initWorker();
+  return createSerializedDb({
+    lockState$,
+    storageBackend$,
+    schemaError$,
 
-  function serialize<T>(work: () => Promise<T>): Promise<T> {
-    const next = writeChain.then(work, work);
-    writeChain = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  }
-
-  async function ensureReady(): Promise<void> {
-    if (lockState$.value === "ready") return;
-    if (lockState$.value === "schema-error" || lockState$.value === "error") {
-      throw new Error(schemaError$.value || "Local SQLite database unavailable");
-    }
-    await readyPromise;
-  }
-
-  return {
-    tableChanges$: tableChanges$.asObservable(),
-    lockState$: lockState$.asObservable(),
-    storageBackend$: storageBackend$.asObservable(),
-    schemaError$: schemaError$.asObservable(),
-
-    async query<T = Record<string, unknown>>(sql: string, params?: readonly SqlParam[]): Promise<T[]> {
-      await ensureReady();
-      return rpc<T[]>({ type: "query", sql, params });
+    async ensureReady(): Promise<void> {
+      if (lockState$.value === "ready") return;
+      if (lockState$.value === "schema-error" || lockState$.value === "error") {
+        throw new Error(schemaError$.value || "Local SQLite database unavailable");
+      }
+      await readyPromise;
     },
 
-    transaction<T>(tables: readonly TableName[], fn: (tx: SqlTx) => Promise<T>): Promise<T> {
-      return serialize(async () => {
-        await ensureReady();
-        await rpc<ExecResult>({ type: "exec", sql: "BEGIN IMMEDIATE" });
-        try {
-          const tx: SqlTx = {
-            query: <R = Record<string, unknown>>(sql: string, params?: readonly SqlParam[]) => rpc<R[]>({ type: "query", sql, params }),
-            exec: (sql: string, params?: readonly SqlParam[]) => rpc<ExecResult>({ type: "exec", sql, params }),
-          };
-          const result = await fn(tx);
-          await rpc<ExecResult>({ type: "exec", sql: "COMMIT" });
-          if (tables.length > 0) tableChanges$.next([...tables]);
-          return result;
-        } catch (err) {
-          await rpc<ExecResult>({ type: "exec", sql: "ROLLBACK" }).catch(() => undefined);
-          throw err;
-        }
-      });
+    rawQuery: <T>(sql: string, params?: readonly SqlParam[]) => rpc<T[]>({ type: "query", sql, params }),
+    rawExec: (sql: string, params?: readonly SqlParam[]) => rpc<ExecResult>({ type: "exec", sql, params }),
+    rawBatch: (statements: readonly SqlStatement[]) => rpc<null>({ type: "batch", statements }).then(() => undefined),
+    exportBytes: () => rpc<Uint8Array>({ type: "export" }),
+    rawVacuum: () => rpc<null>({ type: "vacuum" }).then(() => undefined),
+
+    async rawReset(): Promise<void> {
+      const res = await rpc<{ backend: StorageBackend }>({ type: "reset" });
+      markReady(res.backend);
     },
 
-    execBatch(tables: readonly TableName[], statements: readonly SqlStatement[]): Promise<void> {
-      return serialize(async () => {
-        await ensureReady();
-        await rpc<null>({ type: "batch", statements });
-        if (tables.length > 0) tableChanges$.next([...tables]);
-      });
-    },
-
-    // Export and Reset bypass ensureReady() so users can always recover from a broken schema!
-    exportBytes(): Promise<Uint8Array> {
-      return rpc<Uint8Array>({ type: "export" });
-    },
-
-    vacuum(): Promise<void> {
-      return serialize(async () => {
-        await ensureReady();
-        await rpc<null>({ type: "vacuum" });
-      });
-    },
-
-    resetDatabase(): Promise<void> {
-      return serialize(async () => {
-        const res = await rpc<{ backend: StorageBackend }>({ type: "reset" });
-        markReady(res.backend);
-        tableChanges$.next([...ALL_TABLES]);
-      });
-    },
-
-    async takeOverLock(): Promise<void> {
+    async takeOverLock(notifyAllTables): Promise<void> {
       lockState$.next("initializing");
       const res = await rpc<{ locked: boolean; backend?: StorageBackend; schemaError?: string }>({ type: "takeover" });
-      if (res.locked) {
-        lockState$.next("locked-by-other-tab");
-      } else if (res.schemaError) {
-        schemaError$.next(res.schemaError);
-        lockState$.next("schema-error");
-      } else {
-        markReady(res.backend);
-        tableChanges$.next([...ALL_TABLES]);
-      }
+      if (applyOpenResult(res)) notifyAllTables();
     },
 
-    async close(): Promise<void> {
+    async rawClose(): Promise<void> {
       await rpc<null>({ type: "close" });
       worker.terminate();
-      tableChanges$.complete();
-      lockState$.complete();
-      storageBackend$.complete();
-      schemaError$.complete();
     },
-  };
+  });
 }

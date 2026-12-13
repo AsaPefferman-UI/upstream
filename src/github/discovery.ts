@@ -1,5 +1,5 @@
 import { githubGraphql } from "./client";
-import { GitHubApiError, type DiscoveredProject, type DiscoveredRepo, type GitHubRateLimit, type WorkspaceDiscovery } from "./types";
+import { GitHubApiError, WRITABLE_REPO_PERMISSIONS, type DiscoveredProject, type DiscoveredRepo, type GitHubRateLimit, type WorkspaceDiscovery } from "./types";
 
 const REPO_FIELDS = `id name nameWithOwner hasIssuesEnabled isArchived viewerPermission`;
 
@@ -57,13 +57,11 @@ interface RawProject {
   repositories: { nodes: Array<RawRepo | null> };
 }
 
-const WRITABLE_PERMS = new Set(["WRITE", "MAINTAIN", "ADMIN"]);
-
 export function toDiscoveredRepo(raw: RawRepo, source?: "linked" | "inferred"): DiscoveredRepo {
   let disabledReason: string | undefined;
   if (raw.isArchived) disabledReason = "archived";
   else if (!raw.hasIssuesEnabled) disabledReason = "issues disabled";
-  else if (!WRITABLE_PERMS.has(raw.viewerPermission)) disabledReason = "read-only";
+  else if (!WRITABLE_REPO_PERMISSIONS.has(raw.viewerPermission)) disabledReason = "read-only";
 
   return {
     id: raw.id,

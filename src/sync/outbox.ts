@@ -1,13 +1,14 @@
 import { syncItemIndexes, updateItemRow } from "../db/item-writer";
-import type { DatabasePort, SqlTx } from "../db/port";
-import { getAllSyncMeta, getItemByLocalId, getLabels, getMediaAssetByFilename, getOutboxJobs, getProjectFields } from "../db/queries";
+import { buildOutboxDeleteStmt, buildOutboxUpdateStmt, execOutboxStmt, getOutboxJobs, hasFollowUpOutboxJob, requeueOrInsertUpdateOutbox } from "../db/outbox";
+import type { DatabasePort } from "../db/port";
+import { getAllSyncMeta, getItemByLocalId, getLabels, getMediaAssetByFilename, getProjectFields } from "../db/queries";
 import { allMergeKeys, extractSnapshot, fieldIdFromKey, type FieldValue, type KnowledgeItem, type MergeableField, type OutboxRecord } from "../domain/item";
+import { threeWayMerge } from "../domain/merge";
 import { extractLocalRefs, extractOpfsMediaFilenames, rewriteLocalRef, rewriteOpfsMediaUrl } from "../domain/text";
 import { buildFieldMutationOps } from "../github/mapper";
 import { GitHubApiError, type GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
 import { encodeUint8ToBase64 } from "../media/resolver";
-import { threeWayMerge } from "./merge";
 
 const BACKOFF_SECONDS = [2, 5, 15, 45];
 
@@ -30,14 +31,6 @@ export interface DrainResult {
 function computeNextRetry(attempts: number, retryAfterSec: number | null): string {
   const baseSec = retryAfterSec ?? BACKOFF_SECONDS[Math.min(attempts, BACKOFF_SECONDS.length - 1)];
   return new Date(Date.now() + baseSec * 1000 + Math.floor(Math.random() * 400)).toISOString();
-}
-
-async function hasFollowUpJob(tx: SqlTx, localId: string, currentJobId: number): Promise<boolean> {
-  const rows = await tx.query<{ id: number }>("SELECT id FROM outbox WHERE entity_local_id = ? AND id != ? AND status = 'queued' LIMIT 1", [
-    localId,
-    currentJobId,
-  ]);
-  return rows.length > 0;
 }
 
 async function resolveAndPersistBody(
@@ -88,7 +81,6 @@ async function propagateResolvedLocalRef(db: DatabasePort, targetLocalId: string
       await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [updatedBody, row.local_id]);
       await syncItemIndexes(tx, row.local_id, updatedBody, fields);
 
-      // Forward #local: ref: referencing item was already pushed to GitHub — enqueue body update
       if (row.issue_id && row.sync_status !== "pending_create") {
         const dirty = [...new Set<MergeableField>([...(JSON.parse(row.dirty_fields_json || "[]") as MergeableField[]), "body"])];
         if (row.sync_status !== "conflict") {
@@ -98,19 +90,7 @@ async function propagateResolvedLocalRef(db: DatabasePort, targetLocalId: string
             row.local_id,
           ]);
         }
-        const existing = await tx.query<{ id: number }>(
-          "SELECT id FROM outbox WHERE entity_local_id = ? AND op_type = 'UPDATE_ITEM' AND status = 'queued' ORDER BY id DESC LIMIT 1",
-          [row.local_id],
-        );
-        if (existing[0]) {
-          await tx.exec("UPDATE outbox SET payload_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify({ dirtyFields: dirty }), now, existing[0].id]);
-        } else {
-          await tx.exec(
-            `INSERT INTO outbox (op_type, entity_local_id, depends_on_id, step, checkpoint_json, payload_json, status, attempts, next_retry_at, last_error, created_at, updated_at)
-             VALUES ('UPDATE_ITEM', ?, NULL, 'INIT', '{}', ?, 'queued', 0, NULL, '', ?, ?)`,
-            [row.local_id, JSON.stringify({ dirtyFields: dirty }), now, now],
-          );
-        }
+        await requeueOrInsertUpdateOutbox(tx, row.local_id, dirty, now);
       }
     }
   });
@@ -139,28 +119,20 @@ async function uploadSingleMediaAsset(
     message: `Add media asset ${asset.filename}`,
   });
 
-  await db.transaction(["media_assets", "items", "outbox"], async (tx) => {
+  await db.transaction(["media_assets", "items", "item_links", "item_urls", "outbox"], async (tx) => {
     await tx.exec("UPDATE media_assets SET remote_url = ?, upload_state = 'uploaded' WHERE asset_id = ?", [remoteUrl, asset.assetId]);
-    const rows = await tx.query<{ local_id: string; body: string }>("SELECT local_id, body FROM items WHERE body LIKE ?", [`%opfs://${asset.filename}%`]);
+    const rows = await tx.query<{ local_id: string; body: string; fields_json: string }>("SELECT local_id, body, fields_json FROM items WHERE body LIKE ?", [
+      `%opfs://${asset.filename}%`,
+    ]);
     for (const row of rows) {
-      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [rewriteOpfsMediaUrl(row.body, asset.filename, remoteUrl), row.local_id]);
+      const nextBody = rewriteOpfsMediaUrl(row.body, asset.filename, remoteUrl);
+      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [nextBody, row.local_id]);
+      await syncItemIndexes(tx, row.local_id, nextBody, JSON.parse(row.fields_json || "{}") as Record<string, FieldValue>);
     }
-    await tx.exec("DELETE FROM outbox WHERE op_type = 'UPLOAD_MEDIA' AND entity_local_id = ?", [asset.assetId]);
+    await execOutboxStmt(tx, buildOutboxDeleteStmt({ entityLocalId: asset.assetId, opType: "UPLOAD_MEDIA" }));
   });
 
   return remoteUrl;
-}
-
-async function saveCheckpoint(db: DatabasePort, jobId: number, step: string, checkpoint: Record<string, unknown>): Promise<void> {
-  await db.execBatch(
-    ["outbox"],
-    [
-      {
-        sql: "UPDATE outbox SET step = ?, checkpoint_json = ?, updated_at = ? WHERE id = ?",
-        params: [step, JSON.stringify(checkpoint), new Date().toISOString(), jobId],
-      },
-    ],
-  );
 }
 
 async function resolveLabelIds(db: DatabasePort, labelNames: readonly string[]): Promise<string[]> {
@@ -190,7 +162,7 @@ async function executeCreateLabel(db: DatabasePort, github: GitHubGateway, job: 
        ON CONFLICT(name) DO UPDATE SET id = excluded.id, color = excluded.color, description = excluded.description`,
       [created.id, created.name, created.color, created.description],
     );
-    await tx.exec("DELETE FROM outbox WHERE id = ?", [job.id]);
+    await execOutboxStmt(tx, buildOutboxDeleteStmt({ id: job.id }));
   });
 
   return `Created label "${created.name}"`;
@@ -205,7 +177,7 @@ async function executeCreateItem(
 ): Promise<string> {
   const item = await getItemByLocalId(db, job.entityLocalId);
   if (!item) {
-    await db.execBatch(["outbox"], [{ sql: "DELETE FROM outbox WHERE id = ?", params: [job.id] }]);
+    await execOutboxStmt(db, buildOutboxDeleteStmt({ id: job.id }));
     return "Skipped removed draft";
   }
 
@@ -219,7 +191,7 @@ async function executeCreateItem(
   if (step === "INIT") {
     body = await resolveAndPersistBody(db, github, mediaStore, defaultBranch, item);
     step = "MEDIA_READY";
-    await saveCheckpoint(db, job.id, step, checkpoint);
+    await execOutboxStmt(db, buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }));
   }
 
   if (step === "MEDIA_READY") {
@@ -234,7 +206,7 @@ async function executeCreateItem(
 
     if (!issueId) {
       checkpoint.createAttempted = true;
-      await saveCheckpoint(db, job.id, step, checkpoint);
+      await execOutboxStmt(db, buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }));
       const created = await github.createIssue({ repositoryId: repoId, title: item.title, body, labelIds: await resolveLabelIds(db, item.labels) });
       ({ issueId, issueNumber, url } = created);
       if (item.state === "CLOSED") await github.updateIssue({ id: issueId, state: "CLOSED" });
@@ -242,15 +214,13 @@ async function executeCreateItem(
 
     Object.assign(checkpoint, { issueId, issueNumber, url });
     step = "ISSUE_CREATED";
-    await db.transaction(["items", "outbox"], async (tx) => {
-      await tx.exec("UPDATE items SET issue_id = ?, issue_number = ?, url = ? WHERE local_id = ?", [issueId!, issueNumber!, url!, item.localId]);
-      await tx.exec("UPDATE outbox SET step = ?, checkpoint_json = ?, updated_at = ? WHERE id = ?", [
-        step,
-        JSON.stringify(checkpoint),
-        new Date().toISOString(),
-        job.id,
-      ]);
-    });
+    await db.execBatch(
+      ["items", "outbox"],
+      [
+        { sql: "UPDATE items SET issue_id = ?, issue_number = ?, url = ? WHERE local_id = ?", params: [issueId!, issueNumber!, url!, item.localId] },
+        buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }),
+      ],
+    );
     if (issueNumber != null) await propagateResolvedLocalRef(db, item.localId, issueNumber);
   }
 
@@ -273,19 +243,16 @@ async function executeCreateItem(
     }
     Object.assign(checkpoint, { projectItemId: attached.projectItemId, fullDatabaseId: attached.fullDatabaseId, updatedAt });
     step = "ITEM_ATTACHED";
-    await db.transaction(["items", "outbox"], async (tx) => {
-      await tx.exec("UPDATE items SET project_item_id = ?, full_database_id = ? WHERE local_id = ?", [
-        attached.projectItemId,
-        attached.fullDatabaseId,
-        item.localId,
-      ]);
-      await tx.exec("UPDATE outbox SET step = ?, checkpoint_json = ?, updated_at = ? WHERE id = ?", [
-        step,
-        JSON.stringify(checkpoint),
-        new Date().toISOString(),
-        job.id,
-      ]);
-    });
+    await db.execBatch(
+      ["items", "outbox"],
+      [
+        {
+          sql: "UPDATE items SET project_item_id = ?, full_database_id = ? WHERE local_id = ?",
+          params: [attached.projectItemId, attached.fullDatabaseId, item.localId],
+        },
+        buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }),
+      ],
+    );
   }
 
   const projectItemId = checkpoint.projectItemId as string;
@@ -297,7 +264,7 @@ async function executeCreateItem(
   if (fieldOps.length > 0) updatedAt = (await github.batchUpdateItemFields(projectId, projectItemId, fieldOps)).updatedAt;
 
   await db.transaction(["items", "outbox"], async (tx) => {
-    const follow = (await hasFollowUpJob(tx, item.localId, job.id)) ? 1 : 0;
+    const follow = (await hasFollowUpOutboxJob(tx, item.localId, job.id)) ? 1 : 0;
     await tx.exec(
       `UPDATE items SET
         remote_updated_at = ?, base_snapshot_json = ?,
@@ -306,7 +273,7 @@ async function executeCreateItem(
        WHERE local_id = ?`,
       [updatedAt, JSON.stringify(snapshot), follow, follow, item.localId],
     );
-    await tx.exec("DELETE FROM outbox WHERE id = ?", [job.id]);
+    await execOutboxStmt(tx, buildOutboxDeleteStmt({ id: job.id }));
   });
 
   return `Created #${checkpoint.issueNumber} "${snapshot.title}"`;
@@ -322,7 +289,7 @@ async function executeUpdateItem(
 ): Promise<{ status: "done" | "conflict"; summary: string }> {
   const item = await getItemByLocalId(db, job.entityLocalId);
   if (!item || !item.projectItemId) {
-    await db.execBatch(["outbox"], [{ sql: "DELETE FROM outbox WHERE id = ?", params: [job.id] }]);
+    await execOutboxStmt(db, buildOutboxDeleteStmt({ id: job.id }));
     return { status: "done", summary: "Skipped orphaned update" };
   }
 
@@ -348,7 +315,7 @@ async function executeUpdateItem(
         syncStatus: "conflict",
         syncError: "",
       });
-      await tx.exec("UPDATE outbox SET status = 'blocked_conflict', updated_at = ? WHERE id = ?", [new Date().toISOString(), job.id]);
+      await execOutboxStmt(tx, buildOutboxUpdateStmt({ id: job.id }, { status: "blocked_conflict" }));
     });
     const names = merge.conflicts.map((c) => {
       const fid = fieldIdFromKey(c.field);
@@ -382,7 +349,7 @@ async function executeUpdateItem(
   }
 
   await db.transaction(["items", "item_links", "item_urls", "outbox"], async (tx) => {
-    const follow = await hasFollowUpJob(tx, item.localId, job.id);
+    const follow = await hasFollowUpOutboxJob(tx, item.localId, job.id);
     await updateItemRow(tx, item.localId, merged, {
       remoteUpdatedAt: latestUpdatedAt,
       baseSnapshot: merged,
@@ -391,7 +358,7 @@ async function executeUpdateItem(
       syncStatus: follow ? "pending_update" : "synced",
       syncError: "",
     });
-    await tx.exec("DELETE FROM outbox WHERE id = ?", [job.id]);
+    await execOutboxStmt(tx, buildOutboxDeleteStmt({ id: job.id }));
   });
 
   return { status: "done", summary: `Updated #${item.issueNumber ?? item.localId} "${merged.title}"` };
@@ -404,7 +371,7 @@ export async function drainOutbox(db: DatabasePort, github: GitHubGateway, media
   let pausedOffline = false;
   let earliestRetryAt: string | null = null;
 
-  await db.execBatch(["outbox"], [{ sql: "UPDATE outbox SET status = 'queued' WHERE status = 'in_flight'" }]);
+  await execOutboxStmt(db, buildOutboxUpdateStmt({ allInFlight: true }, { status: "queued" }));
   const meta = await getAllSyncMeta(db);
 
   while (true) {
@@ -425,7 +392,7 @@ export async function drainOutbox(db: DatabasePort, github: GitHubGateway, media
     }
     if (!ready) break;
 
-    await db.execBatch(["outbox"], [{ sql: "UPDATE outbox SET status = 'in_flight', updated_at = ? WHERE id = ?", params: [nowIso, ready.id] }]);
+    await execOutboxStmt(db, buildOutboxUpdateStmt({ id: ready.id }, { status: "in_flight" }, nowIso));
 
     try {
       if (ready.opType === "CREATE_LABEL") {
@@ -456,10 +423,7 @@ export async function drainOutbox(db: DatabasePort, github: GitHubGateway, media
       const errMsg = err instanceof Error ? err.message : String(err);
 
       if (isNetworkDown) {
-        await db.execBatch(
-          ["outbox"],
-          [{ sql: "UPDATE outbox SET status = 'queued', updated_at = ? WHERE id = ?", params: [new Date().toISOString(), ready.id] }],
-        );
+        await execOutboxStmt(db, buildOutboxUpdateStmt({ id: ready.id }, { status: "queued" }));
         pausedOffline = true;
         hooks.onOfflineDetected?.();
         break;
@@ -467,14 +431,9 @@ export async function drainOutbox(db: DatabasePort, github: GitHubGateway, media
 
       if (apiErr?.transient) {
         const retryAt = computeNextRetry(ready.attempts, apiErr.retryAfterSec ?? null);
-        await db.execBatch(
-          ["outbox"],
-          [
-            {
-              sql: "UPDATE outbox SET status = 'queued', attempts = attempts + 1, next_retry_at = ?, last_error = ?, updated_at = ? WHERE id = ?",
-              params: [retryAt, errMsg, new Date().toISOString(), ready.id],
-            },
-          ],
+        await execOutboxStmt(
+          db,
+          buildOutboxUpdateStmt({ id: ready.id }, { status: "queued", incrementAttempts: true, nextRetryAt: retryAt, lastError: errMsg }),
         );
         if (!earliestRetryAt || retryAt < earliestRetryAt) earliestRetryAt = retryAt;
         break;
@@ -482,11 +441,7 @@ export async function drainOutbox(db: DatabasePort, github: GitHubGateway, media
 
       failed += 1;
       await db.transaction(["outbox", "items", "media_assets"], async (tx) => {
-        await tx.exec("UPDATE outbox SET status = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ? WHERE id = ?", [
-          errMsg,
-          new Date().toISOString(),
-          ready.id,
-        ]);
+        await execOutboxStmt(tx, buildOutboxUpdateStmt({ id: ready.id }, { status: "failed", incrementAttempts: true, lastError: errMsg }));
         if (ready.opType === "CREATE_ITEM" || ready.opType === "UPDATE_ITEM") {
           await tx.exec("UPDATE items SET sync_status = 'error', sync_error = ? WHERE local_id = ?", [errMsg, ready.entityLocalId]);
         } else if (ready.opType === "UPLOAD_MEDIA") {

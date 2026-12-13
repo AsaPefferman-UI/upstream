@@ -1,0 +1,300 @@
+import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, Observable, Subject } from "rxjs";
+import {
+  extractSnapshot,
+  fieldKey,
+  type ItemDraft,
+  type KnowledgeItem,
+  type KnowledgeItemSummary,
+  type LabelRecord,
+  type ProjectFieldRecord,
+  type ProjectViewRecord,
+} from "../domain/item";
+import {
+  createDraftFromContext,
+  findPrimarySelectField,
+  getViewVisibleFields,
+  matchesViewFilter,
+  nextSortState,
+  sortItems,
+  type SortDir,
+  type SortKey,
+  type SortState,
+} from "../domain/view-filter";
+import { derive, slice } from "../ui-kit";
+import { loadColorMode, saveColorMode, type ColorMode } from "./config";
+import type { WorkspaceStore } from "./workspace-store";
+
+const INITIAL_LIMIT = 60;
+const PAGE_INCREMENT = 60;
+
+export type DialogName = "sync" | "settings" | "preview" | null;
+
+export interface DetailFormSession {
+  mode: "create" | "edit";
+  editingLocalId: string | null;
+  draft: ItemDraft;
+}
+
+export type DetailPaneState =
+  | { mode: "closed"; userClosed: boolean }
+  | { mode: "read"; localId: string }
+  | { mode: "create"; draft: ItemDraft }
+  | { mode: "edit"; localId: string; draft: ItemDraft };
+
+export type UiStore = ReturnType<typeof createUiStore>;
+
+export function createUiStore(workspace: WorkspaceStore) {
+  const initialMode = loadColorMode();
+  if (typeof document !== "undefined") document.documentElement.dataset.colorMode = initialMode;
+
+  const colorMode$ = new BehaviorSubject<ColorMode>(initialMode);
+  const activeViewId$ = new BehaviorSubject<string>("ALL");
+  const primaryFilterValue$ = new BehaviorSubject<string>("ALL");
+  const sort$ = new BehaviorSubject<SortState | null>(null);
+  const rowLimit$ = new BehaviorSubject<number>(INITIAL_LIMIT);
+  const detailPane$ = new BehaviorSubject<DetailPaneState>({ mode: "closed", userClosed: false });
+  const activeDialog$ = new BehaviorSubject<DialogName>(null);
+  const focusOmnibox$ = new Subject<void>();
+
+  let latestVisible: KnowledgeItemSummary[] = [];
+  let latestActiveView: ProjectViewRecord | null = null;
+  let latestFields: ProjectFieldRecord[] = [];
+  let latestLabels: LabelRecord[] = [];
+
+  const activeView$ = derive([workspace.views$, activeViewId$], (views, id) => (id === "ALL" ? null : (views.find((v) => v.id === id) ?? null)));
+  const primaryField$ = slice(workspace.fields$, findPrimarySelectField);
+
+  const viewCounts$ = derive([workspace.allItems$, workspace.views$, workspace.fields$], (items, views, fields) => {
+    const counts: Record<string, number> = { ALL: items.length };
+    for (const v of views) counts[v.id] = items.reduce((acc, it) => (matchesViewFilter(it, v.filter, fields) ? acc + 1 : acc), 0);
+    return counts;
+  });
+
+  const tableColumns$ = derive([activeView$, workspace.fields$], (view, fields) => getViewVisibleFields(view, fields).slice(0, 3));
+
+  const activeSort$ = derive([sort$, tableColumns$], (sort, cols) =>
+    sort && (!sort.key.startsWith("field:") || cols.some((c) => fieldKey(c.id) === sort.key)) ? sort : null,
+  );
+
+  const sortedItems$ = derive(
+    [workspace.allItems$, activeView$, workspace.fields$, primaryField$, primaryFilterValue$, activeSort$],
+    (allItems, view, fields, primaryField, primaryVal, sort) => {
+      const filtered = allItems.filter((it) => {
+        if (view && !matchesViewFilter(it, view.filter, fields)) return false;
+        if (primaryField && primaryVal !== "ALL") {
+          const val = it.fields[primaryField.id];
+          if (typeof val !== "string" || val.toLowerCase() !== primaryVal.toLowerCase()) return false;
+        }
+        return true;
+      });
+      return sortItems(filtered, sort, fields);
+    },
+  );
+
+  const list$ = derive([sortedItems$, rowLimit$], (items, limit) => ({ items: items.slice(0, limit), totalCount: items.length }));
+  const isDetailOpen$ = slice(detailPane$, (p) => p.mode !== "closed");
+  const isDetailReadMode$ = slice(detailPane$, (p) => p.mode === "read" || p.mode === "closed");
+  const selectedLocalId$ = slice(detailPane$, (p) => (p.mode === "read" || p.mode === "edit" ? p.localId : null));
+  const formSession$ = slice(detailPane$, (p): DetailFormSession | null =>
+    p.mode === "create"
+      ? { mode: "create", editingLocalId: null, draft: p.draft }
+      : p.mode === "edit"
+        ? { mode: "edit", editingLocalId: p.localId, draft: p.draft }
+        : null,
+  );
+  const activeFormSession$ = formSession$.pipe(filter((s): s is DetailFormSession => s !== null));
+  const selectedItem$ = workspace.watchItem$(selectedLocalId$);
+  const backlinks$ = workspace.watchBacklinks$(selectedItem$);
+
+  function selectItem(localId: string, resetFilters = false): void {
+    if (resetFilters) {
+      activeViewId$.next("ALL");
+      primaryFilterValue$.next("ALL");
+    }
+    detailPane$.next({ mode: "read", localId });
+  }
+
+  function closeDetail(): void {
+    detailPane$.next({ mode: "closed", userClosed: true });
+  }
+
+  function cancelForm(): void {
+    const cur = detailPane$.value;
+    if (cur.mode === "edit") detailPane$.next({ mode: "read", localId: cur.localId });
+    else if (cur.mode === "create") {
+      const firstId = latestVisible[0]?.localId;
+      detailPane$.next(firstId ? { mode: "read", localId: firstId } : { mode: "closed", userClosed: false });
+    }
+  }
+
+  async function commitForm(): Promise<void> {
+    const cur = detailPane$.value;
+    if (cur.mode === "create") selectItem((await workspace.createItem(cur.draft)).localId);
+    else if (cur.mode === "edit") {
+      await workspace.updateItem(cur.localId, cur.draft);
+      selectItem(cur.localId);
+    }
+  }
+
+  function stepSelection(delta: 1 | -1): void {
+    if (!latestVisible.length) return;
+    const cur = detailPane$.value;
+    const curId = cur.mode === "read" || cur.mode === "edit" ? cur.localId : null;
+    const idx = curId ? latestVisible.findIndex((r) => r.localId === curId) : -1;
+    selectItem(latestVisible[idx < 0 ? 0 : (idx + delta + latestVisible.length) % latestVisible.length].localId);
+  }
+
+  const lifecycleEffect$ = new Observable<void>(() => {
+    const listSub = list$.subscribe(({ items }) => {
+      latestVisible = items;
+      const cur = detailPane$.value;
+      if (cur.mode === "closed" && !cur.userClosed && items.length > 0) detailPane$.next({ mode: "read", localId: items[0].localId });
+    });
+
+    const ctxSub = combineLatest([activeView$, workspace.fields$, workspace.labels$]).subscribe(([v, f, l]) => {
+      latestActiveView = v;
+      latestFields = f;
+      latestLabels = l;
+    });
+
+    const fieldResetSub = primaryField$
+      .pipe(
+        map((f) => f?.id ?? ""),
+        distinctUntilChanged(),
+      )
+      .subscribe(() => primaryFilterValue$.next("ALL"));
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        focusOmnibox$.next();
+        return;
+      }
+      const pane = detailPane$.value;
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && (pane.mode === "create" || pane.mode === "edit")) {
+        e.preventDefault();
+        void commitForm();
+        return;
+      }
+
+      const active = document.activeElement as HTMLElement | null;
+      const inField = !active || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable || Boolean(active.closest(".cm-editor"));
+
+      if (e.key === "Escape") {
+        if (e.defaultPrevented || activeDialog$.value !== null) return;
+        if (pane.mode === "create" || pane.mode === "edit") cancelForm();
+        else if (!inField && pane.mode === "read") closeDetail();
+        return;
+      }
+
+      if (inField || !latestVisible.length || activeDialog$.value !== null) return;
+      if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
+        e.preventDefault();
+        stepSelection(e.key === "ArrowDown" || e.key === "j" ? 1 : -1);
+      }
+    };
+
+    if (typeof document !== "undefined") document.addEventListener("keydown", onKeyDown);
+    return () => {
+      listSub.unsubscribe();
+      ctxSub.unsubscribe();
+      fieldResetSub.unsubscribe();
+      if (typeof document !== "undefined") document.removeEventListener("keydown", onKeyDown);
+    };
+  });
+
+  return {
+    colorMode$: colorMode$.asObservable(),
+    activeViewId$: activeViewId$.asObservable(),
+    primaryFilterValue$: primaryFilterValue$.asObservable(),
+    activeView$,
+    primaryField$,
+    viewCounts$,
+    tableColumns$,
+    activeSort$,
+    list$,
+    detailPane$: detailPane$.asObservable(),
+    isDetailOpen$,
+    isDetailReadMode$,
+    selectedLocalId$,
+    selectedItem$,
+    backlinks$,
+    formSession$,
+    activeFormSession$,
+    activeDialog$: activeDialog$.asObservable(),
+    focusOmnibox$: focusOmnibox$.asObservable(),
+    lifecycleEffect$,
+
+    toggleColorMode() {
+      const next: ColorMode = colorMode$.value === "dark" ? "light" : "dark";
+      saveColorMode(next);
+      colorMode$.next(next);
+    },
+
+    selectView(viewId: string) {
+      activeViewId$.next(viewId);
+      rowLimit$.next(INITIAL_LIMIT);
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches) closeDetail();
+    },
+
+    selectPrimaryFilter(val: string) {
+      primaryFilterValue$.next(val);
+      rowLimit$.next(INITIAL_LIMIT);
+    },
+
+    toggleSort(key: SortKey, defaultDir: SortDir) {
+      sort$.next(nextSortState(sort$.value, key, defaultDir));
+      rowLimit$.next(INITIAL_LIMIT);
+    },
+
+    loadMore() {
+      rowLimit$.next(rowLimit$.value + PAGE_INCREMENT);
+    },
+
+    selectItem,
+    closeDetail,
+    stepSelection,
+
+    startCreate(rawQuery: string) {
+      detailPane$.next({ mode: "create", draft: createDraftFromContext(rawQuery, latestActiveView, latestFields, latestLabels) });
+    },
+
+    startEdit(item: KnowledgeItem) {
+      detailPane$.next({ mode: "edit", localId: item.localId, draft: extractSnapshot(item) });
+    },
+
+    updateDraft(updater: (prev: ItemDraft) => ItemDraft) {
+      const cur = detailPane$.value;
+      if (cur.mode === "create" || cur.mode === "edit") detailPane$.next({ ...cur, draft: updater(cur.draft) });
+    },
+
+    cancelForm,
+    commitForm,
+
+    async jumpIssueNumber(num: number) {
+      const found = await workspace.getItemByNumber(num);
+      if (found) selectItem(found.localId, true);
+    },
+
+    async revertItem(localId: string) {
+      const res = await workspace.revertItem(localId);
+      const cur = detailPane$.value;
+      if (!res && cur.mode === "read" && cur.localId === localId) {
+        const next = latestVisible.find((r) => r.localId !== localId);
+        detailPane$.next(next ? { mode: "read", localId: next.localId } : { mode: "closed", userClosed: false });
+      }
+    },
+
+    openDialog(dialog: Exclude<DialogName, null>) {
+      activeDialog$.next(dialog);
+    },
+
+    closeDialog() {
+      activeDialog$.next(null);
+    },
+
+    requestFocusOmnibox() {
+      focusOmnibox$.next();
+    },
+  };
+}

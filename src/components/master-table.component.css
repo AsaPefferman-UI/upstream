@@ -1,5 +1,6 @@
 .master-table-component {
-  flex: 0 1 var(--master-basis);
+  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -265,11 +266,6 @@
 
 @media (max-width: 768px) {
   .master-table-component {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    width: 100%;
-
     & thead th.col-num {
       padding-left: var(--s3);
     }

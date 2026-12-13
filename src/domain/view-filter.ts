@@ -1,6 +1,6 @@
 import {
   flattenFieldsText,
-  isWritableField,
+  orderProjectFields,
   type FieldValue,
   type ItemDraft,
   type KnowledgeItem,
@@ -134,11 +134,7 @@ export function findPrimarySelectField(fields: readonly ProjectFieldRecord[]): P
 }
 
 export function getViewVisibleFields(view: ProjectViewRecord | null, fields: readonly ProjectFieldRecord[]): ProjectFieldRecord[] {
-  const writable = fields.filter(isWritableField);
-  if (!view?.visibleFieldIds.length) return writable;
-  const byId = new Map(writable.map((f) => [f.id, f]));
-  const ordered = view.visibleFieldIds.map((id) => byId.get(id)).filter((f): f is ProjectFieldRecord => Boolean(f));
-  return ordered.length > 0 ? ordered : writable;
+  return orderProjectFields(fields, view).primary;
 }
 
 export function createDraftFromContext(

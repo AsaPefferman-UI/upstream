@@ -1,4 +1,4 @@
-import { allMergeKeys, extractSnapshot, getSnapshotValue, isSameValue, setSnapshotValue, type ItemSnapshot, type MergeableField } from "../domain/item";
+import { allMergeKeys, extractSnapshot, getSnapshotValue, isSameValue, setSnapshotValue, type ItemSnapshot, type MergeableField } from "./item";
 
 export interface FieldConflict {
   field: MergeableField;

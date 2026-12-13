@@ -173,4 +173,23 @@ describe("Domain & SQLite Local Layer", () => {
     const afterReset = await db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items");
     expect(afterReset[0].c).toBe(0);
   });
+
+  it("gates standalone reads behind active write transactions so uncommitted rows never leak", async () => {
+    db = createNodeSqliteDb();
+    let releaseTx!: () => void;
+    const txGate = new Promise<void>((r) => {
+      releaseTx = r;
+    });
+
+    const txPromise = db.transaction(["sync_meta"], async (tx) => {
+      await tx.exec("INSERT INTO sync_meta (key, value) VALUES ('k', 'uncommitted')");
+      await txGate;
+      throw new Error("force rollback");
+    });
+
+    const readPromise = db.query<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'k'");
+    releaseTx();
+    await expect(txPromise).rejects.toThrow("force rollback");
+    expect(await readPromise).toEqual([]);
+  });
 });

@@ -1,10 +1,11 @@
-import { insertItemRow, updateItemRow } from "../db/item-writer";
+import { buildInsertItemStmts, buildUpdateItemStmts } from "../db/item-writer";
 import { setSyncMeta } from "../db/mutations";
-import type { DatabasePort } from "../db/port";
+import { buildOutboxDeleteStmt, buildOutboxUpdateStmt } from "../db/outbox";
+import type { DatabasePort, SqlParam, SqlStatement, TableName } from "../db/port";
 import { hydrateItem, type RawItemRow } from "../db/queries";
-import { extractSnapshot } from "../domain/item";
+import { extractSnapshot, isSameSnapshot, type KnowledgeItem } from "../domain/item";
+import { threeWayMerge } from "../domain/merge";
 import type { BootstrapData, GitHubGateway, RemoteMappedItem } from "../github/types";
-import { threeWayMerge } from "./merge";
 
 export interface PullProgress {
   fetchedCount: number;
@@ -34,67 +35,68 @@ export function formatWarmDeltaQuery(lastSyncIso: string, now = new Date()): str
 export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Promise<BootstrapData> {
   const boot = await github.bootstrap();
   const now = new Date().toISOString();
+  const localLabels = boot.repository ? await db.query<{ id: string; name: string }>("SELECT id, name FROM labels WHERE id LIKE 'local:label:%'") : [];
+  const localByLower = new Map<string, string[]>();
+  for (const l of localLabels) {
+    const key = l.name.toLowerCase();
+    const list = localByLower.get(key) ?? [];
+    list.push(l.id);
+    localByLower.set(key, list);
+  }
 
-  await db.transaction(["sync_meta", "labels", "project_fields", "project_views", "outbox"], async (tx) => {
-    const meta: Record<string, string> = {
-      owner: github.config.owner,
-      repo: github.config.repo,
-      project_number: String(github.config.projectNumber),
-      last_schema_sync_at: now,
-    };
+  const stmts: SqlStatement[] = [];
+  const meta: Record<string, string> = {
+    owner: github.config.owner,
+    repo: github.config.repo,
+    project_number: String(github.config.projectNumber),
+    last_schema_sync_at: now,
+  };
 
-    if (boot.repository) {
-      meta.repo_id = boot.repository.id;
-      meta.default_branch = boot.repository.defaultBranch;
-      await tx.exec("DELETE FROM labels WHERE id NOT LIKE 'local:label:%'");
-      for (const l of boot.repository.labels) {
-        const matchedLocal = await tx.query<{ id: string }>("SELECT id FROM labels WHERE lower(name) = lower(?) AND id LIKE 'local:label:%'", [l.name]);
-        for (const m of matchedLocal) {
-          await tx.exec("DELETE FROM labels WHERE id = ?", [m.id]);
-          await tx.exec("DELETE FROM outbox WHERE op_type = 'CREATE_LABEL' AND entity_local_id = ?", [m.id]);
-        }
-        await tx.exec(
-          `INSERT INTO labels (id, name, color, description) VALUES (?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, description = excluded.description`,
-          [l.id, l.name, l.color, l.description],
-        );
+  if (boot.repository) {
+    meta.repo_id = boot.repository.id;
+    meta.default_branch = boot.repository.defaultBranch;
+    stmts.push({ sql: "DELETE FROM labels WHERE id NOT LIKE 'local:label:%'" });
+    for (const l of boot.repository.labels) {
+      for (const localId of localByLower.get(l.name.toLowerCase()) ?? []) {
+        stmts.push({ sql: "DELETE FROM labels WHERE id = ?", params: [localId] });
+        stmts.push(buildOutboxDeleteStmt({ entityLocalId: localId, opType: "CREATE_LABEL" }));
       }
+      stmts.push({
+        sql: `INSERT INTO labels (id, name, color, description) VALUES (?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET name = excluded.name, color = excluded.color, description = excluded.description`,
+        params: [l.id, l.name, l.color, l.description],
+      });
+    }
+  }
+
+  if (boot.project) {
+    meta.project_id = boot.project.id;
+    meta.project_url = boot.project.url;
+    meta.project_title = boot.project.title;
+    meta.remote_total_count = String(boot.project.totalItems);
+
+    stmts.push({ sql: "DELETE FROM project_fields" });
+    for (const f of boot.project.fields) {
+      stmts.push({
+        sql: "INSERT INTO project_fields (id, name, data_type, options_json) VALUES (?, ?, ?, ?)",
+        params: [f.id, f.name, f.dataType, JSON.stringify(f.options)],
+      });
     }
 
-    if (boot.project) {
-      meta.project_id = boot.project.id;
-      meta.project_url = boot.project.url;
-      meta.project_title = boot.project.title;
-      meta.remote_total_count = String(boot.project.totalItems);
-
-      await tx.exec("DELETE FROM project_fields");
-      for (const f of boot.project.fields) {
-        await tx.exec("INSERT INTO project_fields (id, name, data_type, options_json) VALUES (?, ?, ?, ?)", [
-          f.id,
-          f.name,
-          f.dataType,
-          JSON.stringify(f.options),
-        ]);
-      }
-
-      await tx.exec("DELETE FROM project_views");
-      for (const v of boot.project.views) {
-        await tx.exec("INSERT INTO project_views (id, number, name, layout, filter, visible_field_ids_json) VALUES (?, ?, ?, ?, ?, ?)", [
-          v.id,
-          v.number,
-          v.name,
-          v.layout,
-          v.filter,
-          JSON.stringify(v.visibleFieldIds),
-        ]);
-      }
+    stmts.push({ sql: "DELETE FROM project_views" });
+    for (const v of boot.project.views) {
+      stmts.push({
+        sql: "INSERT INTO project_views (id, number, name, layout, filter, visible_field_ids_json) VALUES (?, ?, ?, ?, ?, ?)",
+        params: [v.id, v.number, v.name, v.layout, v.filter, JSON.stringify(v.visibleFieldIds)],
+      });
     }
+  }
 
-    for (const [k, v] of Object.entries(meta)) {
-      await tx.exec("INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [k, v]);
-    }
-  });
+  for (const [k, v] of Object.entries(meta)) {
+    stmts.push({ sql: "INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params: [k, v] });
+  }
 
+  await db.execBatch(["sync_meta", "labels", "project_fields", "project_views", "outbox"], stmts);
   return boot;
 }
 
@@ -104,87 +106,118 @@ export async function applyRemoteItemsBatch(
 ): Promise<{ added: number; updated: number; conflicts: number }> {
   if (remoteItems.length === 0) return { added: 0, updated: 0, conflicts: 0 };
   const now = new Date().toISOString();
+
+  // Single batched lookup eliminates N per-item worker roundtrips
+  const projectItemIds = [...new Set(remoteItems.map((r) => r.projectItemId))];
+  const issueIds = [...new Set(remoteItems.map((r) => r.issueId).filter((id): id is string => Boolean(id)))];
+  const whereParts: string[] = [];
+  const queryParams: SqlParam[] = [];
+  if (projectItemIds.length > 0) {
+    whereParts.push(`project_item_id IN (${projectItemIds.map(() => "?").join(", ")})`);
+    queryParams.push(...projectItemIds);
+  }
+  if (issueIds.length > 0) {
+    whereParts.push(`issue_id IN (${issueIds.map(() => "?").join(", ")})`);
+    queryParams.push(...issueIds);
+  }
+
+  const existingRows = whereParts.length > 0 ? await db.query<RawItemRow>(`SELECT * FROM items WHERE ${whereParts.join(" OR ")}`, queryParams) : [];
+  const byProjectItemId = new Map<string, KnowledgeItem>();
+  const byIssueId = new Map<string, KnowledgeItem>();
+  for (const row of existingRows) {
+    const item = hydrateItem(row);
+    if (item.projectItemId) byProjectItemId.set(item.projectItemId, item);
+    if (item.issueId) byIssueId.set(item.issueId, item);
+  }
+
+  const stmts: SqlStatement[] = [];
   let added = 0;
   let updated = 0;
   let conflicts = 0;
+  let touchedOutbox = false;
 
-  await db.transaction(["items", "item_links", "item_urls", "outbox"], async (tx) => {
-    for (const remote of remoteItems) {
-      const existingRows = await tx.query<RawItemRow>("SELECT * FROM items WHERE project_item_id = ? OR (issue_id IS NOT NULL AND issue_id = ?) LIMIT 1", [
-        remote.projectItemId,
-        remote.issueId ?? "__none__",
-      ]);
-      const remoteMeta = {
-        projectItemId: remote.projectItemId,
-        fullDatabaseId: remote.fullDatabaseId,
-        issueId: remote.issueId,
-        issueNumber: remote.issueNumber,
-        itemType: remote.itemType,
-        isArchived: remote.isArchived,
-        url: remote.url,
-        remoteUpdatedAt: remote.remoteUpdatedAt,
-      };
+  for (const remote of remoteItems) {
+    const local = byProjectItemId.get(remote.projectItemId) ?? (remote.issueId ? byIssueId.get(remote.issueId) : undefined);
+    const remoteMeta = {
+      projectItemId: remote.projectItemId,
+      fullDatabaseId: remote.fullDatabaseId,
+      issueId: remote.issueId,
+      issueNumber: remote.issueNumber,
+      itemType: remote.itemType,
+      isArchived: remote.isArchived,
+      url: remote.url,
+      remoteUpdatedAt: remote.remoteUpdatedAt,
+    };
 
-      if (!existingRows[0]) {
-        await insertItemRow(tx, remote.projectItemId, remote.snapshot, {
+    if (!local) {
+      stmts.push(
+        ...buildInsertItemStmts(remote.projectItemId, remote.snapshot, {
           ...remoteMeta,
           localUpdatedAt: remote.remoteUpdatedAt || now,
           baseSnapshot: remote.snapshot,
           dirtyFields: [],
           syncStatus: "synced",
-        });
-        added += 1;
-        continue;
-      }
+        }),
+      );
+      added += 1;
+      continue;
+    }
 
-      const local = hydrateItem(existingRows[0]);
-      if (local.dirtyFields.length === 0 && local.syncStatus === "synced") {
-        const changed =
-          local.remoteUpdatedAt !== remote.remoteUpdatedAt ||
-          local.isArchived !== remote.isArchived ||
-          JSON.stringify(extractSnapshot(local)) !== JSON.stringify(remote.snapshot);
-        if (changed) {
-          await updateItemRow(tx, local.localId, remote.snapshot, {
+    if (local.dirtyFields.length === 0 && local.syncStatus === "synced") {
+      const changed =
+        local.remoteUpdatedAt !== remote.remoteUpdatedAt || local.isArchived !== remote.isArchived || !isSameSnapshot(extractSnapshot(local), remote.snapshot);
+      if (changed) {
+        stmts.push(
+          ...buildUpdateItemStmts(local.localId, remote.snapshot, {
             ...remoteMeta,
             baseSnapshot: remote.snapshot,
             dirtyFields: [],
             conflictRemote: null,
             syncStatus: "synced",
             syncError: "",
-          });
-          updated += 1;
-        }
-        continue;
+          }),
+        );
+        updated += 1;
       }
+      continue;
+    }
 
-      if (local.syncStatus === "pending_create" && !local.baseSnapshot) continue;
+    if (local.syncStatus === "pending_create" && !local.baseSnapshot) continue;
 
-      const merge = threeWayMerge(local.baseSnapshot ?? extractSnapshot(local), extractSnapshot(local), remote.snapshot, local.dirtyFields);
-      if (merge.conflicts.length > 0) {
-        conflicts += 1;
-        await updateItemRow(tx, local.localId, merge.merged, { ...remoteMeta, conflictRemote: remote.snapshot, syncStatus: "conflict" });
-        await tx.exec("UPDATE outbox SET status = 'blocked_conflict', updated_at = ? WHERE entity_local_id = ? AND status = 'queued'", [now, local.localId]);
-      } else {
-        await updateItemRow(tx, local.localId, merge.merged, {
+    const merge = threeWayMerge(local.baseSnapshot ?? extractSnapshot(local), extractSnapshot(local), remote.snapshot, local.dirtyFields);
+    if (merge.conflicts.length > 0) {
+      conflicts += 1;
+      stmts.push(...buildUpdateItemStmts(local.localId, merge.merged, { ...remoteMeta, conflictRemote: remote.snapshot, syncStatus: "conflict" }));
+      stmts.push(buildOutboxUpdateStmt({ entityLocalId: local.localId, status: "queued" }, { status: "blocked_conflict" }, now));
+      touchedOutbox = true;
+    } else {
+      stmts.push(
+        ...buildUpdateItemStmts(local.localId, merge.merged, {
           ...remoteMeta,
           baseSnapshot: remote.snapshot,
           dirtyFields: merge.fieldsToPush,
           conflictRemote: null,
           syncStatus: merge.fieldsToPush.length > 0 ? "pending_update" : "synced",
-        });
-        if (merge.fieldsToPush.length === 0) {
-          await tx.exec("DELETE FROM outbox WHERE entity_local_id = ? AND op_type = 'UPDATE_ITEM' AND status = 'queued'", [local.localId]);
-        } else {
-          await tx.exec("UPDATE outbox SET payload_json = ?, updated_at = ? WHERE entity_local_id = ? AND op_type = 'UPDATE_ITEM' AND status = 'queued'", [
-            JSON.stringify({ dirtyFields: merge.fieldsToPush }),
-            now,
-            local.localId,
-          ]);
-        }
-        updated += 1;
-      }
+        }),
+      );
+      stmts.push(
+        merge.fieldsToPush.length === 0
+          ? buildOutboxDeleteStmt({ entityLocalId: local.localId, opType: "UPDATE_ITEM", statuses: ["queued"] })
+          : buildOutboxUpdateStmt(
+              { entityLocalId: local.localId, opType: "UPDATE_ITEM", status: "queued" },
+              { payload: { dirtyFields: merge.fieldsToPush } },
+              now,
+            ),
+      );
+      touchedOutbox = true;
+      updated += 1;
     }
-  });
+  }
+
+  if (stmts.length > 0) {
+    const tables: TableName[] = touchedOutbox ? ["items", "item_links", "item_urls", "outbox"] : ["items", "item_links", "item_urls"];
+    await db.execBatch(tables, stmts);
+  }
 
   return { added, updated, conflicts };
 }
@@ -196,9 +229,10 @@ async function pruneMissingRemoteIds(db: DatabasePort, validProjectItemIds: Read
   const toRemove = localSynced.filter((r) => !validProjectItemIds.has(r.project_item_id));
   if (toRemove.length === 0) return 0;
 
-  await db.transaction(["items", "item_links", "item_urls"], async (tx) => {
-    for (const r of toRemove) await tx.exec("DELETE FROM items WHERE local_id = ?", [r.local_id]);
-  });
+  await db.execBatch(
+    ["items", "item_links", "item_urls"],
+    toRemove.map((r) => ({ sql: "DELETE FROM items WHERE local_id = ?", params: [r.local_id] })),
+  );
   return toRemove.length;
 }
 

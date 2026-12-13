@@ -1,4 +1,4 @@
-import type { Observable } from "rxjs";
+import { Subject, type BehaviorSubject, type Observable } from "rxjs";
 
 export const ALL_TABLES = ["sync_meta", "labels", "project_fields", "project_views", "items", "item_links", "item_urls", "outbox", "media_assets"] as const;
 
@@ -38,4 +38,114 @@ export interface DatabasePort {
   resetDatabase(): Promise<void>;
   takeOverLock?(): Promise<void>;
   close(): Promise<void>;
+}
+
+export interface SqlDriver {
+  readonly lockState$: BehaviorSubject<DbLockState>;
+  readonly storageBackend$: BehaviorSubject<StorageBackend>;
+  readonly schemaError$: BehaviorSubject<string>;
+  ensureReady?(): Promise<void>;
+  rawQuery<T>(sql: string, params?: readonly SqlParam[]): Promise<T[]>;
+  rawExec(sql: string, params?: readonly SqlParam[]): Promise<ExecResult>;
+  rawBatch?(statements: readonly SqlStatement[]): Promise<void>;
+  exportBytes(): Promise<Uint8Array>;
+  rawVacuum(): Promise<void>;
+  rawReset(): Promise<void>;
+  takeOverLock?(notifyAllTables: () => void): Promise<void>;
+  rawClose(): Promise<void>;
+}
+
+export function createSerializedDb(driver: SqlDriver): DatabasePort {
+  const tableChanges$ = new Subject<readonly TableName[]>();
+  let writeTail = Promise.resolve();
+
+  function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
+    const next = writeTail.then(work, work);
+    writeTail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  const notifyAll = () => tableChanges$.next([...ALL_TABLES]);
+
+  return {
+    tableChanges$: tableChanges$.asObservable(),
+    lockState$: driver.lockState$.asObservable(),
+    storageBackend$: driver.storageBackend$.asObservable(),
+    schemaError$: driver.schemaError$.asObservable(),
+
+    // Reads wait for any active write transaction to commit/rollback (preventing dirty interleaving)
+    // without serializing concurrent reads against each other.
+    async query<T = Record<string, unknown>>(sql: string, params?: readonly SqlParam[]): Promise<T[]> {
+      await writeTail;
+      await driver.ensureReady?.();
+      return driver.rawQuery<T>(sql, params);
+    },
+
+    transaction<T>(tables: readonly TableName[], fn: (tx: SqlTx) => Promise<T>): Promise<T> {
+      return serializeWrite(async () => {
+        await driver.ensureReady?.();
+        await driver.rawExec("BEGIN IMMEDIATE");
+        try {
+          const tx: SqlTx = {
+            query: <R = Record<string, unknown>>(sql: string, params?: readonly SqlParam[]) => driver.rawQuery<R>(sql, params),
+            exec: (sql: string, params?: readonly SqlParam[]) => driver.rawExec(sql, params),
+          };
+          const result = await fn(tx);
+          await driver.rawExec("COMMIT");
+          if (tables.length > 0) tableChanges$.next([...tables]);
+          return result;
+        } catch (err) {
+          await driver.rawExec("ROLLBACK").catch(() => undefined);
+          throw err;
+        }
+      });
+    },
+
+    execBatch(tables: readonly TableName[], statements: readonly SqlStatement[]): Promise<void> {
+      if (statements.length === 0) return Promise.resolve();
+      return serializeWrite(async () => {
+        await driver.ensureReady?.();
+        if (driver.rawBatch) {
+          await driver.rawBatch(statements);
+        } else {
+          await driver.rawExec("BEGIN IMMEDIATE");
+          try {
+            for (const st of statements) await driver.rawExec(st.sql, st.params);
+            await driver.rawExec("COMMIT");
+          } catch (err) {
+            await driver.rawExec("ROLLBACK").catch(() => undefined);
+            throw err;
+          }
+        }
+        if (tables.length > 0) tableChanges$.next([...tables]);
+      });
+    },
+
+    exportBytes: () => driver.exportBytes(),
+
+    vacuum: () =>
+      serializeWrite(async () => {
+        await driver.ensureReady?.();
+        await driver.rawVacuum();
+      }),
+
+    resetDatabase: () =>
+      serializeWrite(async () => {
+        await driver.rawReset();
+        notifyAll();
+      }),
+
+    ...(driver.takeOverLock ? { takeOverLock: () => driver.takeOverLock!(notifyAll) } : {}),
+
+    async close(): Promise<void> {
+      await driver.rawClose();
+      tableChanges$.complete();
+      driver.lockState$.complete();
+      driver.storageBackend$.complete();
+      driver.schemaError$.complete();
+    },
+  };
 }

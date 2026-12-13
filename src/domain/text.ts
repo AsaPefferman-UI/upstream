@@ -26,6 +26,28 @@ export function rewriteLocalRef(body: string, localId: string, issueNumber: numb
   return body.replace(re, `$1#${issueNumber}`);
 }
 
+export function rewriteInternalIssueRefs(body: string, issueNumToLocalId: ReadonlyMap<number, string>): string {
+  if (issueNumToLocalId.size === 0 || !body.includes("#")) return body;
+  return body.replace(/(^|[^\w/])#(\d+)\b/g, (full, prefix: string, numStr: string) => {
+    const targetLocalId = issueNumToLocalId.get(Number(numStr));
+    return targetLocalId ? `${prefix}#local:${targetLocalId}` : full;
+  });
+}
+
+export function extractNormalizedUrls(texts: readonly string[]): string[] {
+  const urls = new Set<string>();
+  for (const text of texts) {
+    if (!text) continue;
+    for (const u of extractUrlsFromText(text)) {
+      const n = normalizeUrlForDedup(u);
+      if (n) urls.add(n);
+    }
+    const doi = extractDoiCore(text);
+    if (doi) urls.add(`doi:${doi}`);
+  }
+  return [...urls];
+}
+
 export function extractOpfsMediaFilenames(body: string): string[] {
   const names = new Set<string>();
   for (const match of body.matchAll(OPFS_MEDIA_RE)) {

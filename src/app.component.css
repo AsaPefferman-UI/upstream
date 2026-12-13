@@ -5,55 +5,14 @@
   overflow: hidden;
   background: var(--bgColor-default);
 
-  & .split {
-    display: flex;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
-
-    &.is-dragging {
-      user-select: none;
-      cursor: col-resize;
-    }
-
-    &[data-detail-open="false"] {
-      & .master-table-component {
-        flex: 1 1 100%;
-        max-width: 100%;
-      }
-
-      & .split-divider-component,
-      & .detail-pane {
-        display: none;
-      }
-    }
-  }
-
   & .detail-pane {
-    flex: 1 1 0;
+    flex: 1 1 auto;
+    width: 100%;
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
     background: var(--bgColor-default);
     container-type: inline-size;
     container-name: detail;
-  }
-}
-
-@media (max-width: 768px) {
-  .app-component {
-    & .split-divider-component {
-      display: none;
-    }
-
-    & .detail-pane {
-      flex: 1 1 auto;
-      min-width: 0;
-      width: 100%;
-    }
-
-    & .split[data-detail-open="true"] .master-table-component {
-      display: none;
-    }
   }
 }

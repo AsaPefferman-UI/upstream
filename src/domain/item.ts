@@ -247,6 +247,40 @@ export function allMergeKeys(...snaps: Array<ItemSnapshot | null | undefined>): 
   return [...keys];
 }
 
+export function isSameSnapshot(a: ItemSnapshot, b: ItemSnapshot): boolean {
+  return allMergeKeys(a, b).every((k) => isSameValue(getSnapshotValue(a, k), getSnapshotValue(b, k)));
+}
+
+export function formatItemNum(item: Pick<KnowledgeItem, "issueNumber">, draftLabel = "draft"): string {
+  return item.issueNumber != null ? `#${item.issueNumber}` : draftLabel;
+}
+
+export function orderProjectFields(
+  fields: readonly ProjectFieldRecord[],
+  activeView: ProjectViewRecord | null,
+  populatedValues?: Readonly<Record<string, FieldValue>>,
+): { primary: ProjectFieldRecord[]; extra: ProjectFieldRecord[] } {
+  const writable = fields.filter(isWritableField);
+  if (!activeView?.visibleFieldIds.length) return { primary: writable, extra: [] };
+
+  const byId = new Map(writable.map((f) => [f.id, f]));
+  const seen = new Set<string>();
+  const primary: ProjectFieldRecord[] = [];
+  const add = (f: ProjectFieldRecord | undefined) => {
+    if (f && !seen.has(f.id)) {
+      seen.add(f.id);
+      primary.push(f);
+    }
+  };
+
+  for (const id of activeView.visibleFieldIds) add(byId.get(id));
+  if (populatedValues) {
+    for (const f of writable) if (formatFieldValue(populatedValues[f.id])) add(f);
+  }
+  const extra = writable.filter((f) => !seen.has(f.id));
+  return primary.length > 0 ? { primary, extra } : { primary: writable, extra: [] };
+}
+
 export function buildProjectItemUrl(projectUrl: string, fullDatabaseId: string | null, viewNumber?: number): string {
   const base = viewNumber != null ? `${projectUrl.replace(/\/+$/, "")}/views/${viewNumber}` : projectUrl.replace(/\/+$/, "");
   return fullDatabaseId ? `${base}?pane=issue&itemId=${encodeURIComponent(fullDatabaseId)}` : base;

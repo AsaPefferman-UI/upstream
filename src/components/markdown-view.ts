@@ -1,58 +1,38 @@
 import { html, type TemplateResult } from "lit";
-import { ref } from "lit/directives/ref.js";
-import type { MediaUrlResolver } from "../media/resolver";
+import "../media/media-img.element";
 
 const INLINE_TOKEN_RE = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)<>]+|#local:[a-zA-Z0-9-]+|#\d+\b)/g;
 const TEXT_LINK_RE = /(https?:\/\/[^\s<>]+|\b10\.\d{4,9}\/[^\s<>]+)/g;
 
 export function renderTextWithLinks(text: string): Array<string | TemplateResult> {
   if (!text) return [""];
-  const parts = text.split(TEXT_LINK_RE);
-  return parts.map((part) => {
+  return text.split(TEXT_LINK_RE).map((part) => {
     if (!part) return "";
     if (/^https?:\/\//i.test(part)) {
       const clean = part.replace(/[),.;]+$/, "");
-      const trail = part.slice(clean.length);
-      return html`<a href=${clean} target="_blank" rel="noreferrer">${clean}</a>${trail}`;
+      return html`<a href=${clean} target="_blank" rel="noreferrer">${clean}</a>${part.slice(clean.length)}`;
     }
     if (/^10\.\d{4,9}\//.test(part)) {
       const clean = part.replace(/[),.;]+$/, "");
-      const trail = part.slice(clean.length);
-      return html`<a href=${`https://doi.org/${clean}`} target="_blank" rel="noreferrer">${clean}</a>${trail}`;
+      return html`<a href=${`https://doi.org/${clean}`} target="_blank" rel="noreferrer">${clean}</a>${part.slice(clean.length)}`;
     }
     return part;
   });
 }
 
 export interface MarkdownRenderHandlers {
-  mediaResolver: MediaUrlResolver;
   draftTitles: ReadonlyMap<string, string>;
   onJumpIssueNumber: (issueNumber: number) => void;
   onJumpLocalId: (localId: string) => void;
 }
 
 function renderInlineMarkdown(text: string, handlers: MarkdownRenderHandlers): Array<string | TemplateResult> {
-  const parts = text.split(INLINE_TOKEN_RE);
-  return parts.map((part) => {
+  return text.split(INLINE_TOKEN_RE).map((part) => {
     if (!part) return "";
 
     const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
-      const alt = imgMatch[1] || "attachment";
-      const src = imgMatch[2];
-      return html`
-        <img
-          class="att"
-          alt=${alt}
-          ${ref((el) => {
-            if (!el) return;
-            const img = el as HTMLImageElement;
-            void handlers.mediaResolver.resolve(src).then((resolved) => {
-              if (resolved) img.src = resolved;
-            });
-          })}
-        />
-      `;
+      return html`<up-media-img class="att" alt=${imgMatch[1] || "attachment"} src=${imgMatch[2]}></up-media-img>`;
     }
 
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
@@ -92,9 +72,7 @@ export function renderMarkdownBlocks(body: string, handlers: MarkdownRenderHandl
   }
 
   const blocks: TemplateResult[] = [];
-  const fenceSplit = body.split(/(```[\s\S]*?```)/g);
-
-  for (const chunk of fenceSplit) {
+  for (const chunk of body.split(/(```[\s\S]*?```)/g)) {
     if (!chunk) continue;
     if (chunk.startsWith("```") && chunk.endsWith("```")) {
       const inner = chunk.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "");
@@ -102,19 +80,13 @@ export function renderMarkdownBlocks(body: string, handlers: MarkdownRenderHandl
       continue;
     }
 
-    const paragraphs = chunk.split(/\n{2,}/);
-    for (const para of paragraphs) {
+    for (const para of chunk.split(/\n{2,}/)) {
       const trimmed = para.trim();
       if (!trimmed) continue;
-      if (trimmed.startsWith("### ")) {
-        blocks.push(html`<h3>${renderInlineMarkdown(trimmed.slice(4), handlers)}</h3>`);
-      } else if (trimmed.startsWith("## ")) {
-        blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(3), handlers)}</h2>`);
-      } else if (trimmed.startsWith("# ")) {
-        blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(2), handlers)}</h2>`);
-      } else {
-        blocks.push(html`<p>${renderInlineMarkdown(trimmed, handlers)}</p>`);
-      }
+      if (trimmed.startsWith("### ")) blocks.push(html`<h3>${renderInlineMarkdown(trimmed.slice(4), handlers)}</h3>`);
+      else if (trimmed.startsWith("## ")) blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(3), handlers)}</h2>`);
+      else if (trimmed.startsWith("# ")) blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(2), handlers)}</h2>`);
+      else blocks.push(html`<p>${renderInlineMarkdown(trimmed, handlers)}</p>`);
     }
   }
 

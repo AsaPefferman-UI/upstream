@@ -7,8 +7,8 @@ import {
   type MergeableField,
   type SyncItemStatus,
 } from "../domain/item";
-import { extractDoiCore, extractIssueRefs, extractLocalRefs, extractUrlsFromText, normalizeUrlForDedup } from "../domain/text";
-import type { SqlParam, SqlTx } from "./port";
+import { extractIssueRefs, extractLocalRefs, extractNormalizedUrls } from "../domain/text";
+import type { SqlParam, SqlStatement, SqlTx } from "./port";
 
 export interface ItemRowWriteExtras {
   projectItemId?: string | null;
@@ -27,80 +27,70 @@ export interface ItemRowWriteExtras {
   syncError?: string;
 }
 
-function collectNormalizedUrls(body: string, fields: Record<string, FieldValue>): string[] {
-  const urls = new Set<string>();
-  const addFromText = (text: string) => {
-    for (const u of extractUrlsFromText(text)) {
-      const n = normalizeUrlForDedup(u);
-      if (n) urls.add(n);
-    }
-    const doi = extractDoiCore(text);
-    if (doi) urls.add(`doi:${doi}`);
-  };
-  addFromText(body);
-  for (const val of Object.values(fields)) {
-    if (typeof val === "string") addFromText(val);
-  }
-  return [...urls];
-}
-
-export async function syncItemIndexes(tx: SqlTx, localId: string, body: string, fields: Record<string, FieldValue>): Promise<void> {
-  await tx.exec("DELETE FROM item_links WHERE source_local_id = ?", [localId]);
+export function buildSyncItemIndexStmts(localId: string, body: string, fields: Record<string, FieldValue>): SqlStatement[] {
+  const stmts: SqlStatement[] = [{ sql: "DELETE FROM item_links WHERE source_local_id = ?", params: [localId] }];
   for (const num of extractIssueRefs(body)) {
-    await tx.exec("INSERT OR IGNORE INTO item_links (source_local_id, target_issue_number, target_local_id) VALUES (?, ?, '')", [localId, num]);
+    stmts.push({ sql: "INSERT OR IGNORE INTO item_links (source_local_id, target_issue_number, target_local_id) VALUES (?, ?, '')", params: [localId, num] });
   }
   for (const targetLocalId of extractLocalRefs(body)) {
     if (targetLocalId !== localId) {
-      await tx.exec("INSERT OR IGNORE INTO item_links (source_local_id, target_issue_number, target_local_id) VALUES (?, 0, ?)", [localId, targetLocalId]);
+      stmts.push({
+        sql: "INSERT OR IGNORE INTO item_links (source_local_id, target_issue_number, target_local_id) VALUES (?, 0, ?)",
+        params: [localId, targetLocalId],
+      });
     }
   }
 
-  await tx.exec("DELETE FROM item_urls WHERE item_local_id = ?", [localId]);
-  for (const normUrl of collectNormalizedUrls(body, fields)) {
-    await tx.exec("INSERT OR IGNORE INTO item_urls (item_local_id, normalized_url) VALUES (?, ?)", [localId, normUrl]);
+  stmts.push({ sql: "DELETE FROM item_urls WHERE item_local_id = ?", params: [localId] });
+  const textValues = [body, ...Object.values(fields).filter((v): v is string => typeof v === "string")];
+  for (const normUrl of extractNormalizedUrls(textValues)) {
+    stmts.push({ sql: "INSERT OR IGNORE INTO item_urls (item_local_id, normalized_url) VALUES (?, ?)", params: [localId, normUrl] });
   }
+  return stmts;
 }
 
-export async function insertItemRow(tx: SqlTx, localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras): Promise<void> {
+export function buildInsertItemStmts(localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras): SqlStatement[] {
   const now = new Date().toISOString();
   const fields = normalizeFieldsMap(snap.fields);
-  await tx.exec(
-    `INSERT INTO items (
-      local_id, project_item_id, full_database_id, issue_id, issue_number,
-      item_type, state, is_archived,
-      title, body, url, labels_json, labels_text, fields_json, fields_text,
-      remote_updated_at, local_updated_at, base_snapshot_json,
-      dirty_fields_json, conflict_remote_json, sync_status, sync_error
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      localId,
-      extras.projectItemId ?? null,
-      extras.fullDatabaseId ?? null,
-      extras.issueId ?? null,
-      extras.issueNumber ?? null,
-      extras.itemType ?? "ISSUE",
-      snap.state,
-      extras.isArchived ? 1 : 0,
-      snap.title,
-      snap.body,
-      extras.url ?? "",
-      JSON.stringify(snap.labels),
-      snap.labels.join(" "),
-      JSON.stringify(fields),
-      flattenFieldsText(fields),
-      extras.remoteUpdatedAt ?? "",
-      extras.localUpdatedAt ?? now,
-      extras.baseSnapshot ? JSON.stringify(extras.baseSnapshot) : null,
-      JSON.stringify(extras.dirtyFields ?? []),
-      extras.conflictRemote ? JSON.stringify(extras.conflictRemote) : null,
-      extras.syncStatus ?? "synced",
-      extras.syncError ?? "",
-    ],
-  );
-  await syncItemIndexes(tx, localId, snap.body, fields);
+  return [
+    {
+      sql: `INSERT INTO items (
+        local_id, project_item_id, full_database_id, issue_id, issue_number,
+        item_type, state, is_archived,
+        title, body, url, labels_json, labels_text, fields_json, fields_text,
+        remote_updated_at, local_updated_at, base_snapshot_json,
+        dirty_fields_json, conflict_remote_json, sync_status, sync_error
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        localId,
+        extras.projectItemId ?? null,
+        extras.fullDatabaseId ?? null,
+        extras.issueId ?? null,
+        extras.issueNumber ?? null,
+        extras.itemType ?? "ISSUE",
+        snap.state,
+        extras.isArchived ? 1 : 0,
+        snap.title,
+        snap.body,
+        extras.url ?? "",
+        JSON.stringify(snap.labels),
+        snap.labels.join(" "),
+        JSON.stringify(fields),
+        flattenFieldsText(fields),
+        extras.remoteUpdatedAt ?? "",
+        extras.localUpdatedAt ?? now,
+        extras.baseSnapshot ? JSON.stringify(extras.baseSnapshot) : null,
+        JSON.stringify(extras.dirtyFields ?? []),
+        extras.conflictRemote ? JSON.stringify(extras.conflictRemote) : null,
+        extras.syncStatus ?? "synced",
+        extras.syncError ?? "",
+      ],
+    },
+    ...buildSyncItemIndexStmts(localId, snap.body, fields),
+  ];
 }
 
-export async function updateItemRow(tx: SqlTx, localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras = {}): Promise<void> {
+export function buildUpdateItemStmts(localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras = {}): SqlStatement[] {
   const fields = normalizeFieldsMap(snap.fields);
   const sets: string[] = ["state = ?", "title = ?", "body = ?", "labels_json = ?", "labels_text = ?", "fields_json = ?", "fields_text = ?"];
   const params: SqlParam[] = [
@@ -134,6 +124,18 @@ export async function updateItemRow(tx: SqlTx, localId: string, snap: ItemSnapsh
   if (extras.syncError !== undefined) pushCol("sync_error", extras.syncError);
 
   params.push(localId);
-  await tx.exec(`UPDATE items SET ${sets.join(", ")} WHERE local_id = ?`, params);
-  await syncItemIndexes(tx, localId, snap.body, fields);
+  return [{ sql: `UPDATE items SET ${sets.join(", ")} WHERE local_id = ?`, params }, ...buildSyncItemIndexStmts(localId, snap.body, fields)];
 }
+
+async function execAll(tx: SqlTx, stmts: readonly SqlStatement[]): Promise<void> {
+  for (const st of stmts) await tx.exec(st.sql, st.params);
+}
+
+export const syncItemIndexes = (tx: SqlTx, localId: string, body: string, fields: Record<string, FieldValue>) =>
+  execAll(tx, buildSyncItemIndexStmts(localId, body, fields));
+
+export const insertItemRow = (tx: SqlTx, localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras) =>
+  execAll(tx, buildInsertItemStmts(localId, snap, extras));
+
+export const updateItemRow = (tx: SqlTx, localId: string, snap: ItemSnapshot, extras: ItemRowWriteExtras = {}) =>
+  execAll(tx, buildUpdateItemStmts(localId, snap, extras));

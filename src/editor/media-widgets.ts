@@ -1,5 +1,7 @@
 import { RangeSetBuilder, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import type { UpMediaImgElement } from "../media/media-img.element";
+import "../media/media-img.element";
 import type { MediaUrlResolver } from "../media/resolver";
 
 const MEDIA_MD_RE = /!\[([^\]]*)\]\((opfs:\/\/[a-zA-Z0-9._-]+|https:\/\/github\.com\/[^\s)]+\/assets\/[^\s)]+)\)/g;
@@ -8,16 +10,12 @@ const LOCAL_REF_RE = /#local:([a-zA-Z0-9-]+)/g;
 class InlineMediaWidget extends WidgetType {
   readonly alt: string;
   readonly src: string;
-  readonly from: number;
-  readonly to: number;
   readonly resolver: MediaUrlResolver;
 
-  constructor(alt: string, src: string, from: number, to: number, resolver: MediaUrlResolver) {
+  constructor(alt: string, src: string, resolver: MediaUrlResolver) {
     super();
     this.alt = alt;
     this.src = src;
-    this.from = from;
-    this.to = to;
     this.resolver = resolver;
   }
 
@@ -30,12 +28,11 @@ class InlineMediaWidget extends WidgetType {
     wrap.className = "cm-media-chip";
     wrap.title = "Click to edit Markdown link";
 
-    const img = document.createElement("img");
+    const img = document.createElement("up-media-img") as UpMediaImgElement;
     img.className = "cm-media-thumb";
-    img.alt = this.alt || "attachment";
-    void this.resolver.resolve(this.src).then((url) => {
-      if (url) img.src = url;
-    });
+    img.resolver = this.resolver;
+    img.setAttribute("alt", this.alt || "attachment");
+    img.setAttribute("src", this.src);
 
     const filename = this.src.split("/").pop()?.split("?")[0] || this.alt || "image";
     const badge = this.src.startsWith("opfs://") ? "OPFS" : "GitHub";
@@ -52,13 +49,25 @@ class InlineMediaWidget extends WidgetType {
     removeBtn.onmousedown = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      const needle = `![${this.alt}](${this.src})`;
       const pos = view.posAtDOM(wrap);
       const line = view.state.doc.lineAt(pos);
-      const idx = line.text.indexOf(`![${this.alt}](${this.src})`);
-      if (idx >= 0) {
-        const start = line.from + idx;
-        const end = start + `![${this.alt}](${this.src})`.length;
-        view.dispatch({ changes: { from: start, to: end, insert: "" } });
+      const relPos = pos - line.from;
+      // Pick the occurrence closest to this widget's document position (handles duplicate images on one line)
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      let scan = line.text.indexOf(needle);
+      while (scan >= 0) {
+        const dist = Math.abs(scan - relPos);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = scan;
+        }
+        scan = line.text.indexOf(needle, scan + 1);
+      }
+      if (bestIdx >= 0) {
+        const start = line.from + bestIdx;
+        view.dispatch({ changes: { from: start, to: start + needle.length, insert: "" } });
       }
     };
 
@@ -102,13 +111,11 @@ function buildDecorations(view: EditorView, resolver: MediaUrlResolver): Decorat
     for (const match of text.matchAll(MEDIA_MD_RE)) {
       const mFrom = from + (match.index ?? 0);
       const mTo = mFrom + match[0].length;
-      if (sel.from <= mTo && sel.to >= mFrom) continue; // Reveal clean Markdown while cursor is inside
+      if (sel.from <= mTo && sel.to >= mFrom) continue;
       spans.push({
         from: mFrom,
         to: mTo,
-        deco: Decoration.replace({
-          widget: new InlineMediaWidget(match[1], match[2], mFrom, mTo, resolver),
-        }),
+        deco: Decoration.replace({ widget: new InlineMediaWidget(match[1], match[2], resolver) }),
       });
     }
 
@@ -119,9 +126,7 @@ function buildDecorations(view: EditorView, resolver: MediaUrlResolver): Decorat
       spans.push({
         from: mFrom,
         to: mTo,
-        deco: Decoration.replace({
-          widget: new LocalRefWidget(match[1]),
-        }),
+        deco: Decoration.replace({ widget: new LocalRefWidget(match[1]) }),
       });
     }
   }

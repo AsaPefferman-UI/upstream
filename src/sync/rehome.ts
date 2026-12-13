@@ -1,8 +1,9 @@
 import { updateItemRow } from "../db/item-writer";
+import { buildOutboxDeleteStmt, execOutboxStmt, insertOutbox } from "../db/outbox";
 import type { DatabasePort } from "../db/port";
 import { getLabels, getProjectFields, hydrateItem, type RawItemRow } from "../db/queries";
 import { allMergeKeys, type FieldValue, type ItemSnapshot, type MergeableField, type ProjectFieldRecord } from "../domain/item";
-import { extractLocalRefs, extractOpfsMediaFilenames } from "../domain/text";
+import { extractLocalRefs, extractOpfsMediaFilenames, rewriteInternalIssueRefs } from "../domain/text";
 import type { BootstrapData, GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
 
@@ -44,14 +45,6 @@ function remapFieldsForTarget(
     }
   }
   return out;
-}
-
-function rewriteInternalIssueRefs(body: string, issueNumToLocalId: ReadonlyMap<number, string>): string {
-  if (issueNumToLocalId.size === 0 || !body.includes("#")) return body;
-  return body.replace(/(^|[^a-zA-Z0-9_/])#(\d+)\b/g, (full, prefix: string, numStr: string) => {
-    const targetLocalId = issueNumToLocalId.get(Number(numStr));
-    return targetLocalId ? `${prefix}#local:${targetLocalId}` : full;
-  });
 }
 
 export interface RehomeResult {
@@ -99,12 +92,11 @@ export async function rehomeLocalForRemote(
   const now = new Date().toISOString();
 
   await db.transaction(["items", "item_links", "item_urls", "labels", "outbox", "media_assets", "sync_meta"], async (tx) => {
-    await tx.exec("DELETE FROM outbox");
+    await execOutboxStmt(tx, buildOutboxDeleteStmt({ all: true }));
     for (const key of REMOTE_BINDING_META_KEYS) {
       await tx.exec("DELETE FROM sync_meta WHERE key = ?", [key]);
     }
 
-    // Reconcile labels against target repo and enqueue CREATE_LABEL for missing ones
     await tx.exec("DELETE FROM labels");
     const targetLabels = targetBoot.repository?.labels ?? [];
     const targetLabelLower = new Set<string>();
@@ -124,16 +116,11 @@ export async function rehomeLocalForRemote(
         const description = old?.description || "";
         const localLabelId = `local:label:${crypto.randomUUID()}`;
         await tx.exec("INSERT INTO labels (id, name, color, description) VALUES (?, ?, ?, ?)", [localLabelId, name, color, description]);
-        const res = await tx.exec(
-          `INSERT INTO outbox (op_type, entity_local_id, depends_on_id, step, checkpoint_json, payload_json, status, created_at, updated_at)
-           VALUES ('CREATE_LABEL', ?, NULL, 'INIT', '{}', ?, 'queued', ?, ?)`,
-          [localLabelId, JSON.stringify({ name, color, description }), now, now],
-        );
+        const res = await insertOutbox(tx, "CREATE_LABEL", localLabelId, null, { name, color, description }, now);
         lastLabelJobId = res.lastInsertRowid;
       }
     }
 
-    // Re-queue OPFS-backed media for cross-repo transfer
     const mediaUrlToOpfs = new Map<string, string>();
     const mediaJobByFilename = new Map<string, number>();
     if (!opts.sameRepo) {
@@ -141,11 +128,7 @@ export async function rehomeLocalForRemote(
         if (!opfsAvailable.has(m.asset_id)) continue;
         if (m.remote_url) mediaUrlToOpfs.set(m.remote_url, `opfs://${m.filename}`);
         await tx.exec("UPDATE media_assets SET remote_url = '', upload_state = 'local_only' WHERE asset_id = ?", [m.asset_id]);
-        const res = await tx.exec(
-          `INSERT INTO outbox (op_type, entity_local_id, depends_on_id, step, checkpoint_json, payload_json, status, created_at, updated_at)
-           VALUES ('UPLOAD_MEDIA', ?, NULL, 'INIT', '{}', ?, 'queued', ?, ?)`,
-          [m.asset_id, JSON.stringify({ filename: m.filename, repoPath: m.repo_path, mimeType: m.mime_type }), now, now],
-        );
+        const res = await insertOutbox(tx, "UPLOAD_MEDIA", m.asset_id, null, { filename: m.filename, repoPath: m.repo_path, mimeType: m.mime_type }, now);
         mediaJobByFilename.set(m.filename, res.lastInsertRowid);
       }
     }
@@ -202,11 +185,7 @@ export async function rehomeLocalForRemote(
         ? { issueId: it.issueId, issueNumber: it.issueNumber, url: it.url, ...(issueDirty.length > 0 ? { issueDirty } : {}) }
         : {};
 
-      const createRes = await tx.exec(
-        `INSERT INTO outbox (op_type, entity_local_id, depends_on_id, step, checkpoint_json, payload_json, status, created_at, updated_at)
-         VALUES ('CREATE_ITEM', ?, ?, ?, ?, ?, 'queued', ?, ?)`,
-        [it.localId, depId, step, JSON.stringify(checkpoint), JSON.stringify(nextSnap), now, now],
-      );
+      const createRes = await insertOutbox(tx, "CREATE_ITEM", it.localId, depId, nextSnap, now, { step, checkpoint });
       createJobByLocalId.set(it.localId, createRes.lastInsertRowid);
     }
   });
@@ -214,10 +193,6 @@ export async function rehomeLocalForRemote(
   return { itemCount: items.length, keptIssueIds };
 }
 
-/**
- * Snapshots and removes all existing items from a GitHub ProjectV2 before pushing local data.
- * Optionally closes removed open issues (excluding any `keepIssueIds` being re-attached in the same repo).
- */
 export async function clearRemoteProjectItems(
   gateway: GitHubGateway,
   projectId: string,

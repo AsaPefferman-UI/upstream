@@ -1,5 +1,7 @@
 import type { ItemSnapshot, ItemType, LabelRecord, ProjectFieldRecord, ProjectViewRecord } from "../domain/item";
 
+export const WRITABLE_REPO_PERMISSIONS: ReadonlySet<string> = new Set(["WRITE", "MAINTAIN", "ADMIN"]);
+
 export interface GitHubConfig {
   token: string;
   owner: string;

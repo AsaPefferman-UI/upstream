@@ -1,7 +1,7 @@
 .settings-dialog-component {
-  & .dlg-body {
-    max-height: 82dvh;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
 
   & .switch-notice {
     display: flex;
@@ -45,7 +45,6 @@
       margin: 0;
       font-size: var(--text-body);
       font-weight: 600;
-      color: var(--fgColor-default);
     }
 
     & + .dlg-section {
@@ -54,15 +53,19 @@
     }
   }
 
-  & .meta {
+  & .meta,
+  & .hint-line,
+  & .summary-line {
     font-size: var(--text-xs);
     color: var(--fgColor-muted);
   }
 
-  & .summary-line {
-    font-size: var(--text-xs);
+  & .hint {
+    font-weight: 400;
     color: var(--fgColor-muted);
+  }
 
+  & .summary-line {
     & strong {
       color: var(--fgColor-default);
       font-weight: 600;
@@ -72,16 +75,6 @@
       color: var(--fgColor-attention);
       font-weight: 600;
     }
-  }
-
-  & .hint {
-    font-weight: 400;
-    color: var(--fgColor-muted);
-  }
-
-  & .hint-line {
-    font-size: var(--text-xs);
-    color: var(--fgColor-muted);
   }
 
   & .err-line {
@@ -109,59 +102,20 @@
     }
   }
 
-  & .input-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-
-    & input {
-      flex: 1;
-      min-width: 0;
-    }
-  }
-
+  & .input-row,
   & .action-row {
     display: flex;
     align-items: center;
     gap: var(--s2);
-    flex-wrap: wrap;
   }
 
-  & .inline-box {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-    padding: 6px 0 6px 10px;
-    border-left: 2px solid var(--borderColor-attention-emphasis);
-    font-size: var(--text-xs);
+  & .input-row input {
+    flex: 1;
+    min-width: 0;
+  }
 
-    &.is-danger {
-      border-left-color: var(--borderColor-danger-emphasis);
-    }
-
-    & .overwrite-check {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--fgColor-muted);
-      cursor: pointer;
-    }
-
-    & .mono-input {
-      height: 28px;
-      padding: 0 8px;
-      border: 1px solid var(--borderColor-default);
-      border-radius: var(--radius-md);
-      background: var(--bgColor-inset);
-      font-family: var(--fontStack-monospace);
-      font-size: var(--text-xs);
-      outline: none;
-
-      &:focus {
-        border-color: var(--fgColor-danger);
-        outline: 1px solid var(--fgColor-danger);
-      }
-    }
+  & .action-row {
+    flex-wrap: wrap;
   }
 
   & .maint-details {

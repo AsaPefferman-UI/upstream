@@ -1,41 +1,67 @@
-import { noChange } from "lit";
+import { noChange, type TemplateResult } from "lit";
 import { AsyncDirective, directive } from "lit/async-directive.js";
-import type { Observable } from "rxjs";
+import { ignoreElements, merge, mergeWith, of, type Observable } from "rxjs";
 
 class ObserveDirective extends AsyncDirective {
-  observable: Observable<unknown> | undefined;
-  unsubscribe: (() => void) | undefined;
-  // When the observable changes, unsubscribe to the old one and
-  // subscribe to the new one
+  private observable: Observable<unknown> | undefined;
+  private unsubscribe: (() => void) | undefined;
+  private gen = 0;
+
   render(observable: Observable<unknown>) {
     if (this.observable !== observable) {
-      this.unsubscribe?.();
+      this.cleanup();
       this.observable = observable;
       if (this.isConnected) {
-        this.subscribe(observable);
+        return this.subscribe(observable);
       }
     }
     return noChange;
   }
-  // Subscribes to the observable, calling the directive's asynchronous
-  // setValue API each time the value changes
-  subscribe(observable: Observable<unknown>) {
+
+  private subscribe(observable: Observable<unknown>): unknown {
+    const myGen = ++this.gen;
+    let syncValue: unknown = noChange;
+    let isSync = true;
+
     const sub = observable.subscribe((v: unknown) => {
-      // Break synchronous execution chain to prevent re-entrancy during render
-      queueMicrotask(() => this.setValue(v));
+      if (myGen !== this.gen) return;
+      if (isSync) {
+        syncValue = v;
+        return;
+      }
+      if (this.isConnected) {
+        this.setValue(v);
+      }
     });
 
+    isSync = false;
     this.unsubscribe = () => sub.unsubscribe();
+    return syncValue;
   }
-  // When the directive is disconnected from the DOM, unsubscribe to ensure
-  // the directive instance can be garbage collected
-  disconnected() {
-    this.unsubscribe!();
+
+  private cleanup(): void {
+    this.gen += 1;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
   }
-  // If the subtree the directive is in was disconnected and subsequently
-  // re-connected, re-subscribe to make the directive operable again
-  reconnected() {
-    this.subscribe(this.observable!);
+
+  disconnected(): void {
+    this.cleanup();
+  }
+
+  reconnected(): void {
+    if (this.observable) {
+      const val = this.subscribe(this.observable);
+      if (val !== noChange && this.isConnected) {
+        this.setValue(val);
+      }
+    }
   }
 }
+
 export const observe = directive(ObserveDirective);
+
+export function withEffect(template: TemplateResult, ...effects$: Observable<unknown>[]): TemplateResult {
+  const combined$ = effects$.length === 1 ? effects$[0] : merge(...effects$);
+  return observe(of(template).pipe(mergeWith(combined$.pipe(ignoreElements())))) as TemplateResult;
+}

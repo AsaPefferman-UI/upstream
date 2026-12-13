@@ -1,0 +1,306 @@
+import { BehaviorSubject, distinctUntilChanged, filter, from, of, shareReplay, startWith, switchMap, type Observable } from "rxjs";
+import {
+  createLocalItem,
+  createLocalLabel,
+  resolveItemConflict,
+  retryFailedItem,
+  revertItemToServerState,
+  updateLocalItem,
+  type ConflictResolution,
+} from "../db/mutations";
+import { getOutboxJobs } from "../db/outbox";
+import type { DatabasePort, TableName } from "../db/port";
+import {
+  findPotentialDuplicates,
+  getAllSyncMeta,
+  getBacklinks,
+  getItemByIssueNumber,
+  getItemByLocalId,
+  getLabels,
+  getProjectFields,
+  getProjectViews,
+  getSyncBindingState,
+  queryAllItems,
+  searchItemsFts,
+} from "../db/queries";
+import { createWorkerSqliteDb } from "../db/worker-db";
+import type { ItemDraft, ItemSnapshot, KnowledgeItemSummary, LabelRecord, ProjectFieldRecord } from "../domain/item";
+import { createGitHubClient } from "../github/client";
+import { validateBootstrapPermissions } from "../github/mapper";
+import type { GitHubConfig, GitHubGateway } from "../github/types";
+import { registerMediaUrlResolver } from "../media/media-img.element";
+import { createOpfsMediaStore, type MediaStore } from "../media/opfs-store";
+import { createMediaUrlResolver, saveLocalMedia } from "../media/resolver";
+import { createSyncEngine } from "../sync/engine";
+import { derive, slice } from "../ui-kit";
+import { clearGitHubToken, isConfigReady, loadGitHubConfig, saveGitHubConfig } from "./config";
+
+export type RemoteSwitchStrategy = "pull_from_remote" | "pull_replace_local" | "merge_into_remote" | "overwrite_remote";
+
+export interface SaveConfigOptions {
+  strategy?: RemoteSwitchStrategy;
+  closeRemovedIssues?: boolean;
+}
+
+export interface DbStats {
+  byteSize: number;
+  freeBytes: number;
+  itemCount: number;
+}
+
+export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
+
+let singleton: WorkspaceStore | null = null;
+export const getWorkspaceStore = (): WorkspaceStore => (singleton ??= createWorkspaceStore());
+
+export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: MediaStore }) {
+  const db = deps?.db ?? createWorkerSqliteDb();
+  const mediaStore = deps?.mediaStore ?? createOpfsMediaStore();
+  const config$ = new BehaviorSubject<GitHubConfig>(loadGitHubConfig());
+  let cachedGateway: GitHubGateway | null = null;
+  let suppressAutoStart = false;
+
+  function getGateway(): GitHubGateway | null {
+    const cfg = config$.value;
+    if (!isConfigReady(cfg)) return null;
+    if (
+      !cachedGateway ||
+      cachedGateway.config.token !== cfg.token ||
+      cachedGateway.config.owner !== cfg.owner ||
+      cachedGateway.config.repo !== cfg.repo ||
+      cachedGateway.config.projectNumber !== cfg.projectNumber
+    ) {
+      cachedGateway = createGitHubClient(cfg);
+    }
+    return cachedGateway;
+  }
+
+  const mediaResolver = createMediaUrlResolver(db, mediaStore, getGateway);
+  registerMediaUrlResolver(mediaResolver);
+  const syncEngine = createSyncEngine({ db, mediaStore, getGateway });
+
+  db.lockState$
+    .pipe(
+      distinctUntilChanged(),
+      filter((s) => s === "ready" && !suppressAutoStart),
+    )
+    .subscribe(() => void syncEngine.start());
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", () => void syncEngine.handleReconnect());
+    window.addEventListener("offline", () => syncEngine.handleOffline());
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void syncEngine.handleVisibilityVisible();
+    });
+  }
+
+  const watch = <T>(tables: readonly TableName[], load: () => Promise<T>): Observable<T> =>
+    db.tableChanges$.pipe(
+      filter((changed) => changed.some((t) => tables.includes(t))),
+      startWith(null),
+      switchMap(() => from(load())),
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
+
+  const allItems$ = watch(["items", "item_links"], () => queryAllItems(db));
+  const itemsById$ = slice(allItems$, (items): ReadonlyMap<string, KnowledgeItemSummary> => new Map(items.map((it) => [it.localId, it])));
+  const labels$ = watch(["labels"], () => getLabels(db));
+  const labelMap$ = slice(labels$, (labels): ReadonlyMap<string, LabelRecord> => new Map(labels.map((l) => [l.name.toLowerCase(), l])));
+  const fields$ = watch(["project_fields"], () => getProjectFields(db));
+  const fieldMap$ = slice(fields$, (fields): ReadonlyMap<string, ProjectFieldRecord> => new Map(fields.map((f) => [f.id, f])));
+  const views$ = watch(["project_views"], () => getProjectViews(db));
+  const outboxJobs$ = watch(["outbox"], () => getOutboxJobs(db));
+
+  const projectInfo$ = derive([watch(["sync_meta"], () => getAllSyncMeta(db)), config$], (meta, cfg) => ({
+    title: meta.project_title || (cfg.projectNumber > 0 ? `#${cfg.projectNumber}` : ""),
+    url: meta.project_url || (cfg.owner && cfg.projectNumber > 0 ? `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}` : ""),
+  }));
+
+  const projectUrl$ = slice(projectInfo$, (p) => p.url || "https://github.com");
+  const isConfigured$ = slice(config$, isConfigReady);
+
+  async function resetLocalStorage(): Promise<void> {
+    suppressAutoStart = true;
+    try {
+      await db.resetDatabase();
+      await mediaStore.clear();
+      mediaResolver.revokeAll();
+    } finally {
+      suppressAutoStart = false;
+    }
+  }
+
+  return {
+    mediaResolver,
+    config$: config$.asObservable(),
+    isConfigured$,
+    syncStatus$: syncEngine.status$,
+    lockState$: db.lockState$,
+    schemaError$: db.schemaError$,
+    storageBackend$: db.storageBackend$,
+    allItems$,
+    itemsById$,
+    labels$,
+    labelMap$,
+    fields$,
+    fieldMap$,
+    views$,
+    projectInfo$,
+    projectUrl$,
+    outboxJobs$,
+    getConfig: () => config$.value,
+
+    watchItem$: (localId$: Observable<string | null>) =>
+      derive([localId$, itemsById$], (id, map) => ({ id, item: id ? (map.get(id) ?? null) : null })).pipe(
+        switchMap(({ id, item }) => {
+          if (!id) return of(null);
+          if (item) return of(item);
+          return from(getItemByLocalId(db, id).then((found) => (found ? { ...found, outgoingCount: 0, incomingCount: 0 } : null)));
+        }),
+        distinctUntilChanged(),
+        shareReplay({ bufferSize: 1, refCount: true }),
+      ),
+
+    watchBacklinks$: (item$: Observable<KnowledgeItemSummary | null>) =>
+      item$.pipe(
+        distinctUntilChanged(
+          (a, b) =>
+            a?.localId === b?.localId &&
+            a?.issueNumber === b?.issueNumber &&
+            a?.outgoingCount === b?.outgoingCount &&
+            a?.incomingCount === b?.incomingCount &&
+            a?.localUpdatedAt === b?.localUpdatedAt,
+        ),
+        switchMap((item) => {
+          if (!item || (item.outgoingCount === 0 && item.incomingCount === 0)) return of({ outgoing: [], incoming: [] });
+          return from(getBacklinks(db, item));
+        }),
+        shareReplay({ bufferSize: 1, refCount: true }),
+      ),
+
+    searchFts: (query: string, limit = 8) => searchItemsFts(db, query, limit),
+    findDuplicates: (input: { texts?: readonly string[]; title?: string; excludeLocalId?: string }) => findPotentialDuplicates(db, input),
+    getItemByNumber: (num: number) => getItemByIssueNumber(db, num),
+
+    async createItem(draft: ItemDraft) {
+      const item = await createLocalItem(db, draft);
+      syncEngine.schedulePush();
+      return item;
+    },
+
+    async updateItem(localId: string, patch: Partial<ItemSnapshot>) {
+      const item = await updateLocalItem(db, localId, patch);
+      syncEngine.schedulePush();
+      return item;
+    },
+
+    async createLabel(name: string) {
+      const label = await createLocalLabel(db, { name });
+      syncEngine.schedulePush();
+      return label;
+    },
+
+    async attachImage(file: File) {
+      const asset = await saveLocalMedia(db, mediaStore, new Uint8Array(await file.arrayBuffer()), file.type || "image/png");
+      syncEngine.schedulePush();
+      return asset;
+    },
+
+    async resolveConflict(localId: string, resolution: ConflictResolution) {
+      const item = await resolveItemConflict(db, localId, resolution);
+      if (item.syncStatus === "pending_update") syncEngine.schedulePush();
+      return item;
+    },
+
+    async retryItem(localId: string) {
+      await retryFailedItem(db, localId);
+      syncEngine.schedulePush();
+    },
+
+    revertItem: (localId: string) => revertItemToServerState(db, localId),
+    getSyncBinding: () => getSyncBindingState(db),
+    discoverWorkspace: async (token: string) => (await import("../github/discovery")).discoverWorkspace(token),
+    discoverProjectByUrl: async (token: string, url: string) => (await import("../github/discovery")).discoverProjectByUrl(token, url),
+
+    async saveConfig(next: GitHubConfig, opts?: SaveConfigOptions) {
+      const strategy = opts?.strategy;
+      if (strategy) {
+        await syncEngine.waitForIdle();
+        const targetGateway = createGitHubClient(next);
+        const boot = await targetGateway.bootstrap();
+        const perm = validateBootstrapPermissions(boot);
+        if (!perm.ok || !boot.project) throw new Error(perm.summary || "Target GitHub Project not accessible.");
+
+        if (strategy === "merge_into_remote" || strategy === "overwrite_remote") {
+          const { clearRemoteProjectItems, rehomeLocalForRemote } = await import("../sync/rehome");
+          const binding = await getSyncBindingState(db);
+          let keptIssueIds: Set<string> | undefined;
+          if (binding.bound) {
+            const sameRepo = Boolean(binding.bound.repoId && boot.repository?.id && binding.bound.repoId === boot.repository.id);
+            ({ keptIssueIds } = await rehomeLocalForRemote(db, mediaStore, boot, { sameRepo }));
+          }
+          if (strategy === "overwrite_remote") {
+            await clearRemoteProjectItems(targetGateway, boot.project.id, {
+              closeIssues: Boolean(opts?.closeRemovedIssues),
+              keepIssueIds: keptIssueIds,
+            });
+          }
+        }
+
+        saveGitHubConfig(next);
+        cachedGateway = null;
+        config$.next(next);
+
+        if (strategy === "pull_replace_local") await resetLocalStorage();
+      } else {
+        saveGitHubConfig(next);
+        cachedGateway = null;
+        config$.next(next);
+      }
+
+      if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: Boolean(strategy) });
+    },
+
+    disconnectToken() {
+      cachedGateway = null;
+      config$.next(clearGitHubToken());
+    },
+
+    syncNow: (opts?: { forceFullCold?: boolean }) => syncEngine.syncNow(opts),
+    setAutoSyncPaused: (paused: boolean) => syncEngine.setAutoSyncPaused(paused),
+    takeOverLock: async () => {
+      await db.takeOverLock?.();
+    },
+
+    async getDbStats(): Promise<DbStats> {
+      const rows = await db.query<{ byteSize: number; freeBytes: number; itemCount: number }>(
+        `SELECT
+          (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size) AS byteSize,
+          (SELECT freelist_count FROM pragma_freelist_count) * (SELECT page_size FROM pragma_page_size) AS freeBytes,
+          (SELECT COUNT(*) FROM items) AS itemCount`,
+      );
+      const r = rows[0];
+      return { byteSize: Number(r?.byteSize ?? 0), freeBytes: Number(r?.freeBytes ?? 0), itemCount: Number(r?.itemCount ?? 0) };
+    },
+
+    exportDatabase: () => db.exportBytes(),
+    cleanDatabase: () => db.vacuum(),
+
+    async wipeLocalDatabase() {
+      await syncEngine.waitForIdle();
+      const next: GitHubConfig = { token: config$.value.token, owner: "", repo: "", projectNumber: 0 };
+      saveGitHubConfig(next);
+      cachedGateway = null;
+      config$.next(next);
+      await resetLocalStorage();
+    },
+
+    async forceResetDatabase() {
+      await syncEngine.waitForIdle();
+      await resetLocalStorage();
+      if (isConfigReady(config$.value)) await syncEngine.syncNow({ forceFullCold: true });
+    },
+  };
+}

@@ -1,7 +1,6 @@
 import type { GitHubConfig } from "../github/types";
 
 const CONFIG_STORAGE_KEY = "github.config.v1";
-const SPLIT_STORAGE_KEY = "ui.splitPct.v1";
 const COLOR_MODE_STORAGE_KEY = "ui.colorMode.v1";
 
 export type ColorMode = "dark" | "light";
@@ -37,8 +36,7 @@ export function saveGitHubConfig(config: GitHubConfig): void {
 }
 
 export function clearGitHubToken(): GitHubConfig {
-  const current = loadGitHubConfig();
-  const next: GitHubConfig = { ...current, token: "" };
+  const next: GitHubConfig = { ...loadGitHubConfig(), token: "" };
   saveGitHubConfig(next);
   return next;
 }
@@ -53,27 +51,6 @@ export function isSameRemote(a: Pick<GitHubConfig, "owner" | "repo" | "projectNu
     a.repo.trim().toLowerCase() === b.repo.trim().toLowerCase() &&
     a.projectNumber === b.projectNumber
   );
-}
-
-export function loadSplitPct(): number {
-  try {
-    const raw = localStorage.getItem(SPLIT_STORAGE_KEY);
-    if (raw !== null && raw.trim() !== "") {
-      const val = Number(raw);
-      if (Number.isFinite(val) && val >= 0 && val <= 100) return val;
-    }
-  } catch {
-    // Ignore storage read failure
-  }
-  return 56;
-}
-
-export function saveSplitPct(pct: number): void {
-  try {
-    localStorage.setItem(SPLIT_STORAGE_KEY, String(Math.round(pct * 10) / 10));
-  } catch {
-    // Ignore storage write failure
-  }
 }
 
 export function loadColorMode(): ColorMode {

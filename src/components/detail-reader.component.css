@@ -172,7 +172,7 @@
       }
     }
 
-    & img.att {
+    & up-media-img.att {
       display: block;
       margin-top: var(--s2);
       max-width: 100%;
@@ -234,7 +234,7 @@
         background: var(--control-bgColor-hover);
       }
 
-      & .bl-num {
+      & .ref-num {
         color: var(--fgColor-accent);
         font-size: var(--text-xs);
         flex-shrink: 0;

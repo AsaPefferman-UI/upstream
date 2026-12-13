@@ -1,0 +1,76 @@
+:host {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  --split-pct: 56%;
+}
+
+:host([dragging]) {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.pane-primary {
+  display: flex;
+  flex: 0 1 var(--split-pct);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane-secondary {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.divider {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  background: var(--bgColor-default);
+  border-left: 1px solid var(--borderColor-default);
+  outline: none;
+
+  &:hover,
+  &:focus-visible {
+    border-left-color: var(--fgColor-accent);
+    background: var(--bgColor-accent-muted);
+  }
+}
+
+:host([dragging]) .divider {
+  border-left-color: var(--fgColor-accent);
+  background: var(--bgColor-accent-muted);
+}
+
+:host([collapsed]) {
+  & .pane-primary {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  & .divider,
+  & .pane-secondary {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .divider {
+    display: none;
+  }
+
+  .pane-primary,
+  .pane-secondary {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  :host(:not([collapsed])) .pane-primary {
+    display: none;
+  }
+}

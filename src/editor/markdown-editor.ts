@@ -1,7 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { languages } from "@codemirror/language-data";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -23,6 +22,7 @@ export interface MarkdownEditorOptions {
 export interface MarkdownEditorHandle {
   setValue(next: string): void;
   insertSnippet(snippet: string): void;
+  focus(): void;
   destroy(): void;
 }
 
@@ -46,7 +46,7 @@ export function mountMarkdownEditor(container: HTMLElement, opts: MarkdownEditor
       extensions: [
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
-        markdown({ base: markdownLanguage, codeLanguages: languages }),
+        markdown({ base: markdownLanguage }),
         syntaxHighlighting(primerHighlight),
         EditorView.lineWrapping,
         placeholder(opts.placeholderText || "Description..."),
@@ -67,6 +67,9 @@ export function mountMarkdownEditor(container: HTMLElement, opts: MarkdownEditor
     insertSnippet(snippet: string) {
       const pos = view.state.selection.main.head;
       view.dispatch({ changes: { from: pos, to: pos, insert: snippet }, selection: { anchor: pos + snippet.length } });
+      view.focus();
+    },
+    focus() {
       view.focus();
     },
     destroy() {

@@ -8,7 +8,7 @@ import {
   type MergeableField,
   type ProjectFieldRecord,
 } from "../domain/item";
-import type { BatchFieldMutationOp, BootstrapData, PermissionCheckResult, RemoteMappedItem } from "./types";
+import { WRITABLE_REPO_PERMISSIONS, type BatchFieldMutationOp, type BootstrapData, type PermissionCheckResult, type RemoteMappedItem } from "./types";
 
 export interface RawGraphQLItemNode {
   id: string;
@@ -166,8 +166,6 @@ export function buildFieldMutationOps(
   return ops;
 }
 
-const WRITE_REPO_PERMISSIONS = new Set(["ADMIN", "MAINTAIN", "WRITE", "TRIAGE"]);
-
 export function validateBootstrapPermissions(data: BootstrapData): PermissionCheckResult {
   const details: string[] = [];
   let ok = true;
@@ -186,7 +184,7 @@ export function validateBootstrapPermissions(data: BootstrapData): PermissionChe
       ok = false;
       details.push(`Repository ${data.repository.nameWithOwner} is archived.`);
     }
-    if (!WRITE_REPO_PERMISSIONS.has(data.repository.viewerPermission)) {
+    if (!WRITABLE_REPO_PERMISSIONS.has(data.repository.viewerPermission)) {
       ok = false;
       details.push(`Repo permission is ${data.repository.viewerPermission} (need WRITE/ADMIN).`);
     } else {

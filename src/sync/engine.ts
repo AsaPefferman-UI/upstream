@@ -1,7 +1,8 @@
-import { BehaviorSubject, type Observable, Subscription } from "rxjs";
+import { BehaviorSubject, filter, from, switchMap, type Observable, Subscription } from "rxjs";
 import { setSyncMeta } from "../db/mutations";
+import { getOutboxCounts } from "../db/outbox";
 import type { DatabasePort } from "../db/port";
-import { getAllSyncMeta, getOutboxCounts } from "../db/queries";
+import { getAllSyncMeta } from "../db/queries";
 import type { SyncEvent, SyncStatus } from "../domain/item";
 import { GitHubApiError, type GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
@@ -28,9 +29,16 @@ export interface SyncEngine {
   handleOffline(): void;
   handleVisibilityVisible(): Promise<void>;
   setAutoSyncPaused(paused: boolean): Promise<void>;
-  refreshCounts(): Promise<void>;
   waitForIdle(): Promise<void>;
   dispose(): void;
+}
+
+type RunKind = "push" | "sync" | "cold";
+
+function mergeRunKind(a: RunKind | null, b: RunKind): RunKind {
+  if (!a || a === "push") return b;
+  if (a === "cold" || b === "cold") return "cold";
+  return "sync";
 }
 
 function createInitialStatus(online: boolean): SyncStatus {
@@ -52,6 +60,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   const visibilityStaleMs = opts.visibilityStaleMs ?? 60_000;
 
   let inFlightSync: Promise<void> | null = null;
+  let queuedRun: RunKind | null = null;
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
@@ -67,15 +76,24 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     patchStatus((prev) => ({ ...prev, recentEvents: [{ at: new Date().toISOString(), kind, summary }, ...prev.recentEvents].slice(0, 30) }));
   }
 
-  async function refreshCounts(): Promise<void> {
-    if (disposed) return;
-    const outgoing = await getOutboxCounts(opts.db);
-    patchStatus((prev) => ({ ...prev, outgoing }));
+  function clearTimers(): void {
+    if (pushTimer) {
+      clearTimeout(pushTimer);
+      pushTimer = null;
+    }
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
   }
 
-  const tableSub: Subscription = opts.db.tableChanges$.subscribe((tables) => {
-    if (tables.includes("outbox") || tables.includes("items")) void refreshCounts();
-  });
+  // Reactive outgoing counts: switchMap cancels superseded count queries automatically
+  const countsSub: Subscription = opts.db.tableChanges$
+    .pipe(
+      filter((tables) => tables.includes("outbox") || tables.includes("items")),
+      switchMap(() => from(getOutboxCounts(opts.db))),
+    )
+    .subscribe((outgoing) => patchStatus((prev) => ({ ...prev, outgoing })));
 
   function scheduleRetryAt(nextRetryAt: string | null): void {
     if (retryTimer) {
@@ -86,7 +104,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     retryTimer = setTimeout(
       () => {
         retryTimer = null;
-        void runPushOnly();
+        void enqueueRun("push");
       },
       Math.max(500, Date.parse(nextRetryAt) - Date.now()),
     );
@@ -103,27 +121,20 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   }
 
   async function runDrain(gateway: GitHubGateway, stampSyncedEvenIfEmpty: boolean): Promise<void> {
-    await refreshCounts();
+    const initial = await getOutboxCounts(opts.db);
+    patchStatus((p) => ({ ...p, outgoing: initial }));
+
     let failed = 0;
     let pausedOffline = false;
     let nextRetryAt: string | null = null;
     let pushed = 0;
 
-    if (status$.value.outgoing.total > 0) {
+    if (initial.total > 0) {
       patchStatus((p) => ({ ...p, connection: "online", phase: "pushing" }));
       const drain = await drainOutbox(opts.db, gateway, opts.mediaStore, {
-        onJobDone: (_job, summary) => {
-          recordEvent("push", summary);
-          void refreshCounts();
-        },
-        onConflict: (_localId, summary) => {
-          recordEvent("conflict", summary);
-          void refreshCounts();
-        },
-        onPermanentError: (_job, error) => {
-          recordEvent("error", error);
-          void refreshCounts();
-        },
+        onJobDone: (_job, summary) => recordEvent("push", summary),
+        onConflict: (_localId, summary) => recordEvent("conflict", summary),
+        onPermanentError: (_job, error) => recordEvent("error", error),
         onOfflineDetected: () => {
           pausedOffline = true;
         },
@@ -132,12 +143,13 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       ({ failed, pausedOffline, nextRetryAt, pushed } = drain);
     }
 
-    await refreshCounts();
+    const finalCounts = await getOutboxCounts(opts.db);
     if (pausedOffline) {
-      patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
+      patchStatus((p) => ({ ...p, outgoing: finalCounts, connection: "offline", phase: "paused_offline" }));
     } else {
       patchStatus((p) => ({
         ...p,
+        outgoing: finalCounts,
         connection: "online",
         phase: failed > 0 ? "error" : "idle",
         lastSyncedAt: stampSyncedEvenIfEmpty || pushed > 0 ? new Date().toISOString() : p.lastSyncedAt,
@@ -146,18 +158,112 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     }
   }
 
-  function runExclusive(work: (gateway: GitHubGateway) => Promise<void>): Promise<void> {
-    if (inFlightSync) return inFlightSync;
+  async function executePass(kind: RunKind, gateway: GitHubGateway, myEpoch: number): Promise<void> {
+    const isAborted = () => disposed || syncEpoch !== myEpoch;
+
+    if (kind === "push") {
+      const counts = await getOutboxCounts(opts.db);
+      patchStatus((p) => ({ ...p, outgoing: counts }));
+      if (counts.total === 0) return;
+      const meta = await getAllSyncMeta(opts.db);
+      if (!meta.repo_id || !meta.project_id) {
+        patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
+        const boot = await syncMetadata(opts.db, gateway);
+        if (boot.rateLimit) patchStatus((p) => ({ ...p, rateLimitRemaining: boot.rateLimit!.remaining }));
+      }
+      if (isAborted()) return;
+      await runDrain(gateway, false);
+      return;
+    }
+
+    const forceFullCold = kind === "cold";
+    const meta = await getAllSyncMeta(opts.db);
+    const configChanged =
+      !meta.owner || !isSameRemote({ owner: meta.owner, repo: meta.repo || "", projectNumber: Number(meta.project_number) || 0 }, gateway.config);
+
+    if (!meta.repo_id || !meta.project_id || configChanged || forceFullCold || !meta.last_schema_sync_at) {
+      patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
+      const boot = await syncMetadata(opts.db, gateway);
+      if (isAborted()) return;
+      patchStatus((p) => ({
+        ...p,
+        rateLimitRemaining: boot.rateLimit?.remaining ?? p.rateLimitRemaining,
+        incoming: { ...p.incoming, totalCount: boot.project?.totalItems ?? p.incoming.totalCount },
+      }));
+    }
+
+    const latestMeta = await getAllSyncMeta(opts.db);
+    const shouldCold = Boolean(forceFullCold || !latestMeta.last_items_sync_at || configChanged);
+
+    patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_items", incoming: { ...p.incoming, active: true, fetchedCount: 0 } }));
+    const onProgress = (prog: { fetchedCount: number; totalCount: number; rateLimitRemaining: number | null }) =>
+      patchStatus((p) => ({
+        ...p,
+        rateLimitRemaining: prog.rateLimitRemaining ?? p.rateLimitRemaining,
+        incoming: { ...p.incoming, active: true, fetchedCount: prog.fetchedCount, totalCount: prog.totalCount },
+      }));
+
+    const pull = shouldCold
+      ? await pullColdStreaming(opts.db, gateway, onProgress, isAborted)
+      : await pullWarmDelta(opts.db, gateway, latestMeta.last_items_sync_at, onProgress, isAborted);
+
+    if (isAborted()) {
+      patchStatus((p) => ({ ...p, phase: "idle", incoming: { ...p.incoming, active: false } }));
+      return;
+    }
+
+    patchStatus((p) => ({
+      ...p,
+      rateLimitRemaining: pull.rateLimitRemaining ?? p.rateLimitRemaining,
+      incoming: {
+        active: false,
+        fetchedCount: pull.totalCount,
+        totalCount: pull.totalCount,
+        lastAdded: pull.added,
+        lastUpdated: pull.updated,
+        lastRemoved: pull.removed,
+      },
+    }));
+
+    if (pull.added || pull.updated || pull.removed || pull.conflicts) {
+      const parts = [
+        pull.added && `+${pull.added}`,
+        pull.updated && `~${pull.updated}`,
+        pull.removed && `-${pull.removed}`,
+        pull.conflicts && `${pull.conflicts} conflict`,
+      ].filter(Boolean);
+      recordEvent(pull.conflicts ? "conflict" : "pull", `Pulled ${parts.join(", ")}`);
+    }
+
+    await runDrain(gateway, true);
+  }
+
+  // Coalescing single-flight runner: overlapping requests queue one follow-up pass instead of being dropped
+  function enqueueRun(kind: RunKind): Promise<void> {
+    if (inFlightSync) {
+      queuedRun = mergeRunKind(queuedRun, kind);
+      return inFlightSync;
+    }
     const gateway = opts.getGateway();
     if (!gateway) return Promise.resolve();
     if (!isNavOnline()) {
       patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
       return Promise.resolve();
     }
+
+    const myEpoch = syncEpoch;
     inFlightSync = (async () => {
+      let nextKind: RunKind | null = kind;
       try {
-        await work(gateway);
+        while (nextKind && !disposed && syncEpoch === myEpoch) {
+          const currentGateway = opts.getGateway();
+          if (!currentGateway || !isNavOnline()) break;
+          await executePass(nextKind, currentGateway, myEpoch);
+          nextKind = queuedRun;
+          queuedRun = null;
+        }
       } catch (err) {
+        queuedRun = null;
         handleTopLevelError(err);
       } finally {
         inFlightSync = null;
@@ -166,109 +272,28 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     return inFlightSync;
   }
 
-  const runPushOnly = () =>
-    runExclusive(async (gateway) => {
-      const myEpoch = syncEpoch;
-      await refreshCounts();
-      if (status$.value.outgoing.total === 0) return;
-      const meta = await getAllSyncMeta(opts.db);
-      if (!meta.repo_id || !meta.project_id) {
-        patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
-        const boot = await syncMetadata(opts.db, gateway);
-        if (boot.rateLimit) patchStatus((p) => ({ ...p, rateLimitRemaining: boot.rateLimit!.remaining }));
-      }
-      if (disposed || syncEpoch !== myEpoch) return;
-      await runDrain(gateway, false);
-    });
-
-  const syncNow = (syncOpts?: { forceFullCold?: boolean }) =>
-    runExclusive(async (gateway) => {
-      const myEpoch = syncEpoch;
-      const isAborted = () => disposed || syncEpoch !== myEpoch;
-      await refreshCounts();
-      const meta = await getAllSyncMeta(opts.db);
-      const configChanged =
-        !meta.owner || !isSameRemote({ owner: meta.owner, repo: meta.repo || "", projectNumber: Number(meta.project_number) || 0 }, gateway.config);
-
-      if (!meta.repo_id || !meta.project_id || configChanged || syncOpts?.forceFullCold || !meta.last_schema_sync_at) {
-        patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
-        const boot = await syncMetadata(opts.db, gateway);
-        if (isAborted()) return;
-        patchStatus((p) => ({
-          ...p,
-          rateLimitRemaining: boot.rateLimit?.remaining ?? p.rateLimitRemaining,
-          incoming: { ...p.incoming, totalCount: boot.project?.totalItems ?? p.incoming.totalCount },
-        }));
-      }
-
-      // Pull always runs before push so 3-way merge protects offline edits
-      const latestMeta = await getAllSyncMeta(opts.db);
-      const shouldCold = Boolean(syncOpts?.forceFullCold || !latestMeta.last_items_sync_at || configChanged);
-
-      patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_items", incoming: { ...p.incoming, active: true, fetchedCount: 0 } }));
-      const onProgress = (prog: { fetchedCount: number; totalCount: number; rateLimitRemaining: number | null }) =>
-        patchStatus((p) => ({
-          ...p,
-          rateLimitRemaining: prog.rateLimitRemaining ?? p.rateLimitRemaining,
-          incoming: { ...p.incoming, active: true, fetchedCount: prog.fetchedCount, totalCount: prog.totalCount },
-        }));
-
-      const pull = shouldCold
-        ? await pullColdStreaming(opts.db, gateway, onProgress, isAborted)
-        : await pullWarmDelta(opts.db, gateway, latestMeta.last_items_sync_at, onProgress, isAborted);
-
-      if (isAborted()) {
-        patchStatus((p) => ({ ...p, phase: "idle", incoming: { ...p.incoming, active: false } }));
-        return;
-      }
-
-      patchStatus((p) => ({
-        ...p,
-        rateLimitRemaining: pull.rateLimitRemaining ?? p.rateLimitRemaining,
-        incoming: {
-          active: false,
-          fetchedCount: pull.totalCount,
-          totalCount: pull.totalCount,
-          lastAdded: pull.added,
-          lastUpdated: pull.updated,
-          lastRemoved: pull.removed,
-        },
-      }));
-
-      if (pull.added || pull.updated || pull.removed || pull.conflicts) {
-        const parts = [
-          pull.added && `+${pull.added}`,
-          pull.updated && `~${pull.updated}`,
-          pull.removed && `-${pull.removed}`,
-          pull.conflicts && `${pull.conflicts} conflict`,
-        ].filter(Boolean);
-        recordEvent(pull.conflicts ? "conflict" : "pull", `Pulled ${parts.join(", ")}`);
-      }
-
-      await runDrain(gateway, true);
-    });
+  const syncNow = (syncOpts?: { forceFullCold?: boolean }) => enqueueRun(syncOpts?.forceFullCold ? "cold" : "sync");
 
   return {
     status$: status$.asObservable(),
     getStatus: () => status$.value,
 
     async start(): Promise<void> {
-      const meta = await getAllSyncMeta(opts.db);
+      const [meta, outgoing] = await Promise.all([getAllSyncMeta(opts.db), getOutboxCounts(opts.db)]);
       const paused = meta.auto_sync_paused === "1";
       patchStatus((p) => ({
         ...p,
+        outgoing,
         autoSyncPaused: paused,
         lastSyncedAt: meta.last_items_sync_at || null,
         incoming: { ...p.incoming, totalCount: Number(meta.remote_total_count || 0) },
       }));
-      await refreshCounts();
       if (!paused && isNavOnline() && opts.getGateway()) await syncNow();
     },
 
     syncNow,
 
     schedulePush(): void {
-      void refreshCounts();
       if (disposed || status$.value.autoSyncPaused) return;
       if (!isNavOnline()) {
         patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
@@ -277,7 +302,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       if (pushTimer) clearTimeout(pushTimer);
       pushTimer = setTimeout(() => {
         pushTimer = null;
-        void runPushOnly();
+        void enqueueRun("push");
       }, writeDebounceMs);
     },
 
@@ -288,8 +313,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     },
 
     handleOffline(): void {
-      if (pushTimer) clearTimeout(pushTimer);
-      if (retryTimer) clearTimeout(retryTimer);
+      clearTimers();
       patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
     },
 
@@ -302,34 +326,22 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     async setAutoSyncPaused(paused: boolean): Promise<void> {
       await setSyncMeta(opts.db, { auto_sync_paused: paused ? "1" : "0" });
       patchStatus((p) => ({ ...p, autoSyncPaused: paused }));
-      if (paused) {
-        if (pushTimer) clearTimeout(pushTimer);
-        if (retryTimer) clearTimeout(retryTimer);
-      } else if (isNavOnline()) {
-        await syncNow();
-      }
+      if (paused) clearTimers();
+      else if (isNavOnline()) await syncNow();
     },
-
-    refreshCounts,
 
     async waitForIdle(): Promise<void> {
       syncEpoch += 1;
-      if (pushTimer) {
-        clearTimeout(pushTimer);
-        pushTimer = null;
-      }
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
+      queuedRun = null;
+      clearTimers();
       if (inFlightSync) await inFlightSync;
     },
 
     dispose(): void {
       disposed = true;
-      if (pushTimer) clearTimeout(pushTimer);
-      if (retryTimer) clearTimeout(retryTimer);
-      tableSub.unsubscribe();
+      queuedRun = null;
+      clearTimers();
+      countsSub.unsubscribe();
       status$.complete();
     },
   };

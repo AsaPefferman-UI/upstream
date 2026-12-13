@@ -9,7 +9,7 @@ import { createMemoryMediaStore } from "../media/opfs-store";
 import { saveLocalMedia } from "../media/resolver";
 import { isSameRemote } from "../state/config";
 import { createSyncEngine } from "./engine";
-import { threeWayMerge } from "./merge";
+import { threeWayMerge } from "../domain/merge";
 import { drainOutbox } from "./outbox";
 import { formatWarmDeltaQuery } from "./pull";
 import { clearRemoteProjectItems, rehomeLocalForRemote } from "./rehome";

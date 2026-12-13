@@ -9,16 +9,15 @@ import type {
   MediaAssetRecord,
   MediaUploadState,
   MergeableField,
-  OutboxOpType,
-  OutboxRecord,
-  OutboxStatus,
   ProjectFieldOption,
   ProjectFieldRecord,
   ProjectViewRecord,
   SyncItemStatus,
 } from "../domain/item";
-import { buildFtsQuery, extractDoiCore, extractUrlsFromText, normalizeUrlForDedup } from "../domain/text";
+import { buildFtsQuery, extractNormalizedUrls } from "../domain/text";
 import type { DatabasePort } from "./port";
+
+export { getOutboxCounts, getOutboxJobs, hydrateOutbox } from "./outbox";
 
 export interface RawItemRow {
   local_id: string;
@@ -47,20 +46,16 @@ export interface RawItemRow {
   incoming_count?: number;
 }
 
-interface RawOutboxRow {
-  id: number;
-  op_type: string;
-  entity_local_id: string;
-  depends_on_id: number | null;
-  step: string;
-  checkpoint_json: string;
-  payload_json: string;
-  status: string;
-  attempts: number;
-  next_retry_at: string | null;
-  last_error: string;
+export interface RawMediaAssetRow {
+  asset_id: string;
+  filename: string;
+  repo_path: string;
+  mime_type: string;
+  byte_size: number;
+  opfs_path: string;
+  remote_url: string;
+  upload_state: string;
   created_at: string;
-  updated_at: string;
 }
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -105,21 +100,17 @@ export function hydrateItemSummary(row: RawItemRow): KnowledgeItemSummary {
   };
 }
 
-export function hydrateOutbox(row: RawOutboxRow): OutboxRecord {
+export function hydrateMediaAsset(r: RawMediaAssetRow): MediaAssetRecord {
   return {
-    id: Number(row.id),
-    opType: row.op_type as OutboxOpType,
-    entityLocalId: row.entity_local_id,
-    dependsOnId: row.depends_on_id == null ? null : Number(row.depends_on_id),
-    step: row.step,
-    checkpoint: safeJsonParse<Record<string, unknown>>(row.checkpoint_json, {}),
-    payload: safeJsonParse<Record<string, unknown>>(row.payload_json, {}),
-    status: row.status as OutboxStatus,
-    attempts: Number(row.attempts),
-    nextRetryAt: row.next_retry_at,
-    lastError: row.last_error,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    assetId: r.asset_id,
+    filename: r.filename,
+    repoPath: r.repo_path,
+    mimeType: r.mime_type,
+    byteSize: Number(r.byte_size),
+    opfsPath: r.opfs_path,
+    remoteUrl: r.remote_url,
+    uploadState: r.upload_state as MediaUploadState,
+    createdAt: r.created_at,
   };
 }
 
@@ -196,45 +187,37 @@ export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit =
   if (!trimmed) {
     const rows = await db.query<RawItemRow>(
       `SELECT * FROM items WHERE is_archived = 0
-       ORDER BY
-         CASE WHEN sync_status = 'pending_create' THEN 0 ELSE 1 END ASC,
-         remote_updated_at DESC, local_updated_at DESC
-       LIMIT ?`,
+       ORDER BY CASE WHEN sync_status = 'pending_create' THEN 0 ELSE 1 END ASC, remote_updated_at DESC, local_updated_at DESC LIMIT ?`,
       [limit],
     );
     return rows.map(hydrateItem);
   }
 
+  const runFts = (raw: string) => {
+    const q = buildFtsQuery(raw);
+    return q
+      ? db.query<RawItemRow>(
+          `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
+           WHERE items_fts MATCH ? AND i.is_archived = 0 ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC LIMIT ?`,
+          [q, limit],
+        )
+      : Promise.resolve([]);
+  };
+
   const digits = trimmed.replace(/^#/, "");
   if (/^\d+$/.test(digits)) {
     const numRows = await db.query<RawItemRow>(
-      `SELECT * FROM items WHERE is_archived = 0 AND CAST(issue_number AS TEXT) LIKE ? ORDER BY issue_number DESC LIMIT ?`,
+      "SELECT * FROM items WHERE is_archived = 0 AND CAST(issue_number AS TEXT) LIKE ? ORDER BY issue_number DESC LIMIT ?",
       [`${digits}%`, limit],
     );
     if (numRows.length >= limit) return numRows.map(hydrateItem);
     const seen = new Set(numRows.map((r) => r.local_id));
-    const ftsQuery = buildFtsQuery(digits);
-    const ftsRows = ftsQuery
-      ? await db.query<RawItemRow>(
-          `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
-           WHERE items_fts MATCH ? AND i.is_archived = 0 ORDER BY bm25(items_fts) ASC LIMIT ?`,
-          [ftsQuery, limit],
-        )
-      : [];
     const combined = [...numRows];
-    for (const r of ftsRows) if (!seen.has(r.local_id) && combined.length < limit) combined.push(r);
+    for (const r of await runFts(digits)) if (!seen.has(r.local_id) && combined.length < limit) combined.push(r);
     return combined.map(hydrateItem);
   }
 
-  const ftsQuery = buildFtsQuery(trimmed);
-  if (!ftsQuery) return [];
-  const rows = await db.query<RawItemRow>(
-    `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
-     WHERE items_fts MATCH ? AND i.is_archived = 0
-     ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC LIMIT ?`,
-    [ftsQuery, limit],
-  );
-  return rows.map(hydrateItem);
+  return (await runFts(trimmed)).map(hydrateItem);
 }
 
 export interface DuplicateMatchResult {
@@ -246,21 +229,11 @@ export async function findPotentialDuplicates(
   db: DatabasePort,
   input: { texts?: readonly string[]; title?: string; excludeLocalId?: string },
 ): Promise<DuplicateMatchResult> {
-  const candidates = new Set<string>();
-  for (const text of input.texts ?? []) {
-    for (const u of extractUrlsFromText(text)) {
-      const n = normalizeUrlForDedup(u);
-      if (n) candidates.add(n);
-    }
-    const doi = extractDoiCore(text);
-    if (doi) candidates.add(`doi:${doi}`);
-  }
-
+  const list = extractNormalizedUrls(input.texts ?? []);
   const exact: KnowledgeItem[] = [];
   const exactIds = new Set<string>();
 
-  if (candidates.size > 0) {
-    const list = [...candidates];
+  if (list.length > 0) {
     const placeholders = list.map(() => "?").join(", ");
     const rows = await db.query<RawItemRow>(
       `SELECT DISTINCT i.* FROM item_urls u
@@ -289,60 +262,42 @@ export async function findPotentialDuplicates(
 
 export async function getBacklinks(
   db: DatabasePort,
-  item: Pick<KnowledgeItem, "localId" | "issueNumber">,
+  item: Pick<KnowledgeItem, "localId" | "issueNumber"> & { outgoingCount?: number; incomingCount?: number },
 ): Promise<{ outgoing: KnowledgeItem[]; incoming: KnowledgeItem[] }> {
-  const [outgoingRows, incomingRows] = await Promise.all([
-    db.query<RawItemRow>(
-      `SELECT DISTINCT i.* FROM item_links l
+  const needOut = item.outgoingCount === undefined || item.outgoingCount > 0;
+  const needIn = item.incomingCount === undefined || item.incomingCount > 0;
+  if (!needOut && !needIn) return { outgoing: [], incoming: [] };
+
+  // Single SQLite query returns both outgoing and incoming links in one worker roundtrip
+  const parts: string[] = [];
+  const params: Array<string | number> = [];
+  if (needOut) {
+    parts.push(
+      `SELECT DISTINCT 'out' AS _dir, i.* FROM item_links l
        JOIN items i ON (l.target_issue_number > 0 AND i.issue_number = l.target_issue_number)
                     OR (l.target_local_id != '' AND i.local_id = l.target_local_id)
-       WHERE l.source_local_id = ? AND i.local_id != ?
-       ORDER BY COALESCE(i.issue_number, 0) DESC, i.title ASC`,
-      [item.localId, item.localId],
-    ),
-    db.query<RawItemRow>(
-      `SELECT DISTINCT i.* FROM item_links l
+       WHERE l.source_local_id = ? AND i.local_id != ?`,
+    );
+    params.push(item.localId, item.localId);
+  }
+  if (needIn) {
+    parts.push(
+      `SELECT DISTINCT 'in' AS _dir, i.* FROM item_links l
        JOIN items i ON i.local_id = l.source_local_id
        WHERE ((? > 0 AND l.target_issue_number = ?) OR l.target_local_id = ?)
-         AND i.local_id != ?
-       ORDER BY COALESCE(i.issue_number, 0) DESC, i.title ASC`,
-      [item.issueNumber ?? 0, item.issueNumber ?? 0, item.localId, item.localId],
-    ),
-  ]);
-
-  return { outgoing: outgoingRows.map(hydrateItem), incoming: incomingRows.map(hydrateItem) };
-}
-
-export async function getOutboxJobs(db: DatabasePort): Promise<OutboxRecord[]> {
-  const rows = await db.query<RawOutboxRow>("SELECT * FROM outbox ORDER BY id ASC");
-  return rows.map(hydrateOutbox);
-}
-
-export async function getOutboxCounts(db: DatabasePort) {
-  const [outboxRows, conflictRows] = await Promise.all([
-    db.query<{ op_type: string; status: string; c: number }>("SELECT op_type, status, COUNT(*) AS c FROM outbox GROUP BY op_type, status"),
-    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE sync_status = 'conflict'"),
-  ]);
-
-  let creates = 0;
-  let updates = 0;
-  let mediaUploads = 0;
-  let failed = 0;
-  let activeTotal = 0;
-
-  for (const r of outboxRows) {
-    const count = Number(r.c);
-    if (r.status === "failed") {
-      failed += count;
-    } else if (r.status === "queued" || r.status === "in_flight") {
-      activeTotal += count;
-      if (r.op_type === "CREATE_ITEM") creates += count;
-      else if (r.op_type === "UPDATE_ITEM") updates += count;
-      else if (r.op_type === "UPLOAD_MEDIA") mediaUploads += count;
-    }
+         AND i.local_id != ?`,
+    );
+    params.push(item.issueNumber ?? 0, item.issueNumber ?? 0, item.localId, item.localId);
   }
 
-  return { total: activeTotal, creates, updates, mediaUploads, conflicts: Number(conflictRows[0]?.c ?? 0), failed };
+  const rows = await db.query<RawItemRow & { _dir: "out" | "in" }>(
+    `SELECT * FROM (${parts.join(" UNION ALL ")}) ORDER BY COALESCE(issue_number, 0) DESC, title ASC`,
+    params,
+  );
+  const outgoing: KnowledgeItem[] = [];
+  const incoming: KnowledgeItem[] = [];
+  for (const r of rows) (r._dir === "out" ? outgoing : incoming).push(hydrateItem(r));
+  return { outgoing, incoming };
 }
 
 export interface SyncBindingState {
@@ -353,48 +308,30 @@ export interface SyncBindingState {
 }
 
 export async function getSyncBindingState(db: DatabasePort): Promise<SyncBindingState> {
-  const [meta, totalRows, unsyncedRows, outboxRows] = await Promise.all([
+  const [meta, counts] = await Promise.all([
     getAllSyncMeta(db),
-    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items"),
-    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE sync_status != 'synced'"),
-    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM outbox"),
+    db.query<{ totalItems: number; unsyncedItems: number; outboxCount: number }>(
+      `SELECT
+        (SELECT COUNT(*) FROM items) AS totalItems,
+        (SELECT COUNT(*) FROM items WHERE sync_status != 'synced') AS unsyncedItems,
+        (SELECT COUNT(*) FROM outbox) AS outboxCount`,
+    ),
   ]);
   const projectNumber = Number(meta.project_number);
   const bound =
     meta.project_id && meta.owner && meta.repo && projectNumber > 0
       ? { owner: meta.owner, repo: meta.repo, projectNumber, repoId: meta.repo_id || "", projectId: meta.project_id }
       : null;
+  const c = counts[0];
   return {
     bound,
-    totalItems: Number(totalRows[0]?.c ?? 0),
-    unsyncedItems: Number(unsyncedRows[0]?.c ?? 0),
-    outboxCount: Number(outboxRows[0]?.c ?? 0),
+    totalItems: Number(c?.totalItems ?? 0),
+    unsyncedItems: Number(c?.unsyncedItems ?? 0),
+    outboxCount: Number(c?.outboxCount ?? 0),
   };
 }
 
 export async function getMediaAssetByFilename(db: DatabasePort, filename: string): Promise<MediaAssetRecord | null> {
-  const rows = await db.query<{
-    asset_id: string;
-    filename: string;
-    repo_path: string;
-    mime_type: string;
-    byte_size: number;
-    opfs_path: string;
-    remote_url: string;
-    upload_state: string;
-    created_at: string;
-  }>("SELECT * FROM media_assets WHERE filename = ? OR asset_id = ? LIMIT 1", [filename, filename]);
-  const r = rows[0];
-  if (!r) return null;
-  return {
-    assetId: r.asset_id,
-    filename: r.filename,
-    repoPath: r.repo_path,
-    mimeType: r.mime_type,
-    byteSize: Number(r.byte_size),
-    opfsPath: r.opfs_path,
-    remoteUrl: r.remote_url,
-    uploadState: r.upload_state as MediaUploadState,
-    createdAt: r.created_at,
-  };
+  const rows = await db.query<RawMediaAssetRow>("SELECT * FROM media_assets WHERE filename = ? OR asset_id = ? LIMIT 1", [filename, filename]);
+  return rows[0] ? hydrateMediaAsset(rows[0]) : null;
 }

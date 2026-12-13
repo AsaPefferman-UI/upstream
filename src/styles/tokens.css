@@ -27,7 +27,6 @@
 
   --topbar-h: 44px;
   --facetbar-h: 36px;
-  --master-basis: 56%;
 }
 
 :root[data-color-mode="dark"] {

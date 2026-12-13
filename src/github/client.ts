@@ -43,6 +43,11 @@ interface PageInfo {
   endCursor: string | null;
 }
 
+interface ProjectOwnerPayload<TProject> {
+  rateLimit: GitHubRateLimit | null;
+  repositoryOwner: { projectV2: TProject | null } | null;
+}
+
 function parseRetryAfter(headers: Headers): number | null {
   const retryAfter = headers.get("Retry-After");
   if (retryAfter) {
@@ -110,6 +115,14 @@ export async function githubGraphql<T>(
   return { data: payload.data, headers: response.headers };
 }
 
+function requireProject<T>(data: ProjectOwnerPayload<T>): T {
+  const proj = data.repositoryOwner?.projectV2;
+  if (!proj) throw new GitHubApiError("ProjectV2 not found", { status: 404, transient: false });
+  return proj;
+}
+
+const mapNodes = (nodes: RawGraphQLItemNode[]) => nodes.map(mapRemoteNodeToItem).filter((i): i is NonNullable<typeof i> => i !== null);
+
 export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch = fetch): GitHubGateway {
   const restContentsUrl = (repoPath: string) =>
     `${REST_ENDPOINT}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${repoPath.split("/").map(encodeURIComponent).join("/")}`;
@@ -117,58 +130,41 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
   const graphql = <T>(query: string, variables: Record<string, unknown>, allowPartialData = false) =>
     githubGraphql<T>(config.token, query, variables, { allowPartialData, fetchImpl });
 
+  const projectVars = (extra: Record<string, unknown>) => ({ owner: config.owner, projectNumber: config.projectNumber, ...extra });
+
   return {
     config,
 
     async bootstrap(): Promise<BootstrapData> {
-      type RawBoot = {
-        viewer: { id: string; login: string; name: string | null };
-        rateLimit: GitHubRateLimit | null;
-        repository: {
-          id: string;
-          name: string;
-          nameWithOwner: string;
-          url: string;
-          isPrivate: boolean;
-          isArchived: boolean;
-          hasIssuesEnabled: boolean;
-          viewerPermission: string;
-          defaultBranchRef?: { name: string } | null;
-          labels: { nodes: Array<{ id: string; name: string; color: string; description: string | null }> };
-        } | null;
-        repositoryOwner: {
-          projectV2?: {
-            id: string;
-            number: number;
-            title: string;
-            url: string;
-            public: boolean;
-            closed: boolean;
-            viewerCanUpdate: boolean;
-            items: { totalCount: number };
-            fields: {
-              nodes: Array<{
-                id?: string;
-                name?: string;
-                dataType?: string;
-                options?: ProjectFieldOption[];
-                multiSelectOptions?: ProjectFieldOption[];
-                configuration?: { iterations?: Array<{ id: string; title: string; startDate: string }> };
-              }>;
-            };
-            views: {
-              nodes: Array<{ id: string; number: number; name: string; layout: string; filter: string | null; fields?: { nodes?: Array<{ id?: string }> } }>;
-            };
-          } | null;
-        } | null;
+      type RawField = {
+        id?: string;
+        name?: string;
+        dataType?: string;
+        options?: ProjectFieldOption[];
+        multiSelectOptions?: ProjectFieldOption[];
+        configuration?: { iterations?: Array<{ id: string; title: string; startDate: string }> };
+      };
+      type RawView = { id: string; number: number; name: string; layout: string; filter: string | null; fields?: { nodes?: Array<{ id?: string }> } };
+      type RawRepo = Omit<NonNullable<BootstrapData["repository"]>, "defaultBranch" | "labels"> & {
+        defaultBranchRef?: { name: string } | null;
+        labels: { nodes: Array<{ id: string; name: string; color: string; description: string | null }> };
+      };
+      type RawProj = Omit<NonNullable<BootstrapData["project"]>, "totalItems" | "fields" | "views"> & {
+        items: { totalCount: number };
+        fields: { nodes: RawField[] };
+        views: { nodes: RawView[] };
       };
 
-      const { data, headers } = await graphql<RawBoot>(BOOTSTRAP_QUERY, { owner: config.owner, repo: config.repo, projectNumber: config.projectNumber }, true);
+      const { data, headers } = await graphql<ProjectOwnerPayload<RawProj> & { viewer: BootstrapData["viewer"]; repository: RawRepo | null }>(
+        BOOTSTRAP_QUERY,
+        projectVars({ repo: config.repo }),
+        true,
+      );
       const repo = data.repository;
       const proj = data.repositoryOwner?.projectV2 ?? null;
 
       const fields: ProjectFieldRecord[] = (proj?.fields.nodes ?? [])
-        .filter((f): f is Required<Pick<typeof f, "id" | "name" | "dataType">> & typeof f => Boolean(f.id && f.name && f.dataType))
+        .filter((f): f is Required<Pick<RawField, "id" | "name" | "dataType">> & RawField => Boolean(f.id && f.name && f.dataType))
         .map((f) => ({
           id: f.id,
           name: f.name,
@@ -192,81 +188,42 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
         oauthScopes: headers.get("X-OAuth-Scopes"),
         repository: repo
           ? {
-              id: repo.id,
-              name: repo.name,
-              nameWithOwner: repo.nameWithOwner,
-              url: repo.url,
-              isPrivate: repo.isPrivate,
-              isArchived: repo.isArchived,
-              hasIssuesEnabled: repo.hasIssuesEnabled,
-              viewerPermission: repo.viewerPermission,
+              ...repo,
               defaultBranch: repo.defaultBranchRef?.name || "main",
               labels: repo.labels.nodes.map((l) => ({ id: l.id, name: l.name, color: l.color, description: l.description ?? "" })),
             }
           : null,
-        project: proj
-          ? {
-              id: proj.id,
-              number: proj.number,
-              title: proj.title,
-              url: proj.url,
-              public: proj.public,
-              closed: proj.closed,
-              viewerCanUpdate: proj.viewerCanUpdate,
-              totalItems: proj.items.totalCount,
-              fields,
-              views,
-            }
-          : null,
+        project: proj ? { ...proj, totalItems: proj.items.totalCount, fields, views } : null,
       };
     },
 
     async fetchColdItemsPage(after): Promise<RemoteItemsPage> {
-      const { data } = await graphql<{
-        rateLimit: GitHubRateLimit | null;
-        repositoryOwner: { projectV2: { items: { totalCount: number; pageInfo: PageInfo; nodes: RawGraphQLItemNode[] } } | null } | null;
-      }>(COLD_ITEMS_PAGE_QUERY, { owner: config.owner, projectNumber: config.projectNumber, after });
-      const conn = data.repositoryOwner?.projectV2?.items;
-      if (!conn) throw new GitHubApiError("ProjectV2 not found", { status: 404, transient: false });
-      return {
-        items: conn.nodes.map(mapRemoteNodeToItem).filter((i): i is NonNullable<typeof i> => i !== null),
-        totalCount: conn.totalCount,
-        hasNextPage: conn.pageInfo.hasNextPage,
-        endCursor: conn.pageInfo.endCursor,
-        rateLimit: data.rateLimit,
-      };
+      const { data } = await graphql<ProjectOwnerPayload<{ items: { totalCount: number; pageInfo: PageInfo; nodes: RawGraphQLItemNode[] } }>>(
+        COLD_ITEMS_PAGE_QUERY,
+        projectVars({ after }),
+      );
+      const conn = requireProject(data).items;
+      return { items: mapNodes(conn.nodes), totalCount: conn.totalCount, ...conn.pageInfo, rateLimit: data.rateLimit };
     },
 
     async fetchWarmDeltaPage(deltaQuery, after): Promise<WarmDeltaPage> {
-      const { data } = await graphql<{
-        rateLimit: GitHubRateLimit | null;
-        repositoryOwner: { projectV2: { all: { totalCount: number }; delta: { pageInfo: PageInfo; nodes: RawGraphQLItemNode[] } } | null } | null;
-      }>(WARM_DELTA_QUERY, { owner: config.owner, projectNumber: config.projectNumber, deltaQuery, after });
-      const proj = data.repositoryOwner?.projectV2;
-      if (!proj) throw new GitHubApiError("ProjectV2 not found", { status: 404, transient: false });
-      return {
-        allTotalCount: proj.all.totalCount,
-        items: proj.delta.nodes.map(mapRemoteNodeToItem).filter((i): i is NonNullable<typeof i> => i !== null),
-        hasNextPage: proj.delta.pageInfo.hasNextPage,
-        endCursor: proj.delta.pageInfo.endCursor,
-        rateLimit: data.rateLimit,
-      };
+      const { data } = await graphql<ProjectOwnerPayload<{ all: { totalCount: number }; delta: { pageInfo: PageInfo; nodes: RawGraphQLItemNode[] } }>>(
+        WARM_DELTA_QUERY,
+        projectVars({ deltaQuery, after }),
+      );
+      const proj = requireProject(data);
+      return { allTotalCount: proj.all.totalCount, items: mapNodes(proj.delta.nodes), ...proj.delta.pageInfo, rateLimit: data.rateLimit };
     },
 
     async fetchProjectItemIdsPage(after): Promise<ItemIdsPage> {
-      const { data } = await graphql<{
-        rateLimit: GitHubRateLimit | null;
-        repositoryOwner: {
-          projectV2: { items: { pageInfo: PageInfo; nodes: Array<{ id: string; content?: { id?: string; state?: string } | null }> } } | null;
-        } | null;
-      }>(ITEM_IDS_PAGE_QUERY, { owner: config.owner, projectNumber: config.projectNumber, after });
-      const conn = data.repositoryOwner?.projectV2?.items;
-      if (!conn) throw new GitHubApiError("ProjectV2 not found", { status: 404, transient: false });
+      const { data } = await graphql<
+        ProjectOwnerPayload<{ items: { pageInfo: PageInfo; nodes: Array<{ id: string; content?: { id?: string; state?: string } | null }> } }>
+      >(ITEM_IDS_PAGE_QUERY, projectVars({ after }));
+      const conn = requireProject(data).items;
       return {
         ids: conn.nodes.map((n) => n.id),
         openIssueIds: conn.nodes.filter((n) => n.content?.id && n.content.state === "OPEN").map((n) => n.content!.id!),
-        hasNextPage: conn.pageInfo.hasNextPage,
-        endCursor: conn.pageInfo.endCursor,
+        ...conn.pageInfo,
         rateLimit: data.rateLimit,
       };
     },
@@ -280,22 +237,20 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
       const { data } = await graphql<{
         repository: { issues: { nodes: Array<{ id: string; number: number; title: string; body: string; url: string; updatedAt: string }> } } | null;
       }>(RECENT_REPO_ISSUES_QUERY, { owner: config.owner, repo: config.repo, first: limit });
-      return (data.repository?.issues.nodes ?? []).map((n) => ({
-        issueId: n.id,
-        issueNumber: n.number,
-        title: n.title,
-        body: n.body,
-        url: n.url,
-        updatedAt: n.updatedAt,
+      return (data.repository?.issues.nodes ?? []).map(({ id, number, title, body, url, updatedAt }) => ({
+        issueId: id,
+        issueNumber: number,
+        title,
+        body,
+        url,
+        updatedAt,
       }));
     },
 
     async createLabel(input): Promise<LabelRecord> {
       const { data } = await graphql<{ createLabel: { label: { id: string; name: string; color: string; description: string | null } } }>(
         CREATE_LABEL_MUTATION,
-        {
-          input: { repositoryId: input.repositoryId, name: input.name, color: input.color.replace(/^#/, ""), description: input.description ?? "" },
-        },
+        { input: { repositoryId: input.repositoryId, name: input.name, color: input.color.replace(/^#/, ""), description: input.description ?? "" } },
       );
       const l = data.createLabel.label;
       return { id: l.id, name: l.name, color: l.color, description: l.description ?? "" };
@@ -305,8 +260,8 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
       const { data } = await graphql<{ createIssue: { issue: { id: string; number: number; url: string; updatedAt: string } } }>(CREATE_ISSUE_MUTATION, {
         input,
       });
-      const i = data.createIssue.issue;
-      return { issueId: i.id, issueNumber: i.number, url: i.url, updatedAt: i.updatedAt };
+      const { id, number, url, updatedAt } = data.createIssue.issue;
+      return { issueId: id, issueNumber: number, url, updatedAt };
     },
 
     async updateIssue(input) {
@@ -320,8 +275,8 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
         ADD_PROJECT_ITEM_MUTATION,
         { input },
       );
-      const item = data.addProjectV2ItemById.item;
-      return { projectItemId: item.id, fullDatabaseId: item.fullDatabaseId, updatedAt: item.updatedAt };
+      const { id, fullDatabaseId, updatedAt } = data.addProjectV2ItemById.item;
+      return { projectItemId: id, fullDatabaseId, updatedAt };
     },
 
     async batchUpdateItemFields(projectId, itemId, ops: readonly BatchFieldMutationOp[]) {
@@ -386,14 +341,8 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
       return new Uint8Array(await response.arrayBuffer());
     },
 
-    async deleteProjectItem(projectId, itemId) {
-      await graphql(DELETE_PROJECT_ITEM_MUTATION, { projectId, itemId });
-    },
-    async deleteIssue(issueId) {
-      await graphql(DELETE_ISSUE_MUTATION, { issueId });
-    },
-    async deleteLabel(labelId) {
-      await graphql(DELETE_LABEL_MUTATION, { id: labelId });
-    },
+    deleteProjectItem: async (projectId, itemId) => void (await graphql(DELETE_PROJECT_ITEM_MUTATION, { projectId, itemId })),
+    deleteIssue: async (issueId) => void (await graphql(DELETE_ISSUE_MUTATION, { issueId })),
+    deleteLabel: async (id) => void (await graphql(DELETE_LABEL_MUTATION, { id })),
   };
 }
