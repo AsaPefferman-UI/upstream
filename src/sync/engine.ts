@@ -25,8 +25,8 @@ export interface SyncEngine {
   syncNow(opts?: { forceFullCold?: boolean }): Promise<void>;
   schedulePush(): void;
   handleReconnect(): Promise<void>;
+  handleOffline(): void;
   handleVisibilityVisible(): Promise<void>;
-  setOfflineSimulation(offline: boolean): Promise<void>;
   setAutoSyncPaused(paused: boolean): Promise<void>;
   refreshCounts(): Promise<void>;
   waitForIdle(): Promise<void>;
@@ -51,7 +51,6 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   const writeDebounceMs = opts.writeDebounceMs ?? 300;
   const visibilityStaleMs = opts.visibilityStaleMs ?? 60_000;
 
-  let simulatedOffline = false;
   let inFlightSync: Promise<void> | null = null;
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -59,7 +58,6 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   let syncEpoch = 0;
 
   const status$ = new BehaviorSubject<SyncStatus>(createInitialStatus(isNavOnline()));
-  const isEffectivelyOnline = () => !simulatedOffline && isNavOnline();
 
   function patchStatus(updater: (prev: SyncStatus) => SyncStatus): void {
     if (!disposed) status$.next(updater(status$.value));
@@ -84,7 +82,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       clearTimeout(retryTimer);
       retryTimer = null;
     }
-    if (!nextRetryAt || disposed || !isEffectivelyOnline() || status$.value.autoSyncPaused) return;
+    if (!nextRetryAt || disposed || !isNavOnline() || status$.value.autoSyncPaused) return;
     retryTimer = setTimeout(
       () => {
         retryTimer = null;
@@ -152,7 +150,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     if (inFlightSync) return inFlightSync;
     const gateway = opts.getGateway();
     if (!gateway) return Promise.resolve();
-    if (!isEffectivelyOnline()) {
+    if (!isNavOnline()) {
       patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
       return Promise.resolve();
     }
@@ -264,7 +262,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
         incoming: { ...p.incoming, totalCount: Number(meta.remote_total_count || 0) },
       }));
       await refreshCounts();
-      if (!paused && isEffectivelyOnline() && opts.getGateway()) await syncNow();
+      if (!paused && isNavOnline() && opts.getGateway()) await syncNow();
     },
 
     syncNow,
@@ -272,7 +270,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     schedulePush(): void {
       void refreshCounts();
       if (disposed || status$.value.autoSyncPaused) return;
-      if (!isEffectivelyOnline()) {
+      if (!isNavOnline()) {
         patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
         return;
       }
@@ -284,27 +282,21 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     },
 
     async handleReconnect(): Promise<void> {
-      if (!isEffectivelyOnline()) return;
-      patchStatus((p) => ({ ...p, connection: "online" }));
+      if (!isNavOnline()) return;
+      patchStatus((p) => ({ ...p, connection: "online", phase: p.phase === "paused_offline" ? "idle" : p.phase }));
       if (!status$.value.autoSyncPaused) await syncNow();
     },
 
-    async handleVisibilityVisible(): Promise<void> {
-      if (!isEffectivelyOnline() || status$.value.autoSyncPaused || !opts.getGateway()) return;
-      const last = status$.value.lastSyncedAt;
-      if (!last || Date.now() - Date.parse(last) > visibilityStaleMs) await syncNow();
+    handleOffline(): void {
+      if (pushTimer) clearTimeout(pushTimer);
+      if (retryTimer) clearTimeout(retryTimer);
+      patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
     },
 
-    async setOfflineSimulation(offline: boolean): Promise<void> {
-      simulatedOffline = offline;
-      if (offline) {
-        if (pushTimer) clearTimeout(pushTimer);
-        if (retryTimer) clearTimeout(retryTimer);
-        patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
-      } else {
-        patchStatus((p) => ({ ...p, connection: isNavOnline() ? "online" : "offline", phase: "idle" }));
-        if (isEffectivelyOnline() && !status$.value.autoSyncPaused) await syncNow();
-      }
+    async handleVisibilityVisible(): Promise<void> {
+      if (!isNavOnline() || status$.value.autoSyncPaused || !opts.getGateway()) return;
+      const last = status$.value.lastSyncedAt;
+      if (!last || Date.now() - Date.parse(last) > visibilityStaleMs) await syncNow();
     },
 
     async setAutoSyncPaused(paused: boolean): Promise<void> {
@@ -313,7 +305,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       if (paused) {
         if (pushTimer) clearTimeout(pushTimer);
         if (retryTimer) clearTimeout(retryTimer);
-      } else if (isEffectivelyOnline()) {
+      } else if (isNavOnline()) {
         await syncNow();
       }
     },

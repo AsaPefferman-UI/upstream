@@ -9,7 +9,6 @@ export interface SyncDialogProps {
   syncStatus$: Observable<SyncStatus>;
   storageBackend$: Observable<StorageBackend>;
   outboxJobs$: Observable<OutboxRecord[]>;
-  onToggleOffline: (offline: boolean) => void;
   onTogglePause: (paused: boolean) => void;
   onSyncNow: (forceFullCold?: boolean) => void;
 }
@@ -120,12 +119,11 @@ export const SyncDialogComponent = component((props: SyncDialogProps) => {
 
         <div class="dlg-foot">
           <div class="dlg-actions">
-            <button type="button" class="btn" @click=${() => props.onToggleOffline(!isOffline)}>${isOffline ? "Go Online" : "Offline"}</button>
             <button type="button" class="btn" @click=${() => props.onTogglePause(!status.autoSyncPaused)}>${status.autoSyncPaused ? "Resume" : "Pause"}</button>
           </div>
           <div class="dlg-actions">
-            <button type="button" class="btn" ?disabled=${isOffline} @click=${() => props.onSyncNow(true)}>Full Pull</button>
-            <button type="button" class="btn btn-primary" ?disabled=${isOffline} @click=${() => props.onSyncNow(false)}>Sync Now</button>
+            <button type="button" class="btn" @click=${() => props.onSyncNow(true)}>Full Pull</button>
+            <button type="button" class="btn btn-primary" @click=${() => props.onSyncNow(false)}>Sync Now</button>
           </div>
         </div>
       `;

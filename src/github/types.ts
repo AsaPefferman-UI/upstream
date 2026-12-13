@@ -109,6 +109,7 @@ export interface WarmDeltaPage {
 
 export interface ItemIdsPage {
   ids: string[];
+  openIssueIds?: string[];
   hasNextPage: boolean;
   endCursor: string | null;
   rateLimit: GitHubRateLimit | null;
@@ -161,7 +162,7 @@ export interface GitHubGateway {
   batchUpdateItemFields(projectId: string, itemId: string, ops: readonly BatchFieldMutationOp[]): Promise<{ updatedAt: string }>;
   uploadMediaAsset(input: { repoPath: string; base64Content: string; branch: string; message: string }): Promise<{ remoteUrl: string }>;
   downloadRawMediaAsset(repoPath: string): Promise<Uint8Array>;
-  deleteProjectItem?(projectId: string, itemId: string): Promise<void>;
+  deleteProjectItem(projectId: string, itemId: string): Promise<void>;
   deleteIssue?(issueId: string): Promise<void>;
   deleteLabel?(labelId: string): Promise<void>;
 }

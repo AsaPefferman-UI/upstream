@@ -346,21 +346,27 @@ export async function getOutboxCounts(db: DatabasePort) {
 }
 
 export interface SyncBindingState {
-  bound: { owner: string; repo: string; projectNumber: number } | null;
+  bound: { owner: string; repo: string; projectNumber: number; repoId: string; projectId: string } | null;
+  totalItems: number;
   unsyncedItems: number;
   outboxCount: number;
 }
 
 export async function getSyncBindingState(db: DatabasePort): Promise<SyncBindingState> {
-  const [meta, unsyncedRows, outboxRows] = await Promise.all([
+  const [meta, totalRows, unsyncedRows, outboxRows] = await Promise.all([
     getAllSyncMeta(db),
+    db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items"),
     db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items WHERE sync_status != 'synced'"),
     db.query<{ c: number }>("SELECT COUNT(*) AS c FROM outbox"),
   ]);
   const projectNumber = Number(meta.project_number);
-  const bound = meta.project_id && meta.owner && meta.repo && projectNumber > 0 ? { owner: meta.owner, repo: meta.repo, projectNumber } : null;
+  const bound =
+    meta.project_id && meta.owner && meta.repo && projectNumber > 0
+      ? { owner: meta.owner, repo: meta.repo, projectNumber, repoId: meta.repo_id || "", projectId: meta.project_id }
+      : null;
   return {
     bound,
+    totalItems: Number(totalRows[0]?.c ?? 0),
     unsyncedItems: Number(unsyncedRows[0]?.c ?? 0),
     outboxCount: Number(outboxRows[0]?.c ?? 0),
   };

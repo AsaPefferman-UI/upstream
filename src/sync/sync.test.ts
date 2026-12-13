@@ -12,6 +12,7 @@ import { createSyncEngine } from "./engine";
 import { threeWayMerge } from "./merge";
 import { drainOutbox } from "./outbox";
 import { formatWarmDeltaQuery } from "./pull";
+import { clearRemoteProjectItems, rehomeLocalForRemote } from "./rehome";
 
 interface FakeGitHubState {
   items: RemoteMappedItem[];
@@ -177,6 +178,7 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
       state.calls.push("ids");
       return {
         ids: state.items.map((i) => i.projectItemId),
+        openIssueIds: state.items.filter((i) => i.issueId && i.snapshot.state === "OPEN").map((i) => i.issueId!),
         hasNextPage: false,
         endCursor: null,
         rateLimit: { cost: 1, remaining: 4988, resetAt: "2026-12-12T04:00:00Z" },
@@ -236,17 +238,35 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
     async addProjectItem(input) {
       state.calls.push(`addProjectItem:${input.contentId}`);
       maybeFail("addProjectItem");
-      const item = state.items.find((i) => i.issueId === input.contentId)!;
-      item.projectItemId = `PVTI_${item.issueNumber}`;
-      item.fullDatabaseId = String(10000 + (item.issueNumber ?? 0));
-      item.remoteUpdatedAt = new Date().toISOString();
+      let item = state.items.find((i) => i.issueId === input.contentId);
+      const now = new Date().toISOString();
+      if (!item) {
+        const num = Number(input.contentId.replace(/\D+/g, "")) || state.nextIssueNumber++;
+        item = {
+          projectItemId: `PVTI_${input.projectId}_${num}`,
+          fullDatabaseId: String(10000 + num),
+          issueId: input.contentId,
+          issueNumber: num,
+          itemType: "ISSUE",
+          isArchived: false,
+          url: `https://github.com/chuanqisun/paper-db-dev/issues/${num}`,
+          remoteUpdatedAt: now,
+          snapshot: { title: `Issue ${num}`, body: "", state: "OPEN", labels: [], fields: {} },
+        };
+        state.items.unshift(item);
+      } else {
+        item.projectItemId = `PVTI_${item.issueNumber}`;
+        item.fullDatabaseId = String(10000 + (item.issueNumber ?? 0));
+        item.remoteUpdatedAt = now;
+      }
       return { projectItemId: item.projectItemId, fullDatabaseId: item.fullDatabaseId, updatedAt: item.remoteUpdatedAt };
     },
 
     async updateIssue(input) {
       state.calls.push(`updateIssue:${input.id}`);
       maybeFail("updateIssue");
-      const item = state.items.find((i) => i.issueId === input.id)!;
+      const item = state.items.find((i) => i.issueId === input.id);
+      if (!item) return { updatedAt: new Date().toISOString() };
       if (input.title !== undefined) item.snapshot.title = input.title;
       if (input.body !== undefined) item.snapshot.body = input.body;
       if (input.state !== undefined) item.snapshot.state = input.state;
@@ -296,6 +316,11 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
 
     async downloadRawMediaAsset() {
       return new Uint8Array([1, 2, 3]);
+    },
+
+    async deleteProjectItem(_projectId, itemId) {
+      state.calls.push(`deleteProjectItem:${itemId}`);
+      state.items = state.items.filter((i) => i.projectItemId !== itemId);
     },
   };
 
@@ -453,10 +478,12 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([]);
-    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
+    let online = true;
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => online });
     await engine.start();
 
-    await engine.setOfflineSimulation(true);
+    online = false;
+    engine.handleOffline();
 
     const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const asset = await saveLocalMedia(db, media, bytes, "image/png", new Date("2026-12-12T00:00:00Z"));
@@ -464,7 +491,8 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     const itemA = await createLocalItem(db, makeDraft({ title: "Offline Parent", body: `Screenshot:\n![shot](opfs://${asset.filename})`, labels: ["Idea"] }));
     const itemB = await createLocalItem(db, makeDraft({ title: "Offline Child", body: `Extends #local:${itemA.localId}`, labels: ["Tech"] }));
 
-    await engine.setOfflineSimulation(false);
+    online = true;
+    await engine.handleReconnect();
 
     expect(state.uploadedMedia.size).toBe(1);
     const remoteA = state.items.find((i) => i.snapshot.title === "Offline Parent")!;
@@ -484,10 +512,12 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([makeRemoteItem(10, { title: "Alpha" }), makeRemoteItem(11, { title: "Beta" })]);
-    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
+    let online = true;
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => online });
     await engine.start();
 
-    await engine.setOfflineSimulation(true);
+    online = false;
+    engine.handleOffline();
     await updateLocalItem(db, "PVTI_10", { title: "Alpha Local Edit" });
     await updateLocalItem(db, "PVTI_11", { title: "Beta Local Edit" });
 
@@ -496,7 +526,8 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     remote10.snapshot.fields.F_STATUS = "Done";
     remote10.remoteUpdatedAt = "2026-12-12T12:00:00Z";
 
-    await engine.setOfflineSimulation(false);
+    online = true;
+    await engine.handleReconnect();
 
     const local10 = await getItemByLocalId(db, "PVTI_10");
     const local11 = await getItemByLocalId(db, "PVTI_11");
@@ -555,7 +586,8 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([makeRemoteItem(30, { title: "Conflict Base", fields: { F_STATUS: "Reference", F_SIZE: "M", F_SCORE: 4 } })]);
-    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
+    let online = true;
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => online });
     await engine.start();
 
     const created = await createLocalItem(db, makeDraft({ title: "With New Label", labels: ["Idea", "Quantum"] }));
@@ -575,11 +607,13 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(remote30.snapshot.fields.F_SCORE).toBeUndefined();
 
     // Keep Mine
-    await engine.setOfflineSimulation(true);
+    online = false;
+    engine.handleOffline();
     await updateLocalItem(db, "PVTI_30", { title: "Local Winner" });
     remote30.snapshot.title = "Remote Loser";
     remote30.remoteUpdatedAt = "2026-12-12T15:00:00Z";
-    await engine.setOfflineSimulation(false);
+    online = true;
+    await engine.handleReconnect();
     expect((await getItemByLocalId(db, "PVTI_30"))?.syncStatus).toBe("conflict");
 
     await resolveItemConflict(db, "PVTI_30", { kind: "keep_mine" });
@@ -588,11 +622,13 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect((await getItemByLocalId(db, "PVTI_30"))?.syncStatus).toBe("synced");
 
     // Take GitHub's
-    await engine.setOfflineSimulation(true);
+    online = false;
+    engine.handleOffline();
     await updateLocalItem(db, "PVTI_30", { title: "Local Discarded" });
     remote30.snapshot.title = "Remote Winner";
     remote30.remoteUpdatedAt = "2026-12-12T16:00:00Z";
-    await engine.setOfflineSimulation(false);
+    online = true;
+    await engine.handleReconnect();
     expect((await getItemByLocalId(db, "PVTI_30"))?.syncStatus).toBe("conflict");
 
     await resolveItemConflict(db, "PVTI_30", { kind: "take_remote" });
@@ -605,7 +641,7 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
   it("merges unbound local-first items, media, matching labels, and forward/backward #local refs on first connect", async () => {
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
-    expect(await getSyncBindingState(db)).toEqual({ bound: null, unsyncedItems: 0, outboxCount: 0 });
+    expect(await getSyncBindingState(db)).toEqual({ bound: null, totalItems: 0, unsyncedItems: 0, outboxCount: 0 });
 
     // Create local data completely offline before any remote binding exists
     await createLocalLabel(db, { name: "idea" }); // matches remote "Idea" case-insensitively
@@ -645,7 +681,8 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(remoteB.snapshot.body).toContain(`#${syncedA!.issueNumber}`);
 
     expect(await getSyncBindingState(db)).toEqual({
-      bound: { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9 },
+      bound: { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9, repoId: "REPO_DEV", projectId: "PROJ_9" },
+      totalItems: 3,
       unsyncedItems: 0,
       outboxCount: 0,
     });
@@ -703,5 +740,122 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
 
     expect(await getItemByLocalId(db, "PVTI_2")).toBeNull();
     engine.dispose();
+  });
+
+  it("re-homes bound Remote A items cleanly onto Remote B (cross-repo merge + overwrite + field/link/media remapping)", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+
+    // Sync Remote A with 2 items (#10 closed, #11 referencing #10 + external #999 + OPFS image + custom fields)
+    const img = await saveLocalMedia(db, media, new Uint8Array([9, 8, 7]), "image/png");
+    const remoteA = createFakeGitHub([
+      makeRemoteItem(10, { title: "Source A1", state: "CLOSED", labels: ["Idea", "OnlyOnA"], fields: { F_STATUS: "Reference", F_SCORE: 7, F_SIZE: "M" } }),
+      makeRemoteItem(11, { title: "Source A2", body: `See #10 and external #999`, labels: ["Idea"], fields: { F_STATUS: "Todo" } }),
+    ]);
+    const engineA = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteA.gateway, isNavigatorOnline: () => true });
+    await engineA.start();
+
+    // Attach local image + pending edit on Remote A so we also prove Remote A's outbox is NEVER replayed against Remote A
+    await updateLocalItem(db, "PVTI_11", { body: `See #10 and external #999 ![img](opfs://${img.filename})` });
+    await engineA.syncNow();
+    remoteA.state.calls.length = 0;
+    await updateLocalItem(db, "PVTI_10", { title: "Source A1 Edited" });
+    engineA.dispose();
+
+    // Build Target Remote B (different repo/project, different field IDs, already has 1 existing item #700)
+    const remoteB = createFakeGitHub([makeRemoteItem(700, { title: "Existing B Item" })]);
+    remoteB.gateway.config.repo = "paper-db-target";
+    remoteB.gateway.config.projectNumber = 12;
+    remoteB.state.labels = [{ id: "LB_Idea", name: "Idea", color: "ffffff", description: "" }];
+    remoteB.state.fields = [
+      {
+        id: "FB_STATUS",
+        name: "Status",
+        dataType: "SINGLE_SELECT",
+        options: [
+          { id: "OB_REF", name: "Reference" },
+          { id: "OB_TODO", name: "Todo" },
+        ],
+      },
+      { id: "FB_SCORE", name: "Score", dataType: "NUMBER", options: [] },
+      // Notice F_SIZE does NOT exist on Target B -> must be dropped cleanly
+    ];
+    const origBootB = remoteB.gateway.bootstrap.bind(remoteB.gateway);
+    remoteB.gateway.bootstrap = async () => {
+      const b = await origBootB();
+      return {
+        ...b,
+        repository: { ...b.repository!, id: "R_B", name: "paper-db-target", nameWithOwner: "chuanqisun/paper-db-target" },
+        project: { ...b.project!, id: "PVT_B", number: 12 },
+      };
+    };
+
+    const bootB = await remoteB.gateway.bootstrap();
+    await rehomeLocalForRemote(db, media, bootB, { sameRepo: false });
+
+    const engineB = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteB.gateway, isNavigatorOnline: () => true });
+    await engineB.syncNow({ forceFullCold: true });
+
+    // Zero calls hit Remote A
+    expect(remoteA.state.calls).toEqual([]);
+    // Remote B kept existing #700 AND added both re-homed items
+    expect(remoteB.state.items.map((i) => i.snapshot.title).sort()).toEqual(["Existing B Item", "Source A1 Edited", "Source A2"]);
+    // Missing label created once; matching "Idea" label not re-created
+    expect(remoteB.state.calls.filter((c) => c.startsWith("createLabel:"))).toEqual(["createLabel:OnlyOnA"]);
+
+    const bA1 = remoteB.state.items.find((i) => i.snapshot.title === "Source A1 Edited")!;
+    const bA2 = remoteB.state.items.find((i) => i.snapshot.title === "Source A2")!;
+    expect(bA1.snapshot.state).toBe("CLOSED");
+    expect(bA1.snapshot.fields).toEqual({ FB_STATUS: "Reference", FB_SCORE: 7 }); // F_SIZE dropped cleanly!
+    expect(bA2.snapshot.fields).toEqual({ FB_STATUS: "Todo" });
+    // Internal #10 rewritten to Target B's new issue number; external #999 preserved; OPFS media re-uploaded!
+    expect(bA2.snapshot.body).toContain(`#${bA1.issueNumber}`);
+    expect(bA2.snapshot.body).toContain("#999");
+    expect(remoteB.state.uploadedMedia.size).toBe(1);
+
+    // Now test Overwrite Remote (clearRemoteProjectItems with closeIssues=true & keepIssueIds)
+    const cleared = await clearRemoteProjectItems(remoteB.gateway, "PVT_B", { closeIssues: true, keepIssueIds: new Set([bA2.issueId!]) });
+    expect(cleared.removedItems).toBe(3);
+    // bA1 was already CLOSED, bA2 was in keepIssueIds -> only Existing B Item (#700) was closed!
+    expect(cleared.closedIssues).toBe(1);
+    expect(remoteB.state.items).toEqual([]);
+    expect(remoteB.state.calls).toContain("updateIssue:I_700");
+    expect(remoteB.state.calls).not.toContain(`updateIssue:${bA2.issueId}`);
+    engineB.dispose();
+  });
+
+  it("re-homes same-repo project switch via ISSUE_CREATED checkpoint without creating duplicate repo issues", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    const proj9 = createFakeGitHub([makeRemoteItem(42, { title: "Shared Issue", fields: { F_STATUS: "Reference" } })]);
+    const engine9 = createSyncEngine({ db, mediaStore: media, getGateway: () => proj9.gateway, isNavigatorOnline: () => true });
+    await engine9.start();
+    await updateLocalItem(db, "PVTI_42", { title: "Shared Issue Updated Offline" });
+    engine9.dispose();
+
+    const proj10 = createFakeGitHub([]);
+    proj10.gateway.config.projectNumber = 10;
+    proj10.state.fields = [{ id: "F10_STATUS", name: "Status", dataType: "SINGLE_SELECT", options: [{ id: "O10_REF", name: "Reference" }] }];
+    const origBoot10 = proj10.gateway.bootstrap.bind(proj10.gateway);
+    proj10.gateway.bootstrap = async () => {
+      const b = await origBoot10();
+      return { ...b, project: { ...b.project!, id: "PVT_10", number: 10 } };
+    };
+
+    const boot10 = await proj10.gateway.bootstrap();
+    const { keptIssueIds } = await rehomeLocalForRemote(db, media, boot10, { sameRepo: true });
+    expect(keptIssueIds.has("I_42")).toBe(true);
+
+    const engine10 = createSyncEngine({ db, mediaStore: media, getGateway: () => proj10.gateway, isNavigatorOnline: () => true });
+    await engine10.syncNow({ forceFullCold: true });
+
+    // ZERO createIssue calls — attached existing I_42 to Project #10 and pushed the offline title edit + remapped field!
+    expect(proj10.state.calls.some((c) => c.startsWith("createIssue:"))).toBe(false);
+    expect(proj10.state.calls).toContain("addProjectItem:I_42");
+    expect(proj10.state.calls).toContain("updateIssue:I_42");
+    const attached = proj10.state.items.find((i) => i.issueId === "I_42")!;
+    expect(attached.snapshot.title).toBe("Shared Issue Updated Offline");
+    expect(attached.snapshot.fields).toEqual({ F10_STATUS: "Reference" });
+    engine10.dispose();
   });
 });

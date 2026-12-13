@@ -247,12 +247,15 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
     async fetchProjectItemIdsPage(after): Promise<ItemIdsPage> {
       const { data } = await graphql<{
         rateLimit: GitHubRateLimit | null;
-        repositoryOwner: { projectV2: { items: { pageInfo: PageInfo; nodes: Array<{ id: string }> } } | null } | null;
+        repositoryOwner: {
+          projectV2: { items: { pageInfo: PageInfo; nodes: Array<{ id: string; content?: { id?: string; state?: string } | null }> } } | null;
+        } | null;
       }>(ITEM_IDS_PAGE_QUERY, { owner: config.owner, projectNumber: config.projectNumber, after });
       const conn = data.repositoryOwner?.projectV2?.items;
       if (!conn) throw new GitHubApiError("ProjectV2 not found", { status: 404, transient: false });
       return {
         ids: conn.nodes.map((n) => n.id),
+        openIssueIds: conn.nodes.filter((n) => n.content?.id && n.content.state === "OPEN").map((n) => n.content!.id!),
         hasNextPage: conn.pageInfo.hasNextPage,
         endCursor: conn.pageInfo.endCursor,
         rateLimit: data.rateLimit,

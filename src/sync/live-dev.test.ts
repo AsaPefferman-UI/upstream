@@ -24,7 +24,8 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
     const db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const client = createGitHubClient({ token, owner, repo, projectNumber });
-    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => client, isNavigatorOnline: () => true });
+    let online = true;
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => client, isNavigatorOnline: () => online });
 
     const createdIssueIds: string[] = [];
     const createdProjectItemIds: string[] = [];
@@ -61,7 +62,8 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       const pubId = fieldId("Published on");
 
       // Queue two linked items offline using purely dynamic field IDs
-      await engine.setOfflineSimulation(true);
+      online = false;
+      engine.handleOffline();
 
       const local1 = await createLocalItem(db, {
         title: "[Live Test] Tactile AI Controller",
@@ -90,7 +92,8 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       });
 
       // Go online -> drains both in topological order
-      await engine.setOfflineSimulation(false);
+      online = true;
+      await engine.handleReconnect();
 
       const synced1 = await getItemByLocalId(db, local1.localId);
       const synced2 = await getItemByLocalId(db, local2.localId);

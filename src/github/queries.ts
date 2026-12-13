@@ -99,7 +99,7 @@ query ProjectItemIdsPage($owner: String!, $projectNumber: Int!, $after: String) 
       projectV2(number: $projectNumber) {
         items(first: 100, after: $after) {
           pageInfo { hasNextPage endCursor }
-          nodes { id }
+          nodes { id content { ... on Issue { id state } } }
         }
       }
     }

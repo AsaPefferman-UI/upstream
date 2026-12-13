@@ -345,7 +345,6 @@ const AppComponent = component(() => {
       syncStatus$: runtime.syncStatus$,
       storageBackend$: runtime.storageBackend$,
       outboxJobs$: runtime.outboxJobs$,
-      onToggleOffline: (offline) => void runtime.setOfflineSimulation(offline),
       onTogglePause: (paused) => void runtime.setAutoSyncPaused(paused),
       onSyncNow: (force) => void runtime.syncNow({ forceFullCold: force }),
     })}

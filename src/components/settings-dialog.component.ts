@@ -2,8 +2,9 @@ import { html, nothing } from "lit";
 import { BehaviorSubject, combineLatest, map, type Observable } from "rxjs";
 import type { StorageBackend } from "../db/port";
 import type { SyncBindingState } from "../db/queries";
-import type { GitHubConfig, PermissionCheckResult } from "../github/types";
+import type { BootstrapData, GitHubConfig } from "../github/types";
 import { isConfigReady, isSameRemote } from "../state/config";
+import type { PermissionTestOutcome, RemoteSwitchStrategy, SaveConfigOptions } from "../state/runtime";
 import { closeModalDialog, component, icon, observe } from "../ui-kit";
 import "./settings-dialog.component.css";
 
@@ -13,9 +14,16 @@ export interface DbStats {
   itemCount: number;
 }
 
-type PendingDecision =
-  | { kind: "unbound_dirty"; cfg: GitHubConfig; count: number }
-  | { kind: "bound_dirty_switch"; cfg: GitHubConfig; boundLabel: string; count: number };
+interface DecisionState {
+  cfg: GitHubConfig;
+  boot: BootstrapData;
+  binding: SyncBindingState;
+  overwriteArmed: boolean;
+  overwriteInput: string;
+  closeRemovedIssues: boolean;
+}
+
+const plural = (n: number, word = "item"): string => `${n} ${n === 1 ? word : `${word}s`}`;
 
 export interface SettingsDialogProps {
   storageBackend$: Observable<StorageBackend>;
@@ -23,8 +31,8 @@ export interface SettingsDialogProps {
   getConfig: () => GitHubConfig;
   getDbStats: () => Promise<DbStats>;
   getSyncBinding: () => Promise<SyncBindingState>;
-  onTestPermissions: (cfg: GitHubConfig) => Promise<PermissionCheckResult>;
-  onSaveConfig: (cfg: GitHubConfig, opts?: { resetLocal?: boolean }) => Promise<void>;
+  onTestPermissions: (cfg: GitHubConfig) => Promise<PermissionTestOutcome>;
+  onSaveConfig: (cfg: GitHubConfig, opts?: SaveConfigOptions) => Promise<void>;
   onDisconnectToken: () => void;
   onExportDb: () => Promise<Uint8Array>;
   onCleanDb: () => Promise<void>;
@@ -38,18 +46,22 @@ function formatBytes(bytes: number): string {
 }
 
 export const SettingsDialogComponent = component((props: SettingsDialogProps) => {
-  const permStatus$ = new BehaviorSubject<PermissionCheckResult | null>(null);
+  const permStatus$ = new BehaviorSubject<PermissionTestOutcome | null>(null);
   const testing$ = new BehaviorSubject<boolean>(false);
-  const saving$ = new BehaviorSubject<boolean>(false);
-  const pendingDecision$ = new BehaviorSubject<PendingDecision | null>(null);
+  const busy$ = new BehaviorSubject<boolean>(false);
+  const decision$ = new BehaviorSubject<DecisionState | null>(null);
   const draft$ = new BehaviorSubject<GitHubConfig>(props.getConfig());
   const dbStats$ = new BehaviorSubject<DbStats | null>(null);
   const devMsg$ = new BehaviorSubject<string>("");
   const devBusy$ = new BehaviorSubject<boolean>(false);
   const confirmReset$ = new BehaviorSubject<boolean>(false);
 
+  const patchDecision = (patch: Partial<DecisionState>) => {
+    if (decision$.value) decision$.next({ ...decision$.value, ...patch });
+  };
+
   const patchDraft = (patch: Partial<GitHubConfig>) => {
-    pendingDecision$.next(null);
+    decision$.next(null);
     draft$.next({ ...draft$.value, ...patch });
   };
 
@@ -62,6 +74,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
   }
 
   async function runPermissionTest(): Promise<void> {
+    decision$.next(null);
     testing$.next(true);
     permStatus$.next(null);
     try {
@@ -71,15 +84,23 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     }
   }
 
-  async function commitSave(cfg: GitHubConfig, resetLocal = false): Promise<void> {
-    pendingDecision$.next(null);
-    closeModalDialog("settings-dlg");
-    await props.onSaveConfig(cfg, { resetLocal });
+  async function executeStrategy(cfg: GitHubConfig, opts?: SaveConfigOptions): Promise<void> {
+    if (busy$.value) return;
+    busy$.next(true);
+    try {
+      await props.onSaveConfig(cfg, opts);
+      decision$.next(null);
+      closeModalDialog("settings-dlg");
+    } catch (err) {
+      permStatus$.next({ ok: false, summary: err instanceof Error ? err.message : String(err), details: [] });
+    } finally {
+      busy$.next(false);
+    }
   }
 
   async function handleSave(e: Event): Promise<void> {
     e.preventDefault();
-    if (saving$.value) return;
+    if (busy$.value || decision$.value) return;
     const raw = draft$.value;
     const next: GitHubConfig = {
       token: raw.token.trim(),
@@ -89,38 +110,28 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     };
 
     if (!isConfigReady(next)) {
-      await commitSave(next, false);
+      await executeStrategy(next);
       return;
     }
 
-    saving$.next(true);
-    pendingDecision$.next(null);
+    busy$.next(true);
+    decision$.next(null);
     try {
-      const { bound, unsyncedItems, outboxCount } = await props.getSyncBinding();
-      const dirty = unsyncedItems > 0 || outboxCount > 0;
-      const count = unsyncedItems || outboxCount;
-
-      if ((bound && isSameRemote(bound, next)) || (!bound && !dirty)) {
-        await commitSave(next, false);
+      const binding = await props.getSyncBinding();
+      if (binding.bound && isSameRemote(binding.bound, next)) {
+        await props.onSaveConfig(next);
+        closeModalDialog("settings-dlg");
         return;
       }
 
+      // Remote changed (even if local is clean): validate target first, then present explicit decision card
       const check = await props.onTestPermissions(next);
       permStatus$.next(check);
-      if (!check.ok) return;
+      if (!check.ok || !check.boot?.project) return;
 
-      if (bound && !dirty) {
-        await commitSave(next, true);
-        return;
-      }
-
-      pendingDecision$.next(
-        bound
-          ? { kind: "bound_dirty_switch", cfg: next, boundLabel: `${bound.owner}/${bound.repo} #${bound.projectNumber}`, count }
-          : { kind: "unbound_dirty", cfg: next, count },
-      );
+      decision$.next({ cfg: next, boot: check.boot, binding, overwriteArmed: false, overwriteInput: "", closeRemovedIssues: false });
     } finally {
-      saving$.next(false);
+      busy$.next(false);
     }
   }
 
@@ -173,9 +184,9 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     });
   };
 
-  const permView$ = permStatus$.pipe(
-    map((res) =>
-      res
+  const permView$ = combineLatest([permStatus$, decision$]).pipe(
+    map(([res, decision]) =>
+      res && (!decision || !res.ok)
         ? html`
             <div class="perm-out mono">
               <div class=${res.ok ? "perm-ok" : "perm-err"}>${res.ok ? "✓" : "×"} ${res.summary}</div>
@@ -190,7 +201,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     map(([stats, backend]) => {
       if (!stats) return backend;
       const free = stats.freeBytes > 0 ? ` (${formatBytes(stats.freeBytes)} free)` : "";
-      return `${formatBytes(stats.byteSize)}${free} · ${stats.itemCount} items · ${backend}`;
+      return `${formatBytes(stats.byteSize)}${free} · ${plural(stats.itemCount)} · ${backend}`;
     }),
   );
 
@@ -209,32 +220,114 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
     ),
   );
 
-  const decisionView$ = pendingDecision$.pipe(
-    map((d) => {
+  const decisionView$ = combineLatest([decision$, busy$]).pipe(
+    map(([d, busy]) => {
       if (!d) return nothing;
-      if (d.kind === "unbound_dirty") {
-        const noun = d.count === 1 ? "local change" : "local changes";
-        return html`
-          <div class="flash" role="alert">
-            <div class="flash-head">${icon("alert")}<span>${d.count} ${noun} in local workspace</span></div>
-            <div>Push to ${d.cfg.owner}/${d.cfg.repo} #${d.cfg.projectNumber}, or discard and load remote cleanly?</div>
-            <div class="flash-actions">
-              <button type="button" class="btn btn-primary" @click=${() => void commitSave(d.cfg, false)}>Push &amp; Sync</button>
-              <button type="button" class="btn btn-danger" @click=${() => void commitSave(d.cfg, true)}>Discard &amp; Pull</button>
-              <button type="button" class="btn" @click=${() => pendingDecision$.next(null)}>Cancel</button>
-            </div>
-          </div>
-        `;
-      }
-      const noun = d.count === 1 ? "unsynced change" : "unsynced changes";
+      const { cfg, boot, binding, overwriteArmed: armed, overwriteInput: typed, closeRemovedIssues: closeIssues } = d;
+      const localCount = binding.totalItems;
+      const unsynced = binding.unsyncedItems || binding.outboxCount;
+      const hasLocal = localCount > 0 || binding.outboxCount > 0;
+      const remoteCount = boot.project?.totalItems ?? 0;
+      const sourcePrefix = binding.bound ? `${binding.bound.owner}/${binding.bound.repo} #${binding.bound.projectNumber} · ` : "";
+      const remoteLabel = `${cfg.owner}/${cfg.repo} #${cfg.projectNumber}`;
+      const confirmToken = `${cfg.repo}/#${cfg.projectNumber}`;
+      const overwriteReady = typed.trim().toLowerCase() === confirmToken.toLowerCase();
+
+      const run = (strategy: RemoteSwitchStrategy) =>
+        void executeStrategy(cfg, { strategy, targetBoot: boot, closeRemovedIssues: strategy === "overwrite_remote" && closeIssues });
+      const dismiss = () => decision$.next(null);
+
       return html`
-        <div class="flash flash-danger" role="alert">
-          <div class="flash-head">${icon("alert")}<span>${d.count} ${noun} on ${d.boundLabel}</span></div>
-          <div>Sync or export below before switching, or discard to load ${d.cfg.owner}/${d.cfg.repo} #${d.cfg.projectNumber}.</div>
-          <div class="flash-actions">
-            <button type="button" class="btn" @click=${() => pendingDecision$.next(null)}>Cancel</button>
-            <button type="button" class="btn btn-danger" @click=${() => void commitSave(d.cfg, true)}>Discard &amp; Switch</button>
+        <div class=${`flash${unsynced > 0 || armed ? " flash-danger" : ""}`} role="alert">
+          <div class="flash-head">${icon("alert")}<span>Remote changed · choose sync direction</span></div>
+          <div class="switch-summary mono tabular">
+            <div>Local: ${sourcePrefix}${plural(localCount)}${unsynced > 0 ? ` (${unsynced} unsynced)` : ""}</div>
+            <div>Remote: ${remoteLabel} · ${plural(remoteCount)}</div>
           </div>
+          ${unsynced > 0 ? html`<div class="switch-hint">Export .sqlite3 below before replacing local state.</div>` : nothing}
+          ${
+            !hasLocal
+              ? html`
+                  <div class="flash-actions">
+                    <button type="button" class="btn btn-primary" ?disabled=${busy} @click=${() => run("pull_replace_local")}>
+                      ${busy ? "Pulling…" : `Pull Remote (${remoteCount})`}
+                    </button>
+                    <button type="button" class="btn" ?disabled=${busy} @click=${dismiss}>Cancel</button>
+                  </div>
+                `
+              : remoteCount === 0
+                ? html`
+                    <div class="flash-actions">
+                      <button type="button" class=${binding.bound ? "btn" : "btn btn-primary"} ?disabled=${busy} @click=${() => run("merge_into_remote")}>
+                        ${busy ? "Syncing…" : "Add Local to Remote"}
+                      </button>
+                      <button
+                        type="button"
+                        class=${binding.bound && unsynced === 0 ? "btn btn-primary" : "btn btn-danger"}
+                        ?disabled=${busy}
+                        @click=${() => run("pull_replace_local")}
+                      >
+                        Replace Local
+                      </button>
+                      <button type="button" class="btn" ?disabled=${busy} @click=${dismiss}>Cancel</button>
+                    </div>
+                  `
+                : html`
+                    <div class="flash-actions">
+                      <button type="button" class="btn btn-primary" ?disabled=${busy} @click=${() => run("pull_replace_local")}>
+                        ${busy ? "Applying…" : "Replace Local"}
+                      </button>
+                      <button
+                        type="button"
+                        class="btn"
+                        title=${`Adds ${plural(localCount, "local item")} alongside ${plural(remoteCount, "existing remote item")}`}
+                        ?disabled=${busy}
+                        @click=${() => run("merge_into_remote")}
+                      >
+                        Add Local to Remote
+                      </button>
+                      <button type="button" class="btn btn-danger" ?disabled=${busy} @click=${() => patchDecision({ overwriteArmed: !armed })}>
+                        Overwrite Remote
+                      </button>
+                      <button type="button" class="btn" ?disabled=${busy} @click=${dismiss}>Cancel</button>
+                    </div>
+                    ${
+                      armed
+                        ? html`
+                            <div class="overwrite-confirm">
+                              <div>Removes ${plural(remoteCount)} from Project #${cfg.projectNumber}, then pushes ${plural(localCount, "local item")}.</div>
+                              <label class="overwrite-check">
+                                <input
+                                  type="checkbox"
+                                  .checked=${closeIssues}
+                                  @change=${(e: Event) => patchDecision({ closeRemovedIssues: (e.currentTarget as HTMLInputElement).checked })}
+                                />
+                                <span>Also close removed repo issues</span>
+                              </label>
+                              <div class="overwrite-row">
+                                <input
+                                  type="text"
+                                  autocomplete="off"
+                                  placeholder=${`Type ${confirmToken}`}
+                                  .value=${typed}
+                                  @input=${(e: InputEvent) => patchDecision({ overwriteInput: (e.currentTarget as HTMLInputElement).value })}
+                                  @keydown=${(e: KeyboardEvent) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      if (overwriteReady && !busy) run("overwrite_remote");
+                                    }
+                                  }}
+                                />
+                                <button type="button" class="btn btn-danger" ?disabled=${busy || !overwriteReady} @click=${() => run("overwrite_remote")}>
+                                  ${busy ? "Overwriting…" : "Confirm Overwrite"}
+                                </button>
+                              </div>
+                            </div>
+                          `
+                        : nothing
+                    }
+                  `
+          }
         </div>
       `;
     }),
@@ -247,7 +340,7 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
       closedby="any"
       @toggle=${() => {
         draft$.next(props.getConfig());
-        pendingDecision$.next(null);
+        decision$.next(null);
         permStatus$.next(null);
         confirmReset$.next(false);
         devMsg$.next("");
@@ -331,12 +424,8 @@ export const SettingsDialogComponent = component((props: SettingsDialogProps) =>
           </div>
           <div class="dlg-actions">
             <button type="button" class="btn" @click=${() => closeModalDialog("settings-dlg")}>Cancel</button>
-            <button
-              type="submit"
-              class="btn btn-primary"
-              ?disabled=${observe(combineLatest([saving$, pendingDecision$]).pipe(map(([s, d]) => s || Boolean(d))))}
-            >
-              ${observe(saving$.pipe(map((s) => (s ? "Checking…" : "Save"))))}
+            <button type="submit" class="btn btn-primary" ?disabled=${observe(combineLatest([busy$, decision$]).pipe(map(([b, d]) => b || Boolean(d))))}>
+              ${observe(busy$.pipe(map((b) => (b ? "Checking…" : "Save"))))}
             </button>
           </div>
         </div>

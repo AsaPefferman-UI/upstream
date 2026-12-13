@@ -237,6 +237,7 @@ async function executeCreateItem(
       await saveCheckpoint(db, job.id, step, checkpoint);
       const created = await github.createIssue({ repositoryId: repoId, title: item.title, body, labelIds: await resolveLabelIds(db, item.labels) });
       ({ issueId, issueNumber, url } = created);
+      if (item.state === "CLOSED") await github.updateIssue({ id: issueId, state: "CLOSED" });
     }
 
     Object.assign(checkpoint, { issueId, issueNumber, url });
@@ -254,8 +255,23 @@ async function executeCreateItem(
   }
 
   if (step === "ISSUE_CREATED") {
+    const issueDirty = Array.isArray(checkpoint.issueDirty) ? (checkpoint.issueDirty as MergeableField[]) : [];
     const attached = await github.addProjectItem({ projectId, contentId: checkpoint.issueId as string });
-    Object.assign(checkpoint, { projectItemId: attached.projectItemId, fullDatabaseId: attached.fullDatabaseId, updatedAt: attached.updatedAt });
+    let updatedAt = attached.updatedAt;
+    if (issueDirty.length > 0) {
+      if (issueDirty.includes("body")) body = await resolveAndPersistBody(db, github, mediaStore, defaultBranch, item);
+      updatedAt = (
+        await github.updateIssue({
+          id: checkpoint.issueId as string,
+          title: issueDirty.includes("title") ? item.title : undefined,
+          body: issueDirty.includes("body") ? body : undefined,
+          state: issueDirty.includes("state") ? item.state : undefined,
+          labelIds: issueDirty.includes("labels") ? await resolveLabelIds(db, item.labels) : undefined,
+        })
+      ).updatedAt;
+      delete checkpoint.issueDirty;
+    }
+    Object.assign(checkpoint, { projectItemId: attached.projectItemId, fullDatabaseId: attached.fullDatabaseId, updatedAt });
     step = "ITEM_ATTACHED";
     await db.transaction(["items", "outbox"], async (tx) => {
       await tx.exec("UPDATE items SET project_item_id = ?, full_database_id = ? WHERE local_id = ?", [
