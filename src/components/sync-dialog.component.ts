@@ -2,15 +2,18 @@ import { html, nothing } from "lit";
 import { combineLatest, map, type Observable } from "rxjs";
 import type { StorageBackend } from "../db/port";
 import type { OutboxRecord, SyncStatus } from "../domain/item";
+import type { GitHubConfig } from "../github/types";
 import { closeModalDialog, component, icon, observe, supportsCommandFor } from "../ui-kit";
 import "./sync-dialog.component.css";
 
 export interface SyncDialogProps {
+  config$: Observable<GitHubConfig>;
   syncStatus$: Observable<SyncStatus>;
   storageBackend$: Observable<StorageBackend>;
   outboxJobs$: Observable<OutboxRecord[]>;
   onTogglePause: (paused: boolean) => void;
-  onSyncNow: (forceFullCold?: boolean) => void;
+  onSyncNow: () => void;
+  onOpenSettings: () => void;
 }
 
 function formatShortTime(iso: string | null): string {
@@ -32,9 +35,11 @@ function describeOutboxJob(job: OutboxRecord): string {
 }
 
 export const SyncDialogComponent = component((props: SyncDialogProps) => {
-  const bodyView$ = combineLatest([props.syncStatus$, props.storageBackend$, props.outboxJobs$]).pipe(
-    map(([status, backend, jobs]) => {
+  const bodyView$ = combineLatest([props.config$, props.syncStatus$, props.storageBackend$, props.outboxJobs$]).pipe(
+    map(([cfg, status, backend, jobs]) => {
       const isOffline = status.connection === "offline" || status.phase === "paused_offline";
+      const hasRemote = Boolean(cfg.token && cfg.owner && cfg.repo && cfg.projectNumber > 0);
+      const remoteLabel = cfg.owner && cfg.repo && cfg.projectNumber > 0 ? `${cfg.owner}/${cfg.repo} #${cfg.projectNumber}` : "None";
       const outDetail = `${status.outgoing.total} pending (${status.outgoing.creates} create, ${status.outgoing.updates} edit, ${status.outgoing.mediaUploads} media)`;
       const inDetail = status.incoming.active
         ? `Pulling ${status.incoming.fetchedCount} / ${status.incoming.totalCount || "?"}…`
@@ -46,7 +51,13 @@ export const SyncDialogComponent = component((props: SyncDialogProps) => {
             <table class="tabular">
               <tr>
                 <th>Connection</th>
-                <td>${isOffline ? "Offline" : status.autoSyncPaused ? "Online (paused)" : "Online"} · ${backend}</td>
+                <td>
+                  ${!hasRemote ? "Local only" : isOffline ? "Offline" : status.autoSyncPaused ? "Online (paused)" : "Online"}${backend === "memory" ? " · memory" : ""}
+                </td>
+              </tr>
+              <tr>
+                <th>Remote</th>
+                <td class="mono">${remoteLabel}</td>
               </tr>
               <tr>
                 <th>Outbox</th>
@@ -119,11 +130,13 @@ export const SyncDialogComponent = component((props: SyncDialogProps) => {
 
         <div class="dlg-foot">
           <div class="dlg-actions">
-            <button type="button" class="btn" @click=${() => props.onTogglePause(!status.autoSyncPaused)}>${status.autoSyncPaused ? "Resume" : "Pause"}</button>
+            <button type="button" class="btn" ?disabled=${!hasRemote} @click=${() => props.onTogglePause(!status.autoSyncPaused)}>
+              ${status.autoSyncPaused ? "Resume" : "Pause"}
+            </button>
           </div>
           <div class="dlg-actions">
-            <button type="button" class="btn" @click=${() => props.onSyncNow(true)}>Full Pull</button>
-            <button type="button" class="btn btn-primary" @click=${() => props.onSyncNow(false)}>Sync Now</button>
+            <button type="button" class="btn" @click=${props.onOpenSettings}>Settings</button>
+            <button type="button" class="btn btn-primary" ?disabled=${!hasRemote} @click=${props.onSyncNow}>Sync Now</button>
           </div>
         </div>
       `;

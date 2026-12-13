@@ -1,4 +1,4 @@
-import { BehaviorSubject, combineLatest, filter, from, map, type Observable, shareReplay, startWith, switchMap } from "rxjs";
+import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, from, map, type Observable, shareReplay, startWith, switchMap } from "rxjs";
 import {
   createLocalItem,
   createLocalLabel,
@@ -11,6 +11,7 @@ import {
 import type { DatabasePort, DbLockState, StorageBackend, TableName } from "../db/port";
 import {
   findPotentialDuplicates,
+  getAllSyncMeta,
   getBacklinks,
   getItemByIssueNumber,
   getItemByLocalId,
@@ -19,7 +20,6 @@ import {
   getProjectFields,
   getProjectViews,
   getSyncBindingState,
-  getSyncMeta,
   queryAllItems,
   searchItemsFts,
   type DuplicateMatchResult,
@@ -39,20 +39,19 @@ import type {
   SyncStatus,
 } from "../domain/item";
 import { createGitHubClient } from "../github/client";
+import { discoverProjectByUrl, discoverWorkspace } from "../github/discovery";
 import { validateBootstrapPermissions } from "../github/mapper";
-import type { BootstrapData, GitHubConfig, GitHubGateway, PermissionCheckResult } from "../github/types";
+import type { DiscoveredProject, GitHubConfig, GitHubGateway, WorkspaceDiscovery } from "../github/types";
 import { createOpfsMediaStore, type MediaStore } from "../media/opfs-store";
 import { createMediaUrlResolver, saveLocalMedia, type MediaUrlResolver } from "../media/resolver";
 import { createSyncEngine, type SyncEngine } from "../sync/engine";
 import { clearRemoteProjectItems, rehomeLocalForRemote } from "../sync/rehome";
 import { clearGitHubToken, isConfigReady, loadGitHubConfig, saveGitHubConfig } from "./config";
 
-export type RemoteSwitchStrategy = "pull_replace_local" | "merge_into_remote" | "overwrite_remote";
-export type PermissionTestOutcome = PermissionCheckResult & { boot?: BootstrapData };
+export type RemoteSwitchStrategy = "pull_from_remote" | "pull_replace_local" | "merge_into_remote" | "overwrite_remote";
 
 export interface SaveConfigOptions {
   strategy?: RemoteSwitchStrategy;
-  targetBoot?: BootstrapData;
   closeRemovedIssues?: boolean;
 }
 
@@ -70,6 +69,7 @@ export interface AppRuntime {
   readonly labels$: Observable<LabelRecord[]>;
   readonly fields$: Observable<ProjectFieldRecord[]>;
   readonly views$: Observable<ProjectViewRecord[]>;
+  readonly projectInfo$: Observable<{ title: string; url: string }>;
   readonly projectUrl$: Observable<string>;
   readonly outboxJobs$: Observable<OutboxRecord[]>;
   getConfig(): GitHubConfig;
@@ -87,15 +87,17 @@ export interface AppRuntime {
   retryItem(localId: string): Promise<void>;
   revertItem(localId: string): Promise<KnowledgeItem | null>;
   getSyncBinding(): Promise<SyncBindingState>;
+  discoverWorkspace(token: string): Promise<WorkspaceDiscovery>;
+  discoverProjectByUrl(token: string, url: string): Promise<DiscoveredProject>;
   saveConfig(next: GitHubConfig, opts?: SaveConfigOptions): Promise<void>;
   disconnectToken(): void;
-  testPermissions(candidate: GitHubConfig): Promise<PermissionTestOutcome>;
   syncNow(opts?: { forceFullCold?: boolean }): Promise<void>;
   setAutoSyncPaused(paused: boolean): Promise<void>;
   takeOverLock(): Promise<void>;
   getDbStats(): Promise<{ byteSize: number; freeBytes: number; itemCount: number }>;
   exportDatabase(): Promise<Uint8Array>;
   cleanDatabase(): Promise<void>;
+  wipeLocalDatabase(): Promise<void>;
   forceResetDatabase(): Promise<void>;
 }
 
@@ -126,7 +128,12 @@ function createAppRuntime(): AppRuntime {
   const mediaResolver = createMediaUrlResolver(db, mediaStore, getGateway);
   const syncEngine = createSyncEngine({ db, mediaStore, getGateway });
 
-  db.lockState$.pipe(filter((s) => s === "ready")).subscribe(() => void syncEngine.start());
+  db.lockState$
+    .pipe(
+      distinctUntilChanged(),
+      filter((s) => s === "ready"),
+    )
+    .subscribe(() => void syncEngine.start());
 
   if (typeof window !== "undefined") {
     window.addEventListener("online", () => void syncEngine.handleReconnect());
@@ -150,12 +157,16 @@ function createAppRuntime(): AppRuntime {
       shareReplay({ bufferSize: 1, refCount: true }),
     );
 
-  const projectUrl$ = watch(["sync_meta"], () => getSyncMeta(db, "project_url")).pipe(
-    map((url) => {
-      if (url) return url;
-      const cfg = config$.value;
-      return cfg.owner && cfg.projectNumber > 0 ? `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}` : "https://github.com";
-    }),
+  const projectInfo$ = combineLatest([watch(["sync_meta"], () => getAllSyncMeta(db)), config$]).pipe(
+    map(([meta, cfg]) => ({
+      title: meta.project_title || (cfg.projectNumber > 0 ? `#${cfg.projectNumber}` : ""),
+      url: meta.project_url || (cfg.owner && cfg.projectNumber > 0 ? `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}` : ""),
+    })),
+    shareReplay({ bufferSize: 1, refCount: true }),
+  );
+
+  const projectUrl$ = projectInfo$.pipe(
+    map((p) => p.url || "https://github.com"),
     shareReplay({ bufferSize: 1, refCount: true }),
   );
 
@@ -173,6 +184,7 @@ function createAppRuntime(): AppRuntime {
     labels$: watch(["labels"], () => getLabels(db)),
     fields$: watch(["project_fields"], () => getProjectFields(db)),
     views$: watch(["project_views"], () => getProjectViews(db)),
+    projectInfo$,
     projectUrl$,
     outboxJobs$: watch(["outbox"], () => getOutboxJobs(db)),
     getConfig: () => config$.value,
@@ -236,56 +248,56 @@ function createAppRuntime(): AppRuntime {
     },
 
     getSyncBinding: () => getSyncBindingState(db),
+    discoverWorkspace: (token) => discoverWorkspace(token),
+    discoverProjectByUrl: (token, url) => discoverProjectByUrl(token, url),
 
     async saveConfig(next, opts) {
       const strategy = opts?.strategy;
-      if (strategy === "pull_replace_local") {
-        await syncEngine.waitForIdle();
-        await db.resetDatabase();
-        await mediaStore.clear();
-        mediaResolver.revokeAll();
-        await syncEngine.refreshCounts();
-      } else if (strategy === "merge_into_remote" || strategy === "overwrite_remote") {
+      if (strategy) {
         await syncEngine.waitForIdle();
         const targetGateway = createGitHubClient(next);
-        const boot = opts?.targetBoot ?? (await targetGateway.bootstrap());
-        if (!boot.project) throw new Error("Target GitHub Project not found.");
+        const boot = await targetGateway.bootstrap();
+        const perm = validateBootstrapPermissions(boot);
+        if (!perm.ok || !boot.project) throw new Error(perm.summary || "Target GitHub Project not accessible.");
 
-        const binding = await getSyncBindingState(db);
-        let keptIssueIds: Set<string> | undefined;
-        if (binding.bound) {
-          const sameRepo = Boolean(binding.bound.repoId && boot.repository?.id && binding.bound.repoId === boot.repository.id);
-          ({ keptIssueIds } = await rehomeLocalForRemote(db, mediaStore, boot, { sameRepo }));
+        if (strategy === "merge_into_remote" || strategy === "overwrite_remote") {
+          const binding = await getSyncBindingState(db);
+          let keptIssueIds: Set<string> | undefined;
+          if (binding.bound) {
+            const sameRepo = Boolean(binding.bound.repoId && boot.repository?.id && binding.bound.repoId === boot.repository.id);
+            ({ keptIssueIds } = await rehomeLocalForRemote(db, mediaStore, boot, { sameRepo }));
+          }
+          if (strategy === "overwrite_remote") {
+            await clearRemoteProjectItems(targetGateway, boot.project.id, {
+              closeIssues: Boolean(opts?.closeRemovedIssues),
+              keepIssueIds: keptIssueIds,
+            });
+          }
         }
 
-        if (strategy === "overwrite_remote") {
-          await clearRemoteProjectItems(targetGateway, boot.project.id, {
-            closeIssues: Boolean(opts?.closeRemovedIssues),
-            keepIssueIds: keptIssueIds,
-          });
+        // Persist target config before resetDatabase so any schema-error -> ready transition targets `next`
+        saveGitHubConfig(next);
+        cachedGateway = null;
+        config$.next(next);
+
+        if (strategy === "pull_replace_local") {
+          await db.resetDatabase();
+          await mediaStore.clear();
+          mediaResolver.revokeAll();
         }
         await syncEngine.refreshCounts();
+      } else {
+        saveGitHubConfig(next);
+        cachedGateway = null;
+        config$.next(next);
       }
 
-      saveGitHubConfig(next);
-      cachedGateway = null;
-      config$.next(next);
-      if (isConfigReady(next)) void syncEngine.syncNow({ forceFullCold: Boolean(strategy) });
+      if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: Boolean(strategy) });
     },
 
     disconnectToken() {
       cachedGateway = null;
       config$.next(clearGitHubToken());
-    },
-
-    async testPermissions(candidate) {
-      if (!isConfigReady(candidate)) return { ok: false, summary: "Enter PAT, owner, repo, and project number first.", details: [] };
-      try {
-        const boot = await createGitHubClient(candidate).bootstrap();
-        return { ...validateBootstrapPermissions(boot), boot };
-      } catch (err) {
-        return { ok: false, summary: err instanceof Error ? err.message : String(err), details: [] };
-      }
     },
 
     syncNow: (opts) => syncEngine.syncNow(opts),
@@ -306,6 +318,18 @@ function createAppRuntime(): AppRuntime {
 
     exportDatabase: () => db.exportBytes(),
     cleanDatabase: () => db.vacuum(),
+
+    async wipeLocalDatabase() {
+      await syncEngine.waitForIdle();
+      const next: GitHubConfig = { token: config$.value.token, owner: "", repo: "", projectNumber: 0 };
+      saveGitHubConfig(next);
+      cachedGateway = null;
+      config$.next(next);
+      await db.resetDatabase();
+      await mediaStore.clear();
+      mediaResolver.revokeAll();
+      await syncEngine.refreshCounts();
+    },
 
     async forceResetDatabase() {
       await syncEngine.waitForIdle();

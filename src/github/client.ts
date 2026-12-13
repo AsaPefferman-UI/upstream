@@ -63,50 +63,59 @@ function isTransientStatus(status: number, message: string): boolean {
   );
 }
 
+export async function githubGraphql<T>(
+  token: string,
+  query: string,
+  variables: Record<string, unknown>,
+  opts?: { allowPartialData?: boolean; fetchImpl?: typeof fetch },
+): Promise<{ data: T; headers: Headers }> {
+  const fetchImpl = opts?.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(GRAPHQL_ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch (err) {
+    throw new GitHubApiError(err instanceof Error ? err.message : "Network request failed", { status: 0, transient: true });
+  }
+
+  const retryAfterSec = parseRetryAfter(response.headers);
+  let payload: GraphQLPayload<T>;
+  try {
+    payload = (await response.json()) as GraphQLPayload<T>;
+  } catch {
+    throw new GitHubApiError(`GitHub returned HTTP ${response.status}`, {
+      status: response.status,
+      transient: isTransientStatus(response.status, ""),
+      retryAfterSec,
+    });
+  }
+
+  if (!response.ok) {
+    const msg = payload.message || `GitHub HTTP ${response.status}`;
+    throw new GitHubApiError(msg, { status: response.status, transient: isTransientStatus(response.status, msg), retryAfterSec });
+  }
+
+  if (payload.errors?.length && (!opts?.allowPartialData || !payload.data)) {
+    const graphqlTypes = payload.errors.map((e) => e.type || "").filter(Boolean);
+    const graphqlPaths = payload.errors.map((e) => (e.path ? e.path.join(".") : "")).filter(Boolean);
+    const message = payload.errors.map((e) => e.message).join("; ");
+    const transient = graphqlTypes.includes("RATE_LIMITED") || /rate limit|timeout|something went wrong/i.test(message);
+    throw new GitHubApiError(message, { status: 200, transient, retryAfterSec, graphqlTypes, graphqlPaths });
+  }
+
+  if (!payload.data) throw new GitHubApiError("Empty GraphQL response from GitHub", { status: 200, transient: true });
+  return { data: payload.data, headers: response.headers };
+}
+
 export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch = fetch): GitHubGateway {
   const restContentsUrl = (repoPath: string) =>
     `${REST_ENDPOINT}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${repoPath.split("/").map(encodeURIComponent).join("/")}`;
 
-  async function graphql<T>(query: string, variables: Record<string, unknown>, allowPartialData = false): Promise<{ data: T; headers: Headers }> {
-    let response: Response;
-    try {
-      response = await fetchImpl(GRAPHQL_ENDPOINT, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ query, variables }),
-      });
-    } catch (err) {
-      throw new GitHubApiError(err instanceof Error ? err.message : "Network request failed", { status: 0, transient: true });
-    }
-
-    const retryAfterSec = parseRetryAfter(response.headers);
-    let payload: GraphQLPayload<T>;
-    try {
-      payload = (await response.json()) as GraphQLPayload<T>;
-    } catch {
-      throw new GitHubApiError(`GitHub returned HTTP ${response.status}`, {
-        status: response.status,
-        transient: isTransientStatus(response.status, ""),
-        retryAfterSec,
-      });
-    }
-
-    if (!response.ok) {
-      const msg = payload.message || `GitHub HTTP ${response.status}`;
-      throw new GitHubApiError(msg, { status: response.status, transient: isTransientStatus(response.status, msg), retryAfterSec });
-    }
-
-    if (payload.errors?.length && (!allowPartialData || !payload.data)) {
-      const graphqlTypes = payload.errors.map((e) => e.type || "").filter(Boolean);
-      const graphqlPaths = payload.errors.map((e) => (e.path ? e.path.join(".") : "")).filter(Boolean);
-      const message = payload.errors.map((e) => e.message).join("; ");
-      const transient = graphqlTypes.includes("RATE_LIMITED") || /rate limit|timeout|something went wrong/i.test(message);
-      throw new GitHubApiError(message, { status: 200, transient, retryAfterSec, graphqlTypes, graphqlPaths });
-    }
-
-    if (!payload.data) throw new GitHubApiError("Empty GraphQL response from GitHub", { status: 200, transient: true });
-    return { data: payload.data, headers: response.headers };
-  }
+  const graphql = <T>(query: string, variables: Record<string, unknown>, allowPartialData = false) =>
+    githubGraphql<T>(config.token, query, variables, { allowPartialData, fetchImpl });
 
   return {
     config,

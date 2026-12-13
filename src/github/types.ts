@@ -79,6 +79,37 @@ export interface PermissionCheckResult {
   details: string[];
 }
 
+export interface DiscoveredRepo {
+  id: string;
+  name: string;
+  nameWithOwner: string;
+  hasIssuesEnabled: boolean;
+  isArchived: boolean;
+  viewerPermission: string;
+  writable: boolean;
+  disabledReason?: string;
+  source?: "linked" | "inferred";
+}
+
+export interface DiscoveredProject {
+  id: string;
+  owner: string;
+  number: number;
+  title: string;
+  url: string;
+  closed: boolean;
+  viewerCanUpdate: boolean;
+  totalItems: number;
+  repos: DiscoveredRepo[];
+}
+
+export interface WorkspaceDiscovery {
+  login: string;
+  projects: DiscoveredProject[];
+  ownedRepos: DiscoveredRepo[];
+  rateLimit: GitHubRateLimit | null;
+}
+
 export interface RemoteMappedItem {
   projectItemId: string;
   fullDatabaseId: string | null;

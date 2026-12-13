@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>POC — Simple Settings (Local / Remote) &amp; Sync</title>
+    <style>
+      /* Minimal structural layout only — intentionally unstyled POC */
+      body {
+        max-width: 920px;
+        margin: 24px auto;
+        padding: 0 16px;
+        font-family: system-ui, sans-serif;
+      }
+      header.mock-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 12px;
+        border: 1px solid #999;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .between {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      dialog {
+        width: min(560px, 92vw);
+      }
+      fieldset {
+        margin: 0;
+        padding: 12px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 4px 8px;
+        border-bottom: 1px solid #ccc;
+      }
+      .poc-controls {
+        padding: 10px 12px;
+        border: 1px dashed #999;
+        margin-bottom: 16px;
+      }
+      .inline-confirm {
+        padding: 8px;
+        border: 1px solid #999;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>POC: Local / Remote / Sync Mental Model</h1>
+    <p>
+      Three concepts, two dialogs, zero overlap:
+      <strong>Local</strong> (SQLite DB) + <strong>Remote</strong> (GitHub PAT, Project &amp; Repo) in one dialog, and <strong>Sync</strong> (Connection status,
+      quota, outbox, log, manual sync) in the status dialog.
+    </p>
+
+    <!-- POC Scenario Switcher (for testing states interactively) -->
+    <div class="poc-controls stack">
+      <strong>POC Scenario Switcher</strong>
+      <div class="row">
+        <button type="button" data-scenario="connected-clean">1. Connected (clean · #9)</button>
+        <button type="button" data-scenario="connected-dirty">2. Connected (1 unsynced · #9)</button>
+        <button type="button" data-scenario="switching">3. Switching Remote (#9 → #7)</button>
+        <button type="button" data-scenario="unbound-dirty">4. Local-only (3 drafts, no remote)</button>
+        <button type="button" data-scenario="fresh-empty">5. Fresh empty (0 local, no PAT)</button>
+      </div>
+      <div id="poc-log">
+        <small>Last simulated action: <em>none</em></small>
+      </div>
+    </div>
+
+    <!-- Proposed Topbar Buttons -->
+    <h2>1. Proposed Topbar</h2>
+    <p>
+      <small>
+        Instead of a generic gear icon + separate sync pill, pair the two mental models directly: a workspace button showing
+        <strong>Local ⇄ Remote</strong> (opens Settings) next to the live <strong>Sync</strong> status button (opens Sync).
+      </small>
+    </p>
+
+    <header class="mock-topbar">
+      <strong>Upstream</strong>
+      <input type="search" placeholder="Search or create… (Ctrl+P)" size="32" disabled />
+      <div class="row">
+        <!-- Better Settings Dialog Button: explicitly shows the Local <-> Remote binding -->
+        <button id="open-settings-btn" type="button"></button>
+        <!-- Existing Sync Dialog Button: connection state only -->
+        <button id="open-sync-btn" type="button"></button>
+        <button type="button" title="Toggle theme" disabled>Theme</button>
+      </div>
+    </header>
+
+    <p>
+      <small> Click either topbar button above to open its dialog, or view both dialogs inline below. </small>
+    </p>
+
+    <hr />
+
+    <!-- =================================================================== -->
+    <!-- DIALOG 1: SETTINGS (LOCAL + REMOTE)                                 -->
+    <!-- =================================================================== -->
+    <dialog id="settings-dlg">
+      <div class="stack">
+        <div class="between">
+          <h2 style="margin: 0">Local &amp; Remote</h2>
+          <button type="button" id="close-settings-btn">Close</button>
+        </div>
+
+        <!-- Pending remote change notice (only shown when selected Remote != Local binding) -->
+        <div id="pending-switch-banner" class="inline-confirm" hidden>
+          <div class="between">
+            <strong id="pending-switch-text"></strong>
+            <button type="button" id="revert-remote-btn">Revert selection</button>
+          </div>
+          <small>Nothing has synced yet. Pick an action in <strong>Local</strong> or <strong>Remote</strong> below to apply.</small>
+        </div>
+
+        <!-- SECTION 1: LOCAL -->
+        <fieldset class="stack">
+          <legend><strong>Local</strong> (Browser SQLite)</legend>
+
+          <div id="local-summary"></div>
+          <div id="local-schema-err" hidden></div>
+
+          <div class="row">
+            <button type="button" id="btn-pull-remote">Pull from Remote</button>
+            <button type="button" id="btn-overwrite-local">Overwrite Local with Remote</button>
+            <button type="button" id="btn-wipe-local">Wipe Local</button>
+          </div>
+
+          <!-- Inline confirmation for destructive Local actions (Wipe Local or Overwrite Local when unsynced/switching) -->
+          <div id="local-confirm" class="inline-confirm stack" hidden>
+            <div id="local-confirm-msg"></div>
+            <div class="row">
+              <button type="button" id="local-confirm-go">Confirm</button>
+              <button type="button" id="local-confirm-cancel">Cancel</button>
+            </div>
+          </div>
+
+          <details>
+            <summary><small>Database maintenance (Export / Vacuum)</small></summary>
+            <div class="row" style="margin-top: 8px">
+              <button type="button" id="btn-export-db">Export .sqlite3</button>
+              <button type="button" id="btn-vacuum-db">Vacuum</button>
+              <small id="db-maint-meta"></small>
+            </div>
+          </details>
+        </fieldset>
+
+        <!-- SECTION 2: REMOTE -->
+        <fieldset class="stack">
+          <legend><strong>Remote</strong> (GitHub)</legend>
+
+          <!-- Row 1: PAT (auto-discovers projects & repos per docs/14-project-discovery.md) -->
+          <div class="stack">
+            <label for="pat-input">
+              GitHub PAT <small>(Classic: <code>repo</code>, <code>project</code>)</small>
+            </label>
+            <div class="row">
+              <input id="pat-input" type="password" placeholder="ghp_..." size="34" />
+              <button type="button" id="btn-discover-pat">Connect</button>
+              <button type="button" id="btn-clear-pat">Clear</button>
+            </div>
+            <small id="pat-status"></small>
+          </div>
+
+          <!-- Row 2: Project discovery dropdown (+ optional single URL fallback) -->
+          <div id="project-section" class="stack" hidden>
+            <div class="between">
+              <label for="project-select">Project</label>
+              <a id="project-gh-link" href="#" target="_blank" rel="noopener"><small>Open on GitHub ↗</small></a>
+            </div>
+            <select id="project-select"></select>
+
+            <!-- Single-URL fallback (shown when "Other project (URL)…" is chosen) -->
+            <div id="project-url-row" class="row" hidden>
+              <input id="project-url-input" type="url" size="40" placeholder="https://github.com/users/owner/projects/9" />
+              <button type="button" id="btn-resolve-url">Load URL</button>
+            </div>
+          </div>
+
+          <!-- Row 3: Backing Repository (always visible once a project is selected) -->
+          <div id="repo-section" class="stack" hidden>
+            <label for="repo-select">Repository <small>(issues, labels, media uploads)</small></label>
+
+            <!-- Single linked/inferred repo: explicit display + optional Change link -->
+            <div id="repo-single-row" class="row" hidden>
+              <code id="repo-single-name"></code>
+              <small id="repo-single-badge"></small>
+              <button type="button" id="btn-change-repo">Change</button>
+            </div>
+
+            <!-- Multiple repos or manual override or 0 linked repos: explicit picker -->
+            <div id="repo-picker-row" class="stack" hidden>
+              <select id="repo-select"></select>
+              <small id="repo-picker-hint"></small>
+            </div>
+          </div>
+
+          <div id="remote-summary"><small></small></div>
+
+          <!-- Remote actions -->
+          <div id="remote-actions" class="row" hidden>
+            <button type="button" id="btn-push-remote">Push Local to Remote</button>
+            <button type="button" id="btn-overwrite-remote">Overwrite Remote with Local</button>
+          </div>
+
+          <!-- Inline confirmation for Push when switching remotes (non-destructive, clarifies additive behavior) -->
+          <div id="push-confirm" class="inline-confirm stack" hidden>
+            <div id="push-confirm-msg"></div>
+            <div class="row">
+              <button type="button" id="push-confirm-go">Confirm Push</button>
+              <button type="button" id="push-confirm-cancel">Cancel</button>
+            </div>
+          </div>
+
+          <!-- Inline typed confirmation gate for Overwrite Remote -->
+          <div id="overwrite-remote-confirm" class="inline-confirm stack" hidden>
+            <div id="overwrite-remote-msg"></div>
+            <label class="row">
+              <input type="checkbox" id="close-removed-issues" />
+              <span>Also close removed repo issues</span>
+            </label>
+            <div class="row">
+              <input id="overwrite-token-input" type="text" autocomplete="off" size="24" />
+              <button type="button" id="overwrite-remote-go" disabled>Confirm Overwrite</button>
+              <button type="button" id="overwrite-remote-cancel">Cancel</button>
+            </div>
+          </div>
+        </fieldset>
+      </div>
+    </dialog>
+
+    <!-- =================================================================== -->
+    <!-- DIALOG 2: SYNC (CONNECTION ONLY — NO FULL PULL!)                    -->
+    <!-- =================================================================== -->
+    <dialog id="sync-dlg">
+      <div class="stack">
+        <div class="between">
+          <h2 style="margin: 0">Sync</h2>
+          <button type="button" id="close-sync-btn">Close</button>
+        </div>
+
+        <table>
+          <tbody>
+            <tr>
+              <th>Connection</th>
+              <td id="sync-conn"></td>
+            </tr>
+            <tr>
+              <th>Remote</th>
+              <td id="sync-remote"></td>
+            </tr>
+            <tr>
+              <th>Outbox</th>
+              <td id="sync-outbox"></td>
+            </tr>
+            <tr>
+              <th>Last Synced</th>
+              <td id="sync-last"></td>
+            </tr>
+            <tr>
+              <th>API Quota</th>
+              <td id="sync-quota"></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <fieldset>
+          <legend>Activity</legend>
+          <ul id="sync-log" style="margin: 0; padding-left: 18px"></ul>
+        </fieldset>
+
+        <div class="between">
+          <button type="button" id="btn-sync-pause"></button>
+          <div class="row">
+            <button type="button" id="btn-open-settings-from-sync">Local &amp; Remote…</button>
+            <button type="button" id="btn-sync-now"><strong>Sync Now</strong></button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Quick design notes right on the POC page -->
+    <h2>2. Mental Model Mapping</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Concept</th>
+          <th>Where</th>
+          <th>Actions</th>
+          <th>Replaced From Old UI</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Local</strong></td>
+          <td>Local &amp; Remote dialog</td>
+          <td>
+            <code>Pull from Remote</code> · <code>Overwrite Local with Remote</code> · <code>Wipe Local</code> (plus <code>Export .sqlite3</code> /
+            <code>Vacuum</code> under maintenance)
+          </td>
+          <td>Sync dialog's <code>Full Pull</code>, Settings' <code>Reset &amp; Re-sync</code>, Decision card's <code>Replace Local</code></td>
+        </tr>
+        <tr>
+          <td><strong>Remote</strong></td>
+          <td>Local &amp; Remote dialog</td>
+          <td>
+            <code>PAT</code> (auto-discover) → <code>Project</code> (+ URL fallback) → <code>Repository</code> · <code>Push Local to Remote</code> ·
+            <code>Overwrite Remote with Local</code>
+          </td>
+          <td>4 manual inputs, <code>Test</code>, <code>Save</code>, hidden post-Save decision popup</td>
+        </tr>
+        <tr>
+          <td><strong>Sync</strong></td>
+          <td>Sync dialog</td>
+          <td>Connection status, API quota, outbox, activity log, <code>Pause</code>/<code>Resume</code>, <code>Sync Now</code></td>
+          <td>Removed <code>Full Pull</code> (now <code>Pull from Remote</code> in Local)</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <script>
+      // Simulated discovered workspace (from docs/14-project-discovery.md)
+      const MOCK_DISCOVERY = {
+        login: "chuanqisun",
+        ownedRepos: [
+          { nameWithOwner: "chuanqisun/paper-db-dev", writable: true },
+          { nameWithOwner: "chuanqisun/paper-db", writable: true },
+          { nameWithOwner: "chuanqisun/upstream-notes", writable: true },
+          { nameWithOwner: "chuanqisun/old-archive", writable: false, reason: "archived" },
+        ],
+        projects: [
+          {
+            number: 9,
+            title: "Kanban [DEV]",
+            totalItems: 2,
+            url: "https://github.com/users/chuanqisun/projects/9",
+            repos: [{ nameWithOwner: "chuanqisun/paper-db-dev", source: "linked", writable: true }],
+          },
+          {
+            number: 7,
+            title: "Kanban",
+            totalItems: 418,
+            url: "https://github.com/users/chuanqisun/projects/7",
+            repos: [{ nameWithOwner: "chuanqisun/paper-db", source: "linked", writable: true }],
+          },
+          {
+            number: 12,
+            title: "Multi-Repo Lab",
+            totalItems: 15,
+            url: "https://github.com/users/chuanqisun/projects/12",
+            repos: [
+              { nameWithOwner: "chuanqisun/paper-db-dev", source: "linked", writable: true },
+              { nameWithOwner: "chuanqisun/upstream-notes", source: "inferred", writable: true },
+              { nameWithOwner: "chuanqisun/old-archive", source: "linked", writable: false, reason: "archived" },
+            ],
+          },
+          {
+            number: 15,
+            title: "Brand New Empty Project",
+            totalItems: 0,
+            url: "https://github.com/users/chuanqisun/projects/15",
+            repos: [],
+          },
+        ],
+      };
+
+      const state = {
+        // Local SQLite state
+        bound: { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9, projectTitle: "Kanban [DEV]" },
+        localItems: 2,
+        unsynced: 0,
+        dbSizeKb: 272,
+        // Remote form state
+        pat: "ghp_demo_valid_token",
+        discovered: MOCK_DISCOVERY,
+        selectedProjectKey: "9", // number as string, or "url"
+        selectedRepo: "chuanqisun/paper-db-dev",
+        forceRepoPicker: false,
+        customProject: null,
+        // Inline confirmation states
+        localConfirmAction: null, // "wipe" | "overwrite_local" | null
+        pushConfirmOpen: false,
+        overwriteRemoteOpen: false,
+        // Sync dialog state
+        paused: false,
+        lastSynced: "16:40:12",
+        quota: "4982 / 5000",
+        log: ["16:40:12 · Warm sync complete (+0 ~0 -0)", "16:35:04 · Schema synced (13 views, 8 fields)"],
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const plural = (n, w = "item") => `${n} ${n === 1 ? w : w + "s"}`;
+
+      function logAction(msg) {
+        $("poc-log").innerHTML = `<small>Last simulated action: <strong>${msg}</strong></small>`;
+      }
+
+      function getSelectedProject() {
+        if (!state.discovered) return null;
+        if (state.selectedProjectKey === "url") return state.customProject;
+        return state.discovered.projects.find((p) => String(p.number) === state.selectedProjectKey) || null;
+      }
+
+      function isSameRemote() {
+        const proj = getSelectedProject();
+        if (!state.bound || !proj || !state.selectedRepo) return false;
+        const [owner, repo] = state.selectedRepo.split("/");
+        return (
+          state.bound.owner.toLowerCase() === owner.toLowerCase() &&
+          state.bound.repo.toLowerCase() === repo.toLowerCase() &&
+          state.bound.projectNumber === proj.number
+        );
+      }
+
+      function isRemoteReady() {
+        return Boolean(state.pat && state.discovered && getSelectedProject() && state.selectedRepo);
+      }
+
+      function clearConfirms() {
+        state.localConfirmAction = null;
+        state.pushConfirmOpen = false;
+        state.overwriteRemoteOpen = false;
+        $("overwrite-token-input").value = "";
+        $("close-removed-issues").checked = false;
+      }
+
+      function autoSelectRepoForProject(proj) {
+        state.forceRepoPicker = false;
+        if (!proj) {
+          state.selectedRepo = "";
+          return;
+        }
+        const writable = proj.repos.filter((r) => r.writable);
+        if (writable.length === 1) {
+          state.selectedRepo = writable[0].nameWithOwner;
+        } else if (state.bound) {
+          const boundFull = `${state.bound.owner}/${state.bound.repo}`;
+          state.selectedRepo = writable.some((r) => r.nameWithOwner === boundFull) ? boundFull : "";
+        } else {
+          state.selectedRepo = "";
+        }
+      }
+
+      function render() {
+        const proj = getSelectedProject();
+        const same = isSameRemote();
+        const ready = isRemoteReady();
+        const switching = ready && !same;
+        const hasLocal = state.localItems > 0;
+
+        // 1. Topbar buttons
+        $("open-settings-btn").textContent = state.bound ? `Local ⇄ ${state.bound.repo} #${state.bound.projectNumber}` : "Local only · Connect Remote";
+
+        $("open-sync-btn").textContent = !state.bound
+          ? `Sync: Local (${state.localItems})`
+          : state.paused
+            ? "Sync: Paused"
+            : state.unsynced > 0
+              ? `Sync: ↑${state.unsynced} pending`
+              : "Sync: ● Synced";
+
+        // 2. Pending remote change banner
+        if (switching) {
+          $("pending-switch-banner").hidden = false;
+          const from = state.bound ? `${state.bound.repo} #${state.bound.projectNumber}` : "Local only";
+          const toRepo = state.selectedRepo.split("/")[1];
+          $("pending-switch-text").textContent = `Remote changed: ${from} → ${toRepo} #${proj.number}`;
+          $("revert-remote-btn").hidden = !state.bound;
+        } else {
+          $("pending-switch-banner").hidden = true;
+        }
+
+        // 3. Local section
+        const boundText = state.bound
+          ? `Connected to <code>${state.bound.owner}/${state.bound.repo} #${state.bound.projectNumber}</code>`
+          : "Local only (not connected to a remote)";
+        const dirtyText = state.unsynced > 0 ? ` · <strong>${state.unsynced} unsynced</strong>` : "";
+        $("local-summary").innerHTML = `${boundText} · ${plural(state.localItems)}${dirtyText}`;
+        $("db-maint-meta").textContent = `${state.dbSizeKb} KB · opfs-sahpool`;
+
+        // Local button enablement:
+        // - Pull from Remote: enabled on same remote OR when local is empty (clean first pull)
+        $("btn-pull-remote").disabled = !ready || (switching && hasLocal);
+        $("btn-pull-remote").title =
+          switching && hasLocal
+            ? "Local already has items from another workspace — use Overwrite Local or Push Local"
+            : "Fetch all remote items & schema (keeps local edits)";
+
+        // - Overwrite Local with Remote: enabled whenever a remote is ready (and local has items or switching)
+        $("btn-overwrite-local").disabled = !ready || (!hasLocal && !state.bound);
+
+        // - Wipe Local: enabled whenever local has data or is bound
+        $("btn-wipe-local").disabled = !hasLocal && !state.bound;
+
+        // Local inline confirm
+        if (state.localConfirmAction) {
+          $("local-confirm").hidden = false;
+          if (state.localConfirmAction === "wipe") {
+            $("local-confirm-msg").innerHTML =
+              `Delete all ${plural(state.localItems)} from this browser and disconnect from remote?` +
+              (state.unsynced > 0 ? ` <strong>${state.unsynced} unsynced changes will be lost.</strong> Export .sqlite3 first if needed.` : "");
+            $("local-confirm-go").textContent = "Confirm Wipe Local";
+          } else {
+            $("local-confirm-msg").innerHTML =
+              `Replace Local (${plural(state.localItems)}${state.unsynced > 0 ? `, ${state.unsynced} unsynced` : ""}) with Remote <code>${state.selectedRepo} #${proj.number}</code> (${plural(proj.totalItems)})? Zero changes will be made to GitHub.`;
+            $("local-confirm-go").textContent = "Confirm Overwrite Local";
+          }
+        } else {
+          $("local-confirm").hidden = true;
+        }
+
+        // 4. Remote section
+        if ($("pat-input").value !== state.pat) $("pat-input").value = state.pat;
+        $("btn-clear-pat").disabled = !state.pat;
+        $("pat-status").textContent = state.discovered
+          ? `✓ Signed in as @${state.discovered.login} · ${state.discovered.projects.length} projects found`
+          : state.pat
+            ? "Click Connect to discover projects."
+            : "Paste a PAT to discover your GitHub Projects.";
+
+        // Project dropdown
+        $("project-section").hidden = !state.discovered;
+        if (state.discovered) {
+          const sel = $("project-select");
+          sel.innerHTML = "";
+          const placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = "Select a project…";
+          sel.appendChild(placeholder);
+
+          for (const p of state.discovered.projects) {
+            const opt = document.createElement("option");
+            opt.value = String(p.number);
+            opt.textContent = `#${p.number} · ${p.title} (${plural(p.totalItems)})`;
+            sel.appendChild(opt);
+          }
+
+          const urlOpt = document.createElement("option");
+          urlOpt.value = "url";
+          urlOpt.textContent = "Other project (paste URL)…";
+          sel.appendChild(urlOpt);
+
+          sel.value = state.selectedProjectKey;
+          $("project-url-row").hidden = state.selectedProjectKey !== "url";
+          $("project-gh-link").hidden = !proj;
+          if (proj) $("project-gh-link").href = proj.url;
+        }
+
+        // Repository row (always shown once a project is selected)
+        $("repo-section").hidden = !proj;
+        if (proj) {
+          const writableLinked = proj.repos.filter((r) => r.writable);
+          const showSingle = writableLinked.length === 1 && !state.forceRepoPicker && state.selectedRepo === writableLinked[0].nameWithOwner;
+          $("repo-single-row").hidden = !showSingle;
+          $("repo-picker-row").hidden = showSingle;
+
+          if (showSingle) {
+            $("repo-single-name").textContent = writableLinked[0].nameWithOwner;
+            $("repo-single-badge").textContent = `(${writableLinked[0].source})`;
+          } else {
+            const rsel = $("repo-select");
+            rsel.innerHTML = "";
+            const ph = document.createElement("option");
+            ph.value = "";
+            ph.textContent = "Select backing repository…";
+            rsel.appendChild(ph);
+
+            const pool = proj.repos.length > 0 && !state.forceRepoPicker ? proj.repos : state.discovered.ownedRepos;
+            for (const r of pool) {
+              const opt = document.createElement("option");
+              opt.value = r.nameWithOwner;
+              opt.disabled = !r.writable;
+              opt.textContent = r.writable ? `${r.nameWithOwner}${r.source ? ` (${r.source})` : ""}` : `${r.nameWithOwner} (${r.reason || "read-only"})`;
+              rsel.appendChild(opt);
+            }
+            rsel.value = state.selectedRepo;
+            $("repo-picker-hint").textContent =
+              proj.repos.length === 0
+                ? "No linked repository on this project — choose where issues, labels, and uploads go."
+                : state.forceRepoPicker
+                  ? "Showing all owned repositories."
+                  : "Multiple repositories found on this project — choose one explicitly.";
+          }
+        }
+
+        // Remote summary & action buttons
+        $("remote-summary").querySelector("small").textContent =
+          ready && proj ? `Target: ${state.selectedRepo} · Project #${proj.number} (${plural(proj.totalItems)})` : "";
+
+        $("remote-actions").hidden = !ready;
+        if (ready && proj) {
+          // Push Local to Remote:
+          // - Same remote: pushes pending unsynced changes (disabled if 0 unsynced)
+          // - Switching / unbound: adds all N local items into remote (disabled if local is empty)
+          const pushDisabled = !hasLocal || (same && state.unsynced === 0);
+          $("btn-push-remote").disabled = pushDisabled;
+          $("btn-push-remote").textContent = same
+            ? state.unsynced > 0
+              ? `Push Local to Remote (${state.unsynced} pending)`
+              : "Push Local to Remote (Up to date)"
+            : `Push Local to Remote (+${state.localItems})`;
+
+          // Overwrite Remote with Local: never allow empty local to wipe non-empty remote
+          $("btn-overwrite-remote").disabled = !hasLocal;
+        }
+
+        // Push confirmation (only when switching remotes onto a non-empty project)
+        $("push-confirm").hidden = !state.pushConfirmOpen || !ready;
+        if (state.pushConfirmOpen && proj) {
+          $("push-confirm-msg").innerHTML =
+            `Add ${plural(state.localItems, "local item")} alongside ${plural(proj.totalItems, "existing item")} in <code>${state.selectedRepo} #${proj.number}</code>, then sync both?`;
+        }
+
+        // Overwrite Remote typed confirmation gate
+        $("overwrite-remote-confirm").hidden = !state.overwriteRemoteOpen || !ready;
+        if (state.overwriteRemoteOpen && proj) {
+          const repoShort = state.selectedRepo.split("/")[1];
+          const token = `${repoShort}/#${proj.number}`;
+          $("overwrite-remote-msg").innerHTML =
+            `<strong>Destructive on GitHub:</strong> Removes ${plural(proj.totalItems)} from Project #${proj.number}, then pushes ${plural(state.localItems, "local item")}.`;
+          $("overwrite-token-input").placeholder = `Type ${token}`;
+          $("overwrite-remote-go").disabled = $("overwrite-token-input").value.trim().toLowerCase() !== token.toLowerCase();
+        }
+
+        // 5. Sync dialog (Connection ONLY — no Full Pull!)
+        $("sync-conn").textContent = !state.bound ? "Not connected (Local only)" : state.paused ? "Online (paused)" : "Online";
+        $("sync-remote").textContent = state.bound ? `${state.bound.owner}/${state.bound.repo} #${state.bound.projectNumber}` : "None";
+        $("sync-outbox").textContent = `${state.unsynced} pending`;
+        $("sync-last").textContent = state.lastSynced;
+        $("sync-quota").textContent = state.quota;
+        $("btn-sync-pause").textContent = state.paused ? "Resume Auto-Sync" : "Pause Auto-Sync";
+        $("btn-sync-pause").disabled = !state.bound;
+        $("btn-sync-now").disabled = !state.bound;
+        $("sync-log").innerHTML = state.log.map((line) => `<li>${line}</li>`).join("");
+      }
+
+      // Wire topbar & dialogs
+      $("open-settings-btn").addEventListener("click", () => {
+        clearConfirms();
+        render();
+        $("settings-dlg").showModal();
+      });
+      $("close-settings-btn").addEventListener("click", () => $("settings-dlg").close());
+      $("open-sync-btn").addEventListener("click", () => {
+        render();
+        $("sync-dlg").showModal();
+      });
+      $("close-sync-btn").addEventListener("click", () => $("sync-dlg").close());
+      $("btn-open-settings-from-sync").addEventListener("click", () => {
+        $("sync-dlg").close();
+        clearConfirms();
+        render();
+        $("settings-dlg").showModal();
+      });
+
+      // Remote discovery inputs
+      $("btn-discover-pat").addEventListener("click", () => {
+        const val = $("pat-input").value.trim();
+        state.pat = val;
+        if (!val) {
+          state.discovered = null;
+          state.selectedProjectKey = "";
+          state.selectedRepo = "";
+        } else {
+          state.discovered = MOCK_DISCOVERY;
+          if (!state.selectedProjectKey && state.bound) {
+            state.selectedProjectKey = String(state.bound.projectNumber);
+            state.selectedRepo = `${state.bound.owner}/${state.bound.repo}`;
+          }
+          logAction("Discovered projects & repos from PAT (read-only, 1 GraphQL point)");
+        }
+        clearConfirms();
+        render();
+      });
+
+      $("btn-clear-pat").addEventListener("click", () => {
+        state.pat = "";
+        state.discovered = null;
+        state.selectedProjectKey = "";
+        state.selectedRepo = "";
+        clearConfirms();
+        logAction("Cleared PAT (local DB preserved)");
+        render();
+      });
+
+      $("project-select").addEventListener("change", (e) => {
+        state.selectedProjectKey = e.target.value;
+        state.customProject = null;
+        autoSelectRepoForProject(getSelectedProject());
+        clearConfirms();
+        render();
+      });
+
+      $("btn-resolve-url").addEventListener("click", () => {
+        const url = $("project-url-input").value.trim();
+        const m = url.match(/github\.com\/(?:users|orgs)\/([^/]+)\/projects\/(\d+)/i);
+        if (!m) {
+          logAction("Invalid GitHub Project URL");
+          return;
+        }
+        state.customProject = {
+          number: Number(m[2]),
+          title: `Project #${m[2]} (${m[1]})`,
+          totalItems: 24,
+          url,
+          repos: [{ nameWithOwner: `${m[1]}/paper-db-dev`, source: "linked", writable: true }],
+        };
+        autoSelectRepoForProject(state.customProject);
+        clearConfirms();
+        logAction(`Loaded project #${m[2]} from URL (read-only)`);
+        render();
+      });
+
+      $("btn-change-repo").addEventListener("click", () => {
+        state.forceRepoPicker = true;
+        clearConfirms();
+        render();
+      });
+
+      $("repo-select").addEventListener("change", (e) => {
+        state.selectedRepo = e.target.value;
+        clearConfirms();
+        render();
+      });
+
+      $("revert-remote-btn").addEventListener("click", () => {
+        if (!state.bound) return;
+        state.selectedProjectKey = String(state.bound.projectNumber);
+        state.selectedRepo = `${state.bound.owner}/${state.bound.repo}`;
+        state.forceRepoPicker = false;
+        clearConfirms();
+        render();
+      });
+
+      // Local actions
+      $("btn-pull-remote").addEventListener("click", () => {
+        const proj = getSelectedProject();
+        const [owner, repo] = state.selectedRepo.split("/");
+        state.bound = { owner, repo, projectNumber: proj.number, projectTitle: proj.title };
+        state.localItems = proj.totalItems;
+        state.lastSynced = new Date().toLocaleTimeString();
+        state.log.unshift(`${state.lastSynced} · Pulled ${plural(proj.totalItems)} from ${repo} #${proj.number}`);
+        clearConfirms();
+        logAction(`Pull from Remote (${repo} #${proj.number}) — replaces old Sync "Full Pull"`);
+        render();
+      });
+
+      $("btn-overwrite-local").addEventListener("click", () => {
+        clearConfirms();
+        state.localConfirmAction = "overwrite_local";
+        render();
+      });
+
+      $("btn-wipe-local").addEventListener("click", () => {
+        clearConfirms();
+        state.localConfirmAction = "wipe";
+        render();
+      });
+
+      $("local-confirm-cancel").addEventListener("click", () => {
+        state.localConfirmAction = null;
+        render();
+      });
+
+      $("local-confirm-go").addEventListener("click", () => {
+        if (state.localConfirmAction === "wipe") {
+          state.bound = null;
+          state.localItems = 0;
+          state.unsynced = 0;
+          state.dbSizeKb = 128;
+          logAction("Wiped Local DB (disconnected)");
+        } else {
+          const proj = getSelectedProject();
+          const [owner, repo] = state.selectedRepo.split("/");
+          state.bound = { owner, repo, projectNumber: proj.number, projectTitle: proj.title };
+          state.localItems = proj.totalItems;
+          state.unsynced = 0;
+          state.lastSynced = new Date().toLocaleTimeString();
+          state.log.unshift(`${state.lastSynced} · Overwrote Local with ${repo} #${proj.number} (${plural(proj.totalItems)})`);
+          logAction(`Overwrite Local with Remote (${repo} #${proj.number}) — 0 writes to GitHub`);
+        }
+        clearConfirms();
+        render();
+      });
+
+      $("btn-export-db").addEventListener("click", () => logAction(`Exported database (${state.dbSizeKb} KB)`));
+      $("btn-vacuum-db").addEventListener("click", () => {
+        state.dbSizeKb = Math.max(128, state.dbSizeKb - 24);
+        logAction(`Vacuumed SQLite (${state.dbSizeKb} KB)`);
+        render();
+      });
+
+      // Remote actions
+      $("btn-push-remote").addEventListener("click", () => {
+        const proj = getSelectedProject();
+        if (isSameRemote()) {
+          state.unsynced = 0;
+          state.lastSynced = new Date().toLocaleTimeString();
+          state.log.unshift(`${state.lastSynced} · Pushed local changes to ${state.bound.repo} #${state.bound.projectNumber}`);
+          logAction("Pushed pending local edits to Remote");
+          render();
+        } else {
+          clearConfirms();
+          state.pushConfirmOpen = true;
+          render();
+        }
+      });
+
+      $("push-confirm-cancel").addEventListener("click", () => {
+        state.pushConfirmOpen = false;
+        render();
+      });
+
+      $("push-confirm-go").addEventListener("click", () => {
+        const proj = getSelectedProject();
+        const [owner, repo] = state.selectedRepo.split("/");
+        const added = state.localItems;
+        proj.totalItems += added;
+        state.bound = { owner, repo, projectNumber: proj.number, projectTitle: proj.title };
+        state.localItems = proj.totalItems;
+        state.unsynced = 0;
+        state.lastSynced = new Date().toLocaleTimeString();
+        state.log.unshift(`${state.lastSynced} · Re-homed & pushed +${added} items to ${repo} #${proj.number}`);
+        clearConfirms();
+        logAction(`Pushed +${added} local items to ${repo} #${proj.number} (now ${plural(proj.totalItems)})`);
+        render();
+      });
+
+      $("btn-overwrite-remote").addEventListener("click", () => {
+        const wasOpen = state.overwriteRemoteOpen;
+        clearConfirms();
+        state.overwriteRemoteOpen = !wasOpen;
+        render();
+      });
+
+      $("overwrite-token-input").addEventListener("input", render);
+      $("overwrite-remote-cancel").addEventListener("click", () => {
+        clearConfirms();
+        render();
+      });
+
+      $("overwrite-remote-go").addEventListener("click", () => {
+        const proj = getSelectedProject();
+        const [owner, repo] = state.selectedRepo.split("/");
+        const closeIssues = $("close-removed-issues").checked;
+        proj.totalItems = state.localItems;
+        state.bound = { owner, repo, projectNumber: proj.number, projectTitle: proj.title };
+        state.unsynced = 0;
+        state.lastSynced = new Date().toLocaleTimeString();
+        state.log.unshift(
+          `${state.lastSynced} · Overwrote ${repo} #${proj.number} with ${plural(state.localItems)}${closeIssues ? " (closed removed issues)" : ""}`,
+        );
+        clearConfirms();
+        logAction(`Overwrote Remote ${repo} #${proj.number} with ${plural(state.localItems)}`);
+        render();
+      });
+
+      // Sync dialog actions
+      $("btn-sync-pause").addEventListener("click", () => {
+        state.paused = !state.paused;
+        logAction(state.paused ? "Paused auto-sync" : "Resumed auto-sync");
+        render();
+      });
+      $("btn-sync-now").addEventListener("click", () => {
+        state.unsynced = 0;
+        state.lastSynced = new Date().toLocaleTimeString();
+        state.log.unshift(`${state.lastSynced} · Manual sync complete`);
+        logAction("Ran manual warm Sync Now");
+        render();
+      });
+
+      // POC Scenario switcher
+      document.querySelectorAll("[data-scenario]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const s = btn.dataset.scenario;
+          clearConfirms();
+          if (s === "connected-clean") {
+            state.bound = { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9, projectTitle: "Kanban [DEV]" };
+            state.localItems = 2;
+            state.unsynced = 0;
+            state.pat = "ghp_demo_valid_token";
+            state.discovered = MOCK_DISCOVERY;
+            state.selectedProjectKey = "9";
+            state.selectedRepo = "chuanqisun/paper-db-dev";
+          } else if (s === "connected-dirty") {
+            state.bound = { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9, projectTitle: "Kanban [DEV]" };
+            state.localItems = 2;
+            state.unsynced = 1;
+            state.pat = "ghp_demo_valid_token";
+            state.discovered = MOCK_DISCOVERY;
+            state.selectedProjectKey = "9";
+            state.selectedRepo = "chuanqisun/paper-db-dev";
+          } else if (s === "switching") {
+            state.bound = { owner: "chuanqisun", repo: "paper-db-dev", projectNumber: 9, projectTitle: "Kanban [DEV]" };
+            state.localItems = 2;
+            state.unsynced = 0;
+            state.pat = "ghp_demo_valid_token";
+            state.discovered = MOCK_DISCOVERY;
+            state.selectedProjectKey = "7";
+            state.selectedRepo = "chuanqisun/paper-db";
+          } else if (s === "unbound-dirty") {
+            state.bound = null;
+            state.localItems = 3;
+            state.unsynced = 3;
+            state.pat = "ghp_demo_valid_token";
+            state.discovered = MOCK_DISCOVERY;
+            state.selectedProjectKey = "9";
+            state.selectedRepo = "chuanqisun/paper-db-dev";
+          } else if (s === "fresh-empty") {
+            state.bound = null;
+            state.localItems = 0;
+            state.unsynced = 0;
+            state.pat = "";
+            state.discovered = null;
+            state.selectedProjectKey = "";
+            state.selectedRepo = "";
+          }
+          render();
+          $("settings-dlg").showModal();
+        });
+      });
+
+      render();
+    </script>
+  </body>
+</html>

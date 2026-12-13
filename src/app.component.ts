@@ -33,7 +33,7 @@ import {
 import { isConfigReady, loadColorMode, saveColorMode, type ColorMode } from "./state/config";
 import { getAppRuntime } from "./state/runtime";
 import "./style.css";
-import { component, observe, openModalDialog, withEffect } from "./ui-kit";
+import { closeModalDialog, component, observe, openModalDialog, withEffect } from "./ui-kit";
 
 const INITIAL_LIMIT = 60;
 const PAGE_INCREMENT = 60;
@@ -290,7 +290,7 @@ const AppComponent = component(() => {
       </div>
 
       ${TopbarComponent({
-        config$: runtime.config$,
+        projectInfo$: runtime.projectInfo$,
         syncStatus$: runtime.syncStatus$,
         isConfigured$,
         colorMode$: colorMode$.asObservable(),
@@ -342,24 +342,31 @@ const AppComponent = component(() => {
     </div>
 
     ${SyncDialogComponent({
+      config$: runtime.config$,
       syncStatus$: runtime.syncStatus$,
       storageBackend$: runtime.storageBackend$,
       outboxJobs$: runtime.outboxJobs$,
       onTogglePause: (paused) => void runtime.setAutoSyncPaused(paused),
-      onSyncNow: (force) => void runtime.syncNow({ forceFullCold: force }),
+      onSyncNow: () => void runtime.syncNow(),
+      onOpenSettings: () => {
+        closeModalDialog("sync-dlg");
+        openModalDialog("settings-dlg");
+      },
     })}
     ${SettingsDialogComponent({
+      syncStatus$: runtime.syncStatus$,
       storageBackend$: runtime.storageBackend$,
       schemaError$: runtime.schemaError$,
       getConfig: runtime.getConfig,
       getDbStats: runtime.getDbStats,
       getSyncBinding: runtime.getSyncBinding,
-      onTestPermissions: runtime.testPermissions,
+      onDiscoverWorkspace: runtime.discoverWorkspace,
+      onDiscoverProjectByUrl: runtime.discoverProjectByUrl,
       onSaveConfig: runtime.saveConfig,
       onDisconnectToken: runtime.disconnectToken,
       onExportDb: runtime.exportDatabase,
       onCleanDb: runtime.cleanDatabase,
-      onForceResetDb: runtime.forceResetDatabase,
+      onWipeLocalDb: runtime.wipeLocalDatabase,
     })}
     ${PreviewDialogComponent({
       session$: formSession$.asObservable(),

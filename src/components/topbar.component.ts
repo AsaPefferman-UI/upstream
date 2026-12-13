@@ -3,7 +3,6 @@ import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, catchError, EMPTY, from, map, Observable, scan, shareReplay, startWith, Subject, switchMap, tap } from "rxjs";
 import { formatFieldValue, type KnowledgeItem, type SyncStatus } from "../domain/item";
 import { escapeRegExp, normalizeUrlForDedup } from "../domain/text";
-import type { GitHubConfig } from "../github/types";
 import type { ColorMode } from "../state/config";
 import { component, icon, observe, renderItemStateIcon, supportsCommandFor, withEffect } from "../ui-kit";
 import "./topbar.component.css";
@@ -23,7 +22,7 @@ interface MenuState extends SearchResult {
 }
 
 export interface TopbarProps {
-  config$: Observable<GitHubConfig>;
+  projectInfo$: Observable<{ title: string; url: string }>;
   syncStatus$: Observable<SyncStatus>;
   isConfigured$: Observable<boolean>;
   colorMode$: Observable<ColorMode>;
@@ -187,18 +186,12 @@ export const TopbarComponent = component((props: TopbarProps) => {
     }),
   );
 
-  const brandView$ = props.config$.pipe(
-    map((cfg) =>
-      cfg.repo
-        ? html`
-            <div class="brand">
-              <span class="brand-ic">${icon("project")}</span>
-              <strong>${cfg.repo}</strong>
-              ${cfg.projectNumber > 0 ? html`<span class="sep">/</span><span class="brand-num tabular">#${cfg.projectNumber}</span>` : nothing}
-            </div>
-          `
-        : nothing,
-    ),
+  const brandView$ = props.projectInfo$.pipe(
+    map(({ title, url }) => {
+      if (!title) return nothing;
+      const inner = html`${icon("mark-github", 24)}<span>${title}</span>`;
+      return url ? html`<a class="brand" href=${url} target="_blank" rel="noopener">${inner}</a>` : html`<span class="brand">${inner}</span>`;
+    }),
   );
 
   const syncTriggerView$ = props.syncStatus$.pipe(switchMap((status) => props.isConfigured$.pipe(map((cfg) => formatSyncTrigger(status, cfg)))));

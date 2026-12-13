@@ -11,44 +11,22 @@
   & .brand {
     grid-column: 1;
     justify-self: start;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding-block: 4px;
+    gap: 8px;
     font-size: var(--text-sm);
-    color: var(--fgColor-muted);
+    font-weight: 600;
+    color: var(--fgColor-default);
     white-space: nowrap;
     min-width: 0;
     max-width: 100%;
 
-    & .brand-ic {
-      display: inline-flex;
-      color: var(--fgColor-default);
-      flex-shrink: 0;
-    }
-
-    & strong,
-    & .sep,
-    & .brand-num {
-      text-box: trim-both cap alphabetic;
-    }
-
-    & strong {
-      color: var(--fgColor-default);
-      font-weight: 600;
-      padding-block: 4px;
-      margin-block: -4px;
+    & > span {
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    & .sep {
-      color: var(--fgColor-subtle);
-      flex-shrink: 0;
-    }
-
-    & .brand-num {
-      flex-shrink: 0;
+      text-box: trim-both cap alphabetic;
+      padding-block: 4px;
+      margin-block: -4px;
     }
   }
 
