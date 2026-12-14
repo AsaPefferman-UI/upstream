@@ -410,7 +410,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               />
               <button
                 type="button"
-                class="btn btn-sm"
+                class="btn"
                 data-sfx="none"
                 title="Download a backup of the local SQLite database (.sqlite3)"
                 ?disabled=${maint.pending || act.pending}
@@ -420,7 +420,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               </button>
               <button
                 type="button"
-                class="btn btn-sm"
+                class="btn"
                 title="Replace the local database from a .sqlite3 backup file"
                 ?disabled=${maint.pending || act.pending}
                 @click=${() => importInputEl?.click()}
@@ -429,7 +429,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               </button>
               <button
                 type="button"
-                class="btn btn-sm"
+                class="btn"
                 data-sfx="none"
                 title="Reclaim unused space and optimize the local search index (SQLite VACUUM)"
                 ?disabled=${maint.pending || act.pending}
@@ -439,7 +439,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger"
                 data-sfx=${st.confirm === "wipe_local" ? "close" : "open"}
                 title="Delete the local database from this browser and disconnect from remote"
                 ?disabled=${act.pending || (!hasLocal && !bound && !schemaError)}

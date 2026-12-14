@@ -17,6 +17,14 @@
   white-space: nowrap;
   cursor: pointer;
 
+  &:not(:has(> *)) {
+    display: inline-block;
+    align-content: center;
+    text-align: center;
+    vertical-align: middle;
+    text-box: trim-both cap alphabetic;
+  }
+
   & > span:not(.dot) {
     text-box: trim-both cap alphabetic;
   }
