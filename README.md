@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/20-media/output/readme-hero-16x9.gif" alt="Upstream — local-first GitHub Projects client" width="100%" />
+  <img src="media/readme-hero-16x9.gif" alt="Upstream — local-first GitHub Projects client" width="100%" />
 </p>
 
 # Upstream
@@ -15,45 +15,35 @@ No backend server. No hosted sync service. Paste a GitHub PAT (or open **Demo** 
 <table>
   <tbody>
     <tr>
-      <td width="25%" valign="top">
-        <img src="docs/20-media/output/tile-01-instant-search.gif" alt="Instant SQLite FTS5 search" width="100%" /><br />
+      <td width="33%" valign="top">
+        <img src="media/tile-01-instant-search.gif" alt="Instant SQLite FTS5 search" width="100%" /><br />
         <strong>Instant FTS5 Search</strong><br />
         <sub><code>Ctrl+P</code> across titles, numbers, Markdown bodies, and custom fields in milliseconds.</sub>
       </td>
-      <td width="25%" valign="top">
-        <img src="docs/20-media/output/tile-02-keyboard-facets.gif" alt="GitHub Project views and multi-select status filter" width="100%" /><br />
+      <td width="33%" valign="top">
+        <img src="media/tile-02-keyboard-facets.gif" alt="GitHub Project views and multi-select status filter" width="100%" /><br />
         <strong>Views &amp; Filters</strong><br />
         <sub>Mirrors your ProjectV2 views and custom fields with <code>j</code>/<code>k</code> triage and multi-select status filters.</sub>
       </td>
-      <td width="25%" valign="top">
-        <img src="docs/20-media/output/tile-07-inline-issue-search.gif" alt="Inline # issue search inside Markdown editor" width="100%" /><br />
+      <td width="33%" valign="top">
+        <img src="media/tile-07-inline-issue-search.gif" alt="Inline # issue search inside Markdown editor" width="100%" /><br />
         <strong>Inline <code>#</code> Search</strong><br />
         <sub>Type <code>#</code> in the CodeMirror editor to fuzzy-link issues with live bidirectional backlinks.</sub>
       </td>
-      <td width="25%" valign="top">
-        <img src="docs/20-media/output/tile-03-attachment-handling.gif" alt="OPFS local image attachment handling and preview" width="100%" /><br />
-        <strong>Attachment Handling</strong><br />
-        <sub>Paste screenshots into <code>opfs://</code> with inline previews; uploads to <code>assets/YYYY/MM/</code> on sync.</sub>
-      </td>
     </tr>
-  </tbody>
-</table>
-
-<table>
-  <tbody>
     <tr>
       <td width="33%" valign="top">
-        <img src="docs/20-media/output/tile-04-live-sync.gif" alt="Offline edits queued locally and synced when back online" width="100%" /><br />
+        <img src="media/tile-04-live-sync.gif" alt="Offline edits queued locally and synced when back online" width="100%" /><br />
         <strong>Offline Queue &amp; Live Sync</strong><br />
         <sub>Keep creating issues and comments without Wi-Fi; the local outbox drains automatically once you're back online.</sub>
       </td>
       <td width="33%" valign="top">
-        <img src="docs/20-media/output/tile-05-conflict-merge.gif" alt="Field-level 3-way conflict resolution" width="100%" /><br />
+        <img src="media/tile-05-conflict-merge.gif" alt="Field-level 3-way conflict resolution" width="100%" /><br />
         <strong>Field-Level Conflict Merge</strong><br />
         <sub>Detects remote collisions per field against the base snapshot with <em>Keep Mine</em>, <em>Take GitHub's</em>, or inline <em>Merge</em>.</sub>
       </td>
       <td width="33%" valign="top">
-        <img src="docs/20-media/output/tile-06-split-drag.gif" alt="Master-detail split pane drag with magnetic detent" width="100%" /><br />
+        <img src="media/tile-06-split-drag.gif" alt="Master-detail split pane drag with magnetic detent" width="100%" /><br />
         <strong>Split-Pane &amp; Micro-Acoustics</strong><br />
         <sub>Draggable split pane (56% detent), Primer light/dark modes, and opt-in procedural Web Audio (<code>0 kB</code> audio files, off by default).</sub>
       </td>
