@@ -111,6 +111,13 @@ export function renderConfirmBox(opts: ConfirmBoxOptions): TemplateResult {
                   type="text"
                   class="confirm-phrase"
                   autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-1p-ignore
+                  data-bwignore
+                  data-lpignore="true"
+                  data-form-type="other"
                   placeholder=${`Type ${opts.confirmPhrase}`}
                   .value=${opts.typedValue ?? ""}
                   @input=${(e: InputEvent) => opts.onType?.((e.currentTarget as HTMLInputElement).value)}

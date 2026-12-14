@@ -524,7 +524,14 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               <input
                 id="s-token"
                 type="password"
-                autocomplete="off"
+                autocomplete="new-password"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                data-1p-ignore
+                data-bwignore
+                data-lpignore="true"
+                data-form-type="other"
                 placeholder="ghp_..."
                 .value=${st.token}
                 @input=${(e: InputEvent) => {
@@ -601,6 +608,12 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
                       <input
                         id="s-project-url"
                         type="url"
+                        autocomplete="off"
+                        spellcheck="false"
+                        data-1p-ignore
+                        data-bwignore
+                        data-lpignore="true"
+                        data-form-type="other"
                         placeholder="https://github.com/users/owner/projects/1"
                         .value=${st.projectUrlInput}
                         @input=${(e: InputEvent) => {
