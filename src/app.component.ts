@@ -8,7 +8,7 @@ import { MasterTableComponent } from "./components/master-table.component";
 import { TopbarComponent } from "./components/topbar.component";
 import { initFavicon } from "./favicon";
 import { createUiStore, type DialogName } from "./state/ui-store";
-import { getWorkspaceStore } from "./state/workspace-store";
+import { getWorkspaceStore, type WorkspaceStore } from "./state/workspace-store";
 import "./style.css";
 import { component, observe, withEffect } from "./ui-kit";
 
@@ -17,8 +17,7 @@ const DIALOG_TITLES: Record<Exclude<DialogName, null>, string> = {
   preview: "Confirm Write",
 };
 
-const AppComponent = component(() => {
-  const ws = getWorkspaceStore();
+const AppComponent = component(({ ws, demoExitUrl }: { ws: WorkspaceStore; demoExitUrl?: string }) => {
   const ui = createUiStore(ws);
 
   const detailView$ = ui.isDetailReadMode$.pipe(
@@ -43,7 +42,7 @@ const AppComponent = component(() => {
             <up-dialog
               data-dialog=${active}
               heading=${DIALOG_TITLES[active]}
-              style=${active === "settings" ? "--up-dialog-body-max-h: 82dvh" : nothing}
+              style=${active === "settings" ? "--up-dialog-body-max-h: 70dvh" : nothing}
               open
               @close=${() => ui.closeDialog()}
             >
@@ -82,6 +81,7 @@ const AppComponent = component(() => {
         onToggleSfx: ui.toggleSfx,
         onSyncNow: () => void ui.syncNow(),
         onOpenSettingsDialog: () => ui.openDialog("settings"),
+        demoExitUrl,
       })}
       ${FacetbarComponent({
         activeViewId$: ui.activeViewId$,
@@ -118,4 +118,9 @@ const AppComponent = component(() => {
 });
 
 initFavicon();
-render(AppComponent(), document.querySelector<HTMLDivElement>("#app")!);
+const rootEl = document.querySelector<HTMLDivElement>("#app")!;
+if (new URLSearchParams(location.search).get("demo") === "true") {
+  void import("./demo/bootstrap").then(({ createDemoBootstrap }) => render(AppComponent(createDemoBootstrap()), rootEl));
+} else {
+  render(AppComponent({ ws: getWorkspaceStore() }), rootEl);
+}

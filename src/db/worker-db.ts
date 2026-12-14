@@ -14,7 +14,7 @@ interface PendingRpc {
   reject: (err: Error) => void;
 }
 
-export function createWorkerSqliteDb(): DatabasePort {
+export function createWorkerSqliteDb(opts?: { demoUrl?: string }): DatabasePort {
   const worker = new Worker(new URL("./sqlite.worker.ts", import.meta.url), { type: "module" });
   const lockState$ = new BehaviorSubject<DbLockState>("initializing");
   const storageBackend$ = new BehaviorSubject<StorageBackend>("opfs-sahpool");
@@ -46,11 +46,11 @@ export function createWorkerSqliteDb(): DatabasePort {
     pending.clear();
   };
 
-  function rpc<T>(payload: Record<string, unknown>): Promise<T> {
+  function rpc<T>(payload: Record<string, unknown>, transfer?: Transferable[]): Promise<T> {
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      worker.postMessage({ ...payload, id });
+      worker.postMessage({ ...payload, id }, transfer ?? []);
     });
   }
 
@@ -82,7 +82,7 @@ export function createWorkerSqliteDb(): DatabasePort {
     return true;
   }
 
-  void rpc<{ locked: boolean; backend?: StorageBackend; schemaError?: string }>({ type: "init" })
+  void rpc<{ locked: boolean; backend?: StorageBackend; schemaError?: string }>({ type: "init", demoUrl: opts?.demoUrl })
     .then(applyOpenResult)
     .catch((err) => {
       schemaError$.next(err instanceof Error ? err.message : String(err));
@@ -106,6 +106,11 @@ export function createWorkerSqliteDb(): DatabasePort {
     rawExec: (sql: string, params?: readonly SqlParam[]) => rpc<ExecResult>({ type: "exec", sql, params }),
     rawBatch: (statements: readonly SqlStatement[]) => rpc<null>({ type: "batch", statements }).then(() => undefined),
     exportBytes: () => rpc<Uint8Array>({ type: "export" }),
+    async rawImport(bytes: Uint8Array): Promise<void> {
+      const copy = new Uint8Array(bytes);
+      const res = await rpc<{ backend: StorageBackend }>({ type: "import", bytes: copy }, [copy.buffer]);
+      markReady(res.backend);
+    },
     rawVacuum: () => rpc<null>({ type: "vacuum" }).then(() => undefined),
 
     async rawReset(): Promise<void> {

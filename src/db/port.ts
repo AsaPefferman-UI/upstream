@@ -45,6 +45,7 @@ export interface DatabasePort {
   transaction<T>(tables: readonly TableName[], fn: (tx: SqlTx) => Promise<T>): Promise<T>;
   execBatch(tables: readonly TableName[], statements: readonly SqlStatement[]): Promise<void>;
   exportBytes(): Promise<Uint8Array>;
+  importBytes?(bytes: Uint8Array): Promise<void>;
   vacuum(): Promise<void>;
   resetDatabase(): Promise<void>;
   takeOverLock?(): Promise<void>;
@@ -60,6 +61,7 @@ export interface SqlDriver {
   rawExec(sql: string, params?: readonly SqlParam[]): Promise<ExecResult>;
   rawBatch?(statements: readonly SqlStatement[]): Promise<void>;
   exportBytes(): Promise<Uint8Array>;
+  rawImport?(bytes: Uint8Array): Promise<void>;
   rawVacuum(): Promise<void>;
   rawReset(): Promise<void>;
   takeOverLock?(notifyAllTables: () => void): Promise<void>;
@@ -136,6 +138,16 @@ export function createSerializedDb(driver: SqlDriver): DatabasePort {
     },
 
     exportBytes: () => driver.exportBytes(),
+
+    ...(driver.rawImport
+      ? {
+          importBytes: (bytes: Uint8Array) =>
+            serializeWrite(async () => {
+              await driver.rawImport!(bytes);
+              notifyAll();
+            }),
+        }
+      : {}),
 
     vacuum: () =>
       serializeWrite(async () => {

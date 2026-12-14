@@ -53,10 +53,10 @@ export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 let singleton: WorkspaceStore | null = null;
 export const getWorkspaceStore = (): WorkspaceStore => (singleton ??= createWorkspaceStore());
 
-export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: MediaStore }) {
+export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: MediaStore; initialConfig?: GitHubConfig }) {
   const db = deps?.db ?? createWorkerSqliteDb();
   const mediaStore = deps?.mediaStore ?? createOpfsMediaStore();
-  const config$ = new BehaviorSubject<GitHubConfig>(loadGitHubConfig());
+  const config$ = new BehaviorSubject<GitHubConfig>(deps?.initialConfig ?? loadGitHubConfig());
   let cachedGateway: GitHubGateway | null = null;
   let suppressAutoStart = false;
 
@@ -305,6 +305,22 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
     },
 
     exportDatabase: () => db.exportBytes(),
+    async importDatabase(bytes: Uint8Array) {
+      if (!db.importBytes) throw new Error("Database import is not supported in this environment.");
+      await syncEngine.waitForIdle();
+      suppressAutoStart = true;
+      try {
+        await db.importBytes(bytes);
+        await mediaStore.clear();
+        mediaResolver.revokeAll();
+        const next: GitHubConfig = { token: config$.value.token, owner: "", repo: "", projectNumber: 0 };
+        saveGitHubConfig(next);
+        cachedGateway = null;
+        config$.next(next);
+      } finally {
+        suppressAutoStart = false;
+      }
+    },
     cleanDatabase: () => db.vacuum(),
 
     async wipeLocalDatabase() {

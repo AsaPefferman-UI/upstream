@@ -8,12 +8,13 @@ const CHANNEL_NAME = "sqlite-lock-control";
 const DB_FILE = "/app.sqlite3";
 
 type WorkerRequest =
-  | { id: number; type: "init" }
+  | { id: number; type: "init"; demoUrl?: string }
   | { id: number; type: "takeover" }
   | { id: number; type: "query"; sql: string; params?: readonly SqlParam[] }
   | { id: number; type: "exec"; sql: string; params?: readonly SqlParam[] }
   | { id: number; type: "batch"; statements: readonly SqlStatement[] }
   | { id: number; type: "export" }
+  | { id: number; type: "import"; bytes: Uint8Array }
   | { id: number; type: "vacuum" }
   | { id: number; type: "reset" }
   | { id: number; type: "close" };
@@ -73,6 +74,55 @@ async function openRawHandle(): Promise<StorageBackend> {
     storageBackend = "opfs-sahpool";
   } catch {
     db = new sqlite3Ref.oo1.DB(":memory:", "ct");
+    storageBackend = "memory";
+  }
+  return storageBackend;
+}
+
+function openMemoryFromBytes(bytes: Uint8Array): Database {
+  const mem = new sqlite3Ref!.oo1.DB(":memory:", "ct");
+  const p = sqlite3Ref!.wasm.allocFromTypedArray(bytes);
+  const flags = sqlite3Ref!.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3Ref!.capi.SQLITE_DESERIALIZE_RESIZEABLE;
+  const rc = sqlite3Ref!.capi.sqlite3_deserialize(mem.pointer!, "main", p, bytes.byteLength, bytes.byteLength, flags);
+  if (rc !== 0) {
+    sqlite3Ref!.wasm.dealloc(p);
+    mem.close();
+    throw new Error("Invalid SQLite database file.");
+  }
+  const version = Number(mem.selectValue("PRAGMA user_version") ?? 0);
+  if (version !== SCHEMA_VERSION) {
+    mem.close();
+    throw new Error(`Unsupported database schema v${version} (expected v${SCHEMA_VERSION}).`);
+  }
+  mem.selectValue("SELECT fields_json FROM items LIMIT 1");
+  mem.exec(PRAGMAS_SQL);
+  return mem;
+}
+
+async function openDemoDatabase(url: string): Promise<{ backend: StorageBackend; schemaError?: string }> {
+  if (!sqlite3Ref) sqlite3Ref = await sqlite3InitModule();
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load demo database (${res.status})`);
+  db = openMemoryFromBytes(new Uint8Array(await res.arrayBuffer()));
+  storageBackend = "memory";
+  return { backend: "memory" };
+}
+
+async function importDatabase(bytes: Uint8Array): Promise<StorageBackend> {
+  if (!sqlite3Ref) sqlite3Ref = await sqlite3InitModule();
+  // Validate file integrity and schema in memory BEFORE touching existing OPFS data
+  const validated = openMemoryFromBytes(bytes);
+  if (poolUtil) {
+    validated.close();
+    closeDbHandle();
+    if (poolUtil.isPaused()) await poolUtil.unpauseVfs();
+    await poolUtil.importDb(DB_FILE, bytes);
+    db = new poolUtil.OpfsSAHPoolDb(DB_FILE);
+    db.exec(PRAGMAS_SQL);
+    storageBackend = "opfs-sahpool";
+  } else {
+    closeDbHandle();
+    db = validated;
     storageBackend = "memory";
   }
   return storageBackend;
@@ -187,6 +237,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     switch (msg.type) {
       case "init": {
+        if (msg.demoUrl) {
+          const res = await openDemoDatabase(msg.demoUrl);
+          self.postMessage({ id: msg.id, ok: true, result: { locked: false, backend: res.backend, schemaError: res.schemaError } });
+          return;
+        }
         const res = await acquireAndOpen(false);
         self.postMessage({ id: msg.id, ok: true, result: res.ok ? { locked: false, backend: res.backend, schemaError: res.schemaError } : { locked: true } });
         return;
@@ -226,6 +281,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         if (!db || !sqlite3Ref) throw new Error("SQLite database is not open");
         const bytes = sqlite3Ref.capi.sqlite3_js_db_export(db);
         self.postMessage({ id: msg.id, ok: true, result: bytes }, [bytes.buffer]);
+        return;
+      }
+      case "import": {
+        const backend = await importDatabase(msg.bytes);
+        self.postMessage({ id: msg.id, ok: true, result: { backend } });
         return;
       }
       case "vacuum": {

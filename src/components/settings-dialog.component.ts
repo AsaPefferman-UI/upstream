@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, debounce, distinctUntilChanged, filter, map, merge, Observable, of, Subject, tap, timer } from "rxjs";
 import { playSfx } from "../audio/sfx";
 import type { SyncBindingState } from "../db/queries";
@@ -10,7 +11,7 @@ import type { DbStats, RemoteSwitchStrategy, SaveConfigOptions, WorkspaceStore }
 import { component, createAsyncTask, derive, icon, observe, renderConfirmBox, renderKvTable, withEffect } from "../ui-kit";
 import "./settings-dialog.component.css";
 
-type ConfirmKind = "wipe_local" | "overwrite_local" | "push_remote" | "overwrite_remote" | null;
+type ConfirmKind = "wipe_local" | "overwrite_local" | "push_remote" | "overwrite_remote" | "import_local" | null;
 
 interface FormState {
   binding: SyncBindingState | null;
@@ -21,9 +22,10 @@ interface FormState {
   selectedRepo: string;
   confirm: ConfirmKind;
   overwriteInput: string;
+  pendingImport: { name: string; bytes: Uint8Array } | null;
 }
 
-const CONFIRM_RESET: Partial<FormState> = { confirm: null, overwriteInput: "" };
+const CONFIRM_RESET: Partial<FormState> = { confirm: null, overwriteInput: "", pendingImport: null };
 const plural = (n: number, word = "item"): string => `${n} ${n === 1 ? word : `${word}s`}`;
 const projectKey = (owner: string, num: number): string => `${owner.toLowerCase()}/${num}`;
 const formatBytes = (b: number): string => (b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${(b / 1024).toFixed(1)} KB` : `${(b / (1024 * 1024)).toFixed(2)} MB`);
@@ -92,7 +94,10 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
     selectedRepo: "",
     confirm: null,
     overwriteInput: "",
+    pendingImport: null,
   });
+
+  let importInputEl: HTMLInputElement | null = null;
 
   const patch = (update: Partial<FormState>) => form$.next({ ...form$.value, ...update });
   const discoverTrigger$ = new Subject<{ token: string; immediate?: boolean }>();
@@ -381,9 +386,28 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               : nothing
           }
 
-          <details class="maint-details" ?open=${Boolean(schemaError || st.confirm === "wipe_local")}>
+          <details class="maint-details" ?open=${Boolean(schemaError || st.confirm === "wipe_local" || st.confirm === "import_local")}>
             <summary>Database</summary>
             <div class="maint-body">
+              <input
+                type="file"
+                accept=".sqlite3,.db,.sqlite,application/x-sqlite3,application/vnd.sqlite3"
+                hidden
+                ${ref((el) => {
+                  importInputEl = (el as HTMLInputElement) || null;
+                })}
+                @change=${async (e: Event) => {
+                  const input = e.currentTarget as HTMLInputElement;
+                  const file = input.files?.[0];
+                  input.value = "";
+                  if (!file) return;
+                  actionTask.clearError();
+                  maintTask.clearError();
+                  const bytes = new Uint8Array(await file.arrayBuffer());
+                  playSfx("open");
+                  patch({ ...CONFIRM_RESET, confirm: "import_local", pendingImport: { name: file.name, bytes } });
+                }}
+              />
               <button
                 type="button"
                 class="btn btn-sm"
@@ -393,6 +417,15 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
                 @click=${handleExport}
               >
                 Export
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                title="Replace the local database from a .sqlite3 backup file"
+                ?disabled=${maint.pending || act.pending}
+                @click=${() => importInputEl?.click()}
+              >
+                Import
               </button>
               <button
                 type="button"
@@ -416,27 +449,52 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               </button>
               ${dbMeta ? html`<span class="meta mono tabular maint-size">${dbMeta}</span>` : nothing}
             </div>
-            ${maintMsg ? html`<div class="meta mono maint-msg">${maintMsg}</div>` : nothing}
+            ${maintMsg ? html`<div class=${maint.error ? "err-line maint-msg" : "meta mono maint-msg"}>${maintMsg}</div>` : nothing}
             ${
-              st.confirm === "wipe_local"
+              st.confirm === "import_local" && st.pendingImport
                 ? renderConfirmBox({
                     className: "maint-confirm",
                     message: html`
-                      Delete all ${plural(localCount)} from this browser and disconnect from remote?
-                      ${unsynced > 0 ? html`<strong>${unsynced} unsynced changes will be lost.</strong>` : nothing}
+                      Replace Local (${plural(localCount)}${unsynced > 0 ? `, ${unsynced} unsynced` : ""}) with
+                      <span class="mono">${st.pendingImport.name}</span> (${formatBytes(st.pendingImport.bytes.byteLength)})? Local data will be overwritten and
+                      disconnected from remote.
                     `,
                     danger: true,
-                    busy: act.pending,
-                    confirmLabel: "Confirm Destroy",
-                    busyLabel: "Destroying…",
-                    onConfirm: () =>
-                      void actionTask.run(async () => {
-                        await ws.wipeLocalDatabase();
+                    busy: maint.pending || act.pending,
+                    confirmLabel: "Confirm Import",
+                    busyLabel: "Importing…",
+                    onConfirm: () => {
+                      const file = st.pendingImport;
+                      if (!file) return;
+                      void maintTask.run(async () => {
+                        await ws.importDatabase(file.bytes);
                         await refreshLocalState();
-                      }),
+                        patch(CONFIRM_RESET);
+                        playSfx("save");
+                        return `Imported ${file.name} (${formatBytes(file.bytes.byteLength)})`;
+                      });
+                    },
                     onCancel: () => patch(CONFIRM_RESET),
                   })
-                : nothing
+                : st.confirm === "wipe_local"
+                  ? renderConfirmBox({
+                      className: "maint-confirm",
+                      message: html`
+                        Delete all ${plural(localCount)} from this browser and disconnect from remote?
+                        ${unsynced > 0 ? html`<strong>${unsynced} unsynced changes will be lost.</strong>` : nothing}
+                      `,
+                      danger: true,
+                      busy: act.pending,
+                      confirmLabel: "Confirm Destroy",
+                      busyLabel: "Destroying…",
+                      onConfirm: () =>
+                        void actionTask.run(async () => {
+                          await ws.wipeLocalDatabase();
+                          await refreshLocalState();
+                        }),
+                      onCancel: () => patch(CONFIRM_RESET),
+                    })
+                  : nothing
             }
           </details>
         </section>
@@ -711,5 +769,21 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
     };
   });
 
-  return withEffect(html`<div class="settings-dialog-component">${observe(bodyView$)}${observe(syncView$)}</div>`, initEffect$);
+  const demoHref = (() => {
+    if (typeof location === "undefined") return "?demo=true";
+    const u = new URL(location.href);
+    u.searchParams.set("demo", "true");
+    return u.href;
+  })();
+
+  return withEffect(
+    html`
+      <div class="settings-dialog-component">${observe(bodyView$)}${observe(syncView$)}</div>
+      <a slot="footer" class="btn" href="https://github.com/chuanqisun/upstream" target="_blank" rel="noopener">
+        ${icon("mark-github", 14)}<span>GitHub</span>
+      </a>
+      <a slot="footer" class="btn" href=${demoHref}>Demo</a>
+    `,
+    initEffect$,
+  );
 });

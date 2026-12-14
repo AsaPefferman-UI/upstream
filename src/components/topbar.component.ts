@@ -22,6 +22,7 @@ export interface TopbarProps {
   onToggleSfx: () => void;
   onSyncNow: () => void;
   onOpenSettingsDialog: () => void;
+  demoExitUrl?: string;
 }
 
 function formatSyncTime(iso: string | null): string {
@@ -89,20 +90,26 @@ export const TopbarComponent = component((props: TopbarProps) => {
       </div>
 
       <div class="topbar-right">
-        <button
-          id="sync-trigger"
-          type="button"
-          class="btn sync-trigger"
-          ?disabled=${observe(props.isConfigured$.pipe(map((c) => !c)))}
-          title=${observe(syncTrigger$.pipe(map((v) => v.title)))}
-          aria-label="Sync now"
-          data-state=${observe(syncTrigger$.pipe(map((v) => v.state)))}
-          data-pulse=${observe(props.syncPulse$.pipe(map((p) => p ?? nothing)))}
-          @click=${props.onSyncNow}
-        >
-          <span class="dot"></span>
-          <span class="tabular">${observe(syncTrigger$.pipe(map((v) => v.label)))}</span>
-        </button>
+        ${
+          props.demoExitUrl
+            ? nothing
+            : html`
+                <button
+                  id="sync-trigger"
+                  type="button"
+                  class="btn sync-trigger"
+                  ?disabled=${observe(props.isConfigured$.pipe(map((c) => !c)))}
+                  title=${observe(syncTrigger$.pipe(map((v) => v.title)))}
+                  aria-label="Sync now"
+                  data-state=${observe(syncTrigger$.pipe(map((v) => v.state)))}
+                  data-pulse=${observe(props.syncPulse$.pipe(map((p) => p ?? nothing)))}
+                  @click=${props.onSyncNow}
+                >
+                  <span class="dot"></span>
+                  <span class="tabular">${observe(syncTrigger$.pipe(map((v) => v.label)))}</span>
+                </button>
+              `
+        }
 
         <button
           id="sfx-toggle"
@@ -129,17 +136,23 @@ export const TopbarComponent = component((props: TopbarProps) => {
           ${observe(props.colorMode$.pipe(map((m) => icon(m === "dark" ? "sun" : "moon"))))}
         </button>
 
-        <button
-          id="open-settings"
-          type="button"
-          class="btn btn-icon"
-          data-sfx="none"
-          title="Settings"
-          aria-label="Settings"
-          @click=${props.onOpenSettingsDialog}
-        >
-          ${icon("gear")}
-        </button>
+        ${
+          props.demoExitUrl
+            ? html`<a id="exit-demo" class="btn" href=${props.demoExitUrl}>Exit demo</a>`
+            : html`
+                <button
+                  id="open-settings"
+                  type="button"
+                  class="btn btn-icon"
+                  data-sfx="none"
+                  title="Settings"
+                  aria-label="Settings"
+                  @click=${props.onOpenSettingsDialog}
+                >
+                  ${icon("gear")}
+                </button>
+              `
+        }
       </div>
     </header>
   `;
