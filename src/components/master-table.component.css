@@ -79,7 +79,7 @@
       }
 
       &.col-labels {
-        width: 168px;
+        width: 232px;
       }
 
       &.col-f0,
@@ -98,6 +98,10 @@
         &[data-type="NUMBER"] {
           width: 68px;
         }
+
+        &[data-type="SINGLE_SELECT"] {
+          width: var(--col-w, 98px);
+        }
       }
 
       &.col-updated {
@@ -114,8 +118,17 @@
     & tbody tr {
       cursor: pointer;
 
+      &:nth-child(even) td {
+        background: var(--bgColor-muted);
+      }
+
+      &:hover {
+        outline: 1px solid var(--borderColor-default);
+        outline-offset: -1px;
+      }
+
       &:hover td {
-        background: var(--bgColor-neutral-hover);
+        background-image: linear-gradient(var(--bgColor-neutral-hover), var(--bgColor-neutral-hover));
       }
 
       &:active td {
@@ -144,8 +157,7 @@
       }
 
       & td {
-        padding: 7px 8px;
-        border-bottom: 1px solid var(--borderColor-subtle);
+        padding: 10px 8px;
         vertical-align: middle;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -198,6 +210,26 @@
 
         & .empty-val {
           color: var(--fgColor-subtle);
+        }
+
+        & .status-text {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+
+          & .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            background: var(--c);
+          }
+
+          & .lbl {
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
         }
       }
 
