@@ -73,11 +73,11 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     }
   }
 
-  function renderHeaderCell(cls: string, label: string, key: SortKey, defaultDir: SortDir, sort: SortState | null, dataType?: string) {
+  function renderHeaderCell(cls: string, label: string, key: SortKey, defaultDir: SortDir, sort: SortState | null, dataType?: string, fieldName?: string) {
     const active = sort?.key === key;
     const ariaSort = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
     return html`
-      <th class=${cls} data-type=${dataType ?? nothing} aria-sort=${ariaSort}>
+      <th class=${cls} data-type=${dataType ?? nothing} data-field=${fieldName?.toLowerCase() ?? nothing} aria-sort=${ariaSort}>
         <button
           type="button"
           class="sort-btn"
@@ -106,7 +106,15 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
         ${renderHeaderCell("col-num", "#", "num", "desc", sort)} ${renderHeaderCell("col-title", "Title", "title", "asc", sort)}
         ${renderHeaderCell("col-labels", "Labels", "labels", "asc", sort)}
         ${columns.map((col, i) =>
-          renderHeaderCell(`col-f${i}`, col.name, fieldKey(col.id), col.dataType === "NUMBER" || col.dataType === "DATE" ? "desc" : "asc", sort, col.dataType),
+          renderHeaderCell(
+            `col-f${i}`,
+            col.name,
+            fieldKey(col.id),
+            col.dataType === "NUMBER" || col.dataType === "DATE" ? "desc" : "asc",
+            sort,
+            col.dataType,
+            col.name,
+          ),
         )}
         ${renderHeaderCell("col-updated", "Updated", "updated", "desc", sort)}
       </tr>

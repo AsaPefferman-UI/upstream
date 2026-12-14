@@ -61,7 +61,9 @@ export function renderFieldValue(field: ProjectFieldRecord | undefined, val: Fie
   if (!formatted) return html`<span class="empty-val">—</span>`;
 
   if (field?.dataType === "SINGLE_SELECT" && typeof val === "string") {
-    return renderOptionPill(field, val);
+    if (!opts?.compact) return renderOptionPill(field, val);
+    if (field.name.toLowerCase() !== "status") return val;
+    return html`<span class="status-text"><span class="dot" style=${`--c:${optionColorCss(field, val)}`}></span><span class="lbl">${val}</span></span>`;
   }
   if (field?.dataType === "MULTI_SELECT" && Array.isArray(val)) {
     if (opts?.compact) {
