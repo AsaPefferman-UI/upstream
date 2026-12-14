@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="314" viewBox="0 0 860 314" role="img" aria-label="Bundle size comparison between Upstream and GitHub Projects">
+  <rect x="0.5" y="0.5" width="859" height="313" rx="12" fill="#0d1117" stroke="#30363d"/>
+
+  <text x="26" y="36" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Bundle size</text>
+
+  <g transform="translate(568, 25)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#c9d1d9">
+    <rect x="0" y="0" width="11" height="11" rx="2.5" fill="#58a6ff"/>
+    <text x="16" y="10">JS</text>
+    <rect x="48" y="0" width="11" height="11" rx="2.5" fill="#bc8cff"/>
+    <text x="64" y="10">CSS</text>
+    <rect x="104" y="0" width="11" height="11" rx="2.5" fill="#3fb950"/>
+    <text x="120" y="10">SQLite WASM</text>
+    <rect x="214" y="0" width="11" height="11" rx="2.5" fill="#6e7681"/>
+    <text x="230" y="10">HTML</text>
+  </g>
+
+  <text x="26" y="80" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">Transfer (compressed)</text>
+  <line x1="196.0" y1="86" x2="196.0" y2="158" stroke="#30363d"/>
+            <text x="196.0" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">0 MiB</text>
+  <line x1="291.3" y1="86" x2="291.3" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="291.3" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">1 MiB</text>
+  <line x1="386.7" y1="86" x2="386.7" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="386.7" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">2 MiB</text>
+  <line x1="482.0" y1="86" x2="482.0" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="482.0" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">3 MiB</text>
+  <line x1="577.3" y1="86" x2="577.3" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="577.3" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">4 MiB</text>
+  <line x1="672.7" y1="86" x2="672.7" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="672.7" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">5 MiB</text>
+  <line x1="768.0" y1="86" x2="768.0" y2="158" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="768.0" y="80" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">6 MiB</text>
+  
+      <g>
+        <defs><clipPath id="clip_96_xfer"><rect x="196" y="96" width="46.6" height="22" rx="4.5"/></clipPath></defs>
+        <text x="182" y="106" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">Upstream</text>
+        <text x="182" y="119" text-anchor="end" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">5 files</text>
+        <g clip-path="url(#clip_96_xfer)"><rect x="196.0" y="96" width="7.6" height="22" fill="#58a6ff"/><rect x="203.6" y="96" width="38.3" height="22" fill="#3fb950"/></g>
+        <text x="251.6" y="111" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">500 KiB<tspan fill="#56d364" font-weight="600"> · 11.1× smaller</tspan></text>
+      </g>
+  
+      <g>
+        <defs><clipPath id="clip_130_xfer"><rect x="196" y="130" width="517.8" height="22" rx="4.5"/></clipPath></defs>
+        <text x="182" y="140" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">GitHub Projects</text>
+        <text x="182" y="153" text-anchor="end" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">304 files</text>
+        <g clip-path="url(#clip_130_xfer)"><rect x="196.0" y="130" width="476.1" height="22" fill="#58a6ff"/><rect x="672.1" y="130" width="38.2" height="22" fill="#bc8cff"/><rect x="710.3" y="130" width="3.4" height="22" fill="#6e7681"/></g>
+        <text x="722.8" y="145" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">5.43 MiB</text>
+      </g>
+
+  <text x="26" y="192" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">Uncompressed</text>
+  <line x1="196.0" y1="198" x2="196.0" y2="270" stroke="#30363d"/>
+            <text x="196.0" y="192" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">0 MiB</text>
+  <line x1="339.0" y1="198" x2="339.0" y2="270" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="339.0" y="192" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">5 MiB</text>
+  <line x1="482.0" y1="198" x2="482.0" y2="270" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="482.0" y="192" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">10 MiB</text>
+  <line x1="625.0" y1="198" x2="625.0" y2="270" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="625.0" y="192" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">15 MiB</text>
+  <line x1="768.0" y1="198" x2="768.0" y2="270" stroke="#21262d" stroke-dasharray="3 3"/>
+            <text x="768.0" y="192" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">20 MiB</text>
+  
+      <g>
+        <defs><clipPath id="clip_208_raw"><rect x="196" y="208" width="38.0" height="22" rx="4.5"/></clipPath></defs>
+        <text x="182" y="218" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">Upstream</text>
+        <text x="182" y="231" text-anchor="end" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">433 KiB JS · 888 KiB WASM</text>
+        <g clip-path="url(#clip_208_raw)"><rect x="196.0" y="208" width="12.1" height="22" fill="#58a6ff"/><rect x="208.1" y="208" width="24.8" height="22" fill="#3fb950"/></g>
+        <text x="243.0" y="223" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">1.33 MiB<tspan fill="#56d364" font-weight="600"> · 14.0× smaller</tspan></text>
+      </g>
+  
+      <g>
+        <defs><clipPath id="clip_242_raw"><rect x="196" y="242" width="534.4" height="22" rx="4.5"/></clipPath></defs>
+        <text x="182" y="252" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600">GitHub Projects</text>
+        <text x="182" y="265" text-anchor="end" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">16.1 MiB JS · 2.5 MiB CSS</text>
+        <g clip-path="url(#clip_242_raw)"><rect x="196.0" y="242" width="459.7" height="22" fill="#58a6ff"/><rect x="655.7" y="242" width="70.8" height="22" fill="#bc8cff"/><rect x="726.5" y="242" width="3.9" height="22" fill="#6e7681"/></g>
+        <text x="739.4" y="257" fill="#c9d1d9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">18.68 MiB</text>
+      </g>
+
+  <text x="26" y="296" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Initial app assets (HTML, JS, CSS, WASM) from live Lighthouse traces · Excludes API data &amp; browser extensions · Lower is better</text>
+</svg>

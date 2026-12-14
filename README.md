@@ -53,6 +53,20 @@ No backend server. No hosted sync service. Paste a GitHub PAT (or open **Demo** 
 
 ---
 
+## Benchmarks vs. GitHub Projects
+
+Measured on the same live 42-item GitHub ProjectV2 (`#11`) against GitHub Pages (`chuanqisun.github.io/upstream`) vs. `github.com` using Lighthouse Desktop (`40 ms` RTT, `10 Mbps`). Raw traces and the chart script live in [`docs/21-perf-analysis/`](docs/21-perf-analysis/).
+
+<p align="center">
+  <img src="docs/21-perf-analysis/load-time-comparison.svg" alt="Load time comparison between Upstream and GitHub Projects" width="100%" />
+</p>
+
+<p align="center">
+  <img src="docs/21-perf-analysis/bundle-size-comparison.svg" alt="Bundle size comparison between Upstream and GitHub Projects" width="100%" />
+</p>
+
+---
+
 ## Design Principles
 
 ### 1. Local First (`SQLite-WASM` + `OPFS`)

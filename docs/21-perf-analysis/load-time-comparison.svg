@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="342" viewBox="0 0 860 342" role="img" aria-label="Load time comparison between Upstream and GitHub Projects">
+  <rect x="0.5" y="0.5" width="859" height="341" rx="12" fill="#0d1117" stroke="#30363d"/>
+
+  <text x="26" y="36" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Load time</text>
+
+  <g transform="translate(620, 25)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12">
+    <circle cx="6" cy="6" r="5" fill="#3fb950"/>
+    <text x="17" y="10" fill="#e6edf3" font-weight="600">Upstream</text>
+    <circle cx="104" cy="6" r="5" fill="#6e7681"/>
+    <text x="115" y="10" fill="#8b949e" font-weight="600">GitHub Projects</text>
+  </g>
+
+  <line x1="212.0" y1="78" x2="212.0" y2="292" stroke="#30363d"/>
+  <text x="212.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">0s</text>
+  <line x1="292.0" y1="78" x2="292.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="292.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">1s</text>
+  <line x1="372.0" y1="78" x2="372.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="372.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">2s</text>
+  <line x1="452.0" y1="78" x2="452.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="452.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">3s</text>
+  <line x1="532.0" y1="78" x2="532.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="532.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">4s</text>
+  <line x1="612.0" y1="78" x2="612.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="612.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">5s</text>
+  <line x1="692.0" y1="78" x2="692.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="692.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">6s</text>
+  <line x1="772.0" y1="78" x2="772.0" y2="292" stroke="#21262d" stroke-dasharray="3 3"/>
+  <text x="772.0" y="72" text-anchor="middle" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">7s</text>
+  
+      <g>
+        <text x="196" y="111" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">First Contentful Paint</text>
+
+        <rect x="212" y="92" width="30.0" height="14" rx="3.5" fill="#3fb950"/>
+        <text x="251.0" y="103" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">375 ms<tspan fill="#56d364" font-weight="600"> · 12.8× faster</tspan></text>
+
+        <rect x="212" y="110" width="383.0" height="14" rx="3.5" fill="#484f58"/>
+        <text x="604.0" y="121" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">4.79 s</text>
+      </g>
+
+      <g>
+        <text x="196" y="165" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">Largest Contentful Paint</text>
+
+        <rect x="212" y="146" width="96.0" height="14" rx="3.5" fill="#3fb950"/>
+        <text x="317.0" y="157" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">1.20 s<tspan fill="#56d364" font-weight="600"> · 5.3× faster</tspan></text>
+
+        <rect x="212" y="164" width="511.4" height="14" rx="3.5" fill="#484f58"/>
+        <text x="732.4" y="175" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">6.39 s</text>
+      </g>
+
+      <g>
+        <text x="196" y="219" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">Time to Interactive</text>
+
+        <rect x="212" y="200" width="96.0" height="14" rx="3.5" fill="#3fb950"/>
+        <text x="317.0" y="211" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">1.20 s<tspan fill="#56d364" font-weight="600"> · 5.4× faster</tspan></text>
+
+        <rect x="212" y="218" width="517.2" height="14" rx="3.5" fill="#484f58"/>
+        <text x="738.2" y="229" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">6.47 s</text>
+      </g>
+
+      <g>
+        <text x="196" y="273" text-anchor="end" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">Total Blocking Time</text>
+
+        <rect x="212" y="254" width="3.0" height="14" rx="3.5" fill="#3fb950"/>
+        <text x="224.0" y="265" fill="#f0f6fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">0 ms<tspan fill="#56d364" font-weight="600"></tspan></text>
+
+        <rect x="212" y="272" width="46.8" height="14" rx="3.5" fill="#484f58"/>
+        <text x="267.8" y="283" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">585 ms</text>
+      </g>
+
+  <text x="26" y="324" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Lighthouse Desktop (40 ms RTT, 10 Mbps) · Same 42-item GitHub Project (#11) · Lower is better</text>
+</svg>
