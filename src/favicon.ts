@@ -1,5 +1,5 @@
-const LIGHT_FAVICON = "/favicon.svg";
-const DARK_FAVICON = "/favicon-dark.svg";
+const LIGHT_FAVICON = `${import.meta.env.BASE_URL}favicon.svg`;
+const DARK_FAVICON = `${import.meta.env.BASE_URL}favicon-dark.svg`;
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
 export function initFavicon(): () => void {
