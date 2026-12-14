@@ -57,7 +57,7 @@ Try the [live demo](https://chuanqisun.github.io/upstream/?demo=true).
 
 ## Benchmarks vs. GitHub Projects
 
-Measured on the same live 42-item GitHub ProjectV2 (`#11`) against GitHub Pages (`chuanqisun.github.io/upstream`) vs. `github.com` using Lighthouse Desktop (`40 ms` RTT, `10 Mbps`). Raw traces and the chart script live in [`docs/21-perf-analysis/`](docs/21-perf-analysis/).
+Measured on the same live 42-item GitHub ProjectV2 against GitHub Pages (`chuanqisun.github.io/upstream`) vs. `github.com` using Lighthouse Desktop (`40 ms` RTT, `10 Mbps`). Raw traces and the chart script live in [`docs/21-perf-analysis/`](docs/21-perf-analysis/).
 
 <p align="center">
   <img src="docs/21-perf-analysis/load-time-comparison.svg" alt="Load time comparison between Upstream and GitHub Projects" width="100%" />
@@ -96,7 +96,7 @@ Measured on the same live 42-item GitHub ProjectV2 (`#11`) against GitHub Pages 
 ### Prerequisites
 
 - **Node.js 22+** (CI builds on Node 26)
-- A classic GitHub Personal Access Token with **`repo`** and **`project`** scopes (only needed for live sync — **Demo** mode works without a token)
+- A classic GitHub Personal Access Token with **`repo`** and **`project`** scopes (only needed for live sync. You can demo without a token)
 
 ### Quick Start
 
