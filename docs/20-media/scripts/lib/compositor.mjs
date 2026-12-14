@@ -76,11 +76,7 @@ window.renderTimeline = async function(job) {
   }
 
   function drawBackdrop(tGlobalMs) {
-    const g = ctx.createRadialGradient(outW * 0.5, outH * 0.35, outW * 0.05, outW * 0.5, outH * 0.5, Math.max(outW, outH) * 0.85);
-    g.addColorStop(0, "#111824");
-    g.addColorStop(0.55, "#090d14");
-    g.addColorStop(1, "#05070b");
-    ctx.fillStyle = g;
+    ctx.fillStyle = style.bgColor ?? "#000000";
     ctx.fillRect(0, 0, outW, outH);
   }
 
@@ -137,6 +133,25 @@ window.renderTimeline = async function(job) {
     ctx.restore();
   }
 
+  function drawTopTitle(text, subtext, tone, posY, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const fontSize = isPortrait ? 46 : isSquare ? 22 : 26;
+    const subSize = isPortrait ? 30 : 16;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = \`800 \${fontSize}px "Noto Sans", "DejaVu Sans", "Noto Color Emoji", sans-serif\`;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(text, outW / 2, posY);
+    if (subtext) {
+      ctx.font = \`600 \${subSize}px "DejaVu Sans Mono", monospace\`;
+      ctx.fillStyle = tone === "green" ? "#56d364" : tone === "amber" ? "#e3b341" : tone === "pink" ? "#ff2e93" : "#8b949e";
+      ctx.fillText(subtext, outW / 2, posY + fontSize * 0.92);
+    }
+    ctx.restore();
+  }
+
   function drawBadgePill(text, subtext, tone, posY, alpha) {
     if (alpha <= 0.01) return;
     ctx.save();
@@ -183,21 +198,90 @@ window.renderTimeline = async function(job) {
     ctx.restore();
   }
 
+  // True continuous-curvature mathematical squircle path (|x/a|^n + |y/b|^n = 1, n=4.6)
+  function traceSquircle(x, y, size, n = 4.6) {
+    const r = size / 2;
+    const cx = x + r;
+    const cy = y + r;
+    const steps = 96;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const px = cx + Math.sign(ca) * r * Math.pow(Math.abs(ca), 2 / n);
+      const py = cy + Math.sign(sa) * r * Math.pow(Math.abs(sa), 2 / n);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  function drawTalkingHead(img, x, y, size, alpha) {
+    if (!img || alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 1. Wide soft ambient studio shadow
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+    ctx.shadowBlur = 52;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 20;
+    ctx.fillStyle = "#0b0f14";
+    traceSquircle(x, y, size);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Tight contact shadow for crisp 2.5D floating depth
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.58)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#0b0f14";
+    traceSquircle(x, y, size);
+    ctx.fill();
+    ctx.restore();
+
+    // 3. Clipped squircle webcam image + subtle bottom shadow overlay vignette
+    ctx.save();
+    traceSquircle(x, y, size);
+    ctx.clip();
+    ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, x, y, size, size);
+    const vig = ctx.createLinearGradient(x, y + size * 0.55, x, y + size);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(4, 7, 12, 0.42)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(x, y, size, size);
+    ctx.restore();
+
+    // 4. Subtle inner shadow rim + crisp hairline glass bevel
+    ctx.save();
+    traceSquircle(x, y, size);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   function drawCaption(cap, tGlobalMs) {
     if (!cap) return;
-    const fadeIn = Math.min(1, (tGlobalMs - cap.startMs) / 100);
-    const fadeOut = Math.min(1, (cap.endMs - tGlobalMs) / 110);
+    const fadeIn = Math.min(1, (tGlobalMs - cap.startMs) / 85);
+    const fadeOut = Math.min(1, (cap.endMs - tGlobalMs) / 100);
     const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
     if (alpha <= 0.01) return;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const fontSize = isPortrait ? 46 : 28;
-    const lineH = fontSize * 1.28;
-    const maxW = outW * 0.84;
-    ctx.font = \`700 \${fontSize}px "Noto Sans", "DejaVu Sans", sans-serif\`;
+    const fontSize = isPortrait ? (style.captionSize ?? 64) : 34;
+    const lineH = fontSize * 1.24;
+    const maxW = outW * 0.88;
+    ctx.font = \`800 \${fontSize}px "Noto Sans", "DejaVu Sans", "Noto Color Emoji", sans-serif\`;
 
-    // Wrap words into up to 2 crisp lines
+    // Wrap words into up to 2 crisp, large, borderless lines
     const words = cap.words && cap.words.length ? cap.words : cap.text.split(/\\s+/).map((w) => ({ word: w, startMs: cap.startMs, endMs: cap.endMs }));
     const lines = [];
     let curLine = [];
@@ -216,33 +300,19 @@ window.renderTimeline = async function(job) {
     }
     if (curLine.length) lines.push(curLine);
 
-    const boxPadX = 34;
-    const boxPadY = 20;
-    const boxH = lines.length * lineH + boxPadY * 2;
-    const maxLineW = Math.max(...lines.map((ln) => ctx.measureText(ln.map((w) => w.word).join(" ")).width));
-    const boxW = Math.min(outW * 0.90, maxLineW + boxPadX * 2);
-    const bx = (outW - boxW) / 2;
-    // Instagram 9:16 safe zone: sits cleanly below the centered app card & above IG bottom controls
-    const by = isPortrait ? outH * 0.805 - boxH / 2 : outH - boxH - 42;
-
-    ctx.fillStyle = "rgba(10, 14, 20, 0.86)";
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 22);
-    ctx.fill();
-    ctx.stroke();
+    const totalH = lines.length * lineH;
+    const centerY = isPortrait ? (style.captionY ?? 1455) : outH - totalH / 2 - 36;
+    const topY = centerY - totalH / 2;
 
     ctx.textBaseline = "middle";
     for (let li = 0; li < lines.length; li++) {
       const ln = lines[li];
       const fullText = ln.map((w) => w.word).join(" ");
       let x = (outW - ctx.measureText(fullText).width) / 2;
-      const y = by + boxPadY + li * lineH + lineH / 2;
+      const y = topY + li * lineH + lineH / 2;
       for (const wObj of ln) {
-        const active = tGlobalMs >= wObj.startMs - 20 && tGlobalMs <= wObj.endMs + 40;
-        const past = tGlobalMs > wObj.endMs + 40;
-        ctx.fillStyle = active ? "#58a6ff" : past ? "#f0f6fc" : "rgba(240, 246, 252, 0.74)";
+        const active = tGlobalMs >= wObj.startMs - 20 && tGlobalMs <= wObj.endMs + 45;
+        ctx.fillStyle = active ? "#ff2e93" : "#ffffff";
         ctx.fillText(wObj.word, x, y);
         x += ctx.measureText(wObj.word + " ").width;
       }
@@ -342,14 +412,19 @@ window.renderTimeline = async function(job) {
 
     // Spring state in logical viewport coordinates (cx, cy, zoom)
     const initCue = findAtTime(cues, trimStartMs)?.item || { mode: "overview", zoom: seg.defaultZoom ?? 1 };
-    const availW = outW - padX * 2;
-    const availH = outH - padY * 2;
-    // Portrait: base scale fits height into the dedicated center studio stage (1040x1300) while zooming horizontally onto the active pane
-    const baseFitScale = isPortrait ? Math.min(availH / vh, (availW / vw) * 1.42) : Math.min(availW / vw, availH / vh);
+    const hasTalk = Boolean(seg.talkingHead && seg.talkingHead.frameCount > 0);
+    const isCover = style.fillMode === "cover" || seg.fillMode === "cover";
+    // Dedicated stage dimensions: cover fills edge-to-edge (1:1 tiles), fit keeps 100% UI uncropped at zoom=1.0
+    const stageW = isPortrait ? (seg.stageW ?? 1040) : outW - padX * 2;
+    const stageH = isPortrait ? (seg.stageH ?? (hasTalk ? 650 : 720)) : outH - padY * 2;
+    const stageY = isPortrait ? (seg.stageY ?? (hasTalk ? 210 : 520)) : null;
+    const baseFitScale = isCover ? Math.max(stageW / vw, stageH / vh) : Math.min(stageW / vw, stageH / vh);
 
     const computeTarget = (cue, curPos, prevCx, prevCy) => {
       const rawZ = cue.zoom ?? seg.defaultZoom ?? 1;
-      const z = isPortrait ? Math.max(seg.minZoom ?? 1.28, Math.min(1.82, rawZ * 0.98)) : isSquare ? Math.max(seg.minZoom ?? 1.22, Math.min(1.85, rawZ)) : Math.max(1.0, Math.min(1.68, rawZ));
+      const minZ = seg.minZoom ?? 1.0;
+      const maxZ = seg.maxZoom ?? (isPortrait ? 2.35 : isSquare ? 1.85 : 1.75);
+      const z = Math.max(minZ, Math.min(maxZ, rawZ));
 
       let tx = vw / 2;
       let ty = vh / 2;
@@ -360,18 +435,18 @@ window.renderTimeline = async function(job) {
         tx = cue.x;
         ty = cue.y;
       } else if (cue.mode === "follow" && curPos) {
-        // 36px deadzone to eliminate cursor jitter
+        // Tight deadzone in chase mode for energetic camera-chasing-mouse motion
         const dx = curPos.x - prevCx;
         const dy = curPos.y - prevCy;
-        const dead = 36;
+        const dead = cue.style === "chase" ? 8 : 26;
         tx = Math.abs(dx) > dead ? curPos.x - Math.sign(dx) * dead : prevCx;
         ty = Math.abs(dy) > dead ? curPos.y - Math.sign(dy) * dead : prevCy;
       }
 
       // Compute visible logical window at zoom z and clamp cleanly to [0..vw, 0..vh]
       const effScale = baseFitScale * z;
-      const visW = availW / effScale;
-      const visH = availH / effScale;
+      const visW = stageW / effScale;
+      const visH = stageH / effScale;
 
       if (visW < vw) tx = Math.max(visW / 2, Math.min(vw - visW / 2, tx));
       else tx = vw / 2;
@@ -386,28 +461,35 @@ window.renderTimeline = async function(job) {
     let cx = t0.tx, cy = t0.ty, z = t0.tz;
     let vx = 0, vy = 0, vz = 0;
 
-    // Critically damped spring constants (stiffness=140, damping=24)
-    const k = 140;
-    const d = 24;
     const dtOut = 1 / fps;
 
     for (let i = 0; i < nFrames; i++) {
       const srcMs = trimStartMs + (i / fps) * 1000 * speed;
       const curPos = sampleCursor(meta.cursor, srcMs);
-      // 110ms camera anticipation so the camera leads clicks naturally
-      const cue = findAtTime(cues, srcMs + 110)?.item || initCue;
+      // Slight camera anticipation (75ms) so crash zooms & pans hit right on the action beat
+      const cue = findAtTime(cues, srcMs + 75)?.item || initCue;
       const { tx, ty, tz } = computeTarget(cue, curPos, cx, cy);
 
-      // Substep spring integration at <= 1/60s for identical smooth physics at 18fps GIF or 60fps MP4
+      // Per-cue dynamic spring physics:
+      // - "crash": rapid high-stiffness punch-in (~150ms snap with subtle cinematic overshoot!)
+      // - "chase": lively elastic cursor chase (camera visibly trails & catches up to pointer!)
+      // - "smooth": critically-damped cinema glide
+      const cueStyle = cue.style || "smooth";
+      const kx = cueStyle === "crash" ? 460 : cueStyle === "chase" ? 64 : 135;
+      const dx = cueStyle === "crash" ? 34 : cueStyle === "chase" ? 13.8 : 23.5;
+      const kz = cueStyle === "crash" ? 520 : cueStyle === "chase" ? 115 : 135;
+      const dz = cueStyle === "crash" ? 35 : cueStyle === "chase" ? 21.5 : 23.5;
+
+      // Substep spring integration at <= 1/60s for identical smooth physics at any fps
       const substeps = Math.max(1, Math.ceil(dtOut * 60));
       const sdt = dtOut / substeps;
       for (let s = 0; s < substeps; s++) {
-        vx += ((tx - cx) * k - vx * d) * sdt;
-        vy += ((ty - cy) * k - vy * d) * sdt;
-        vz += ((tz - z) * k - vz * d) * sdt;
+        vx += ((tx - cx) * kx - vx * dx) * sdt;
+        vy += ((ty - cy) * kx - vy * dx) * sdt;
+        vz += ((tz - z) * kz - vz * dz) * sdt;
         cx += vx * sdt;
         cy += vy * sdt;
-        z += vz * sdt;
+        z = Math.max(0.95, z + vz * sdt);
       }
 
       const fHit = findAtTime(meta.frames, srcMs);
@@ -419,10 +501,10 @@ window.renderTimeline = async function(job) {
       const effScale = baseFitScale * z;
 
       // App window frame rect in output space
-      const drawW = Math.min(availW, vw * effScale);
-      const drawH = Math.min(availH, vh * effScale);
+      const drawW = Math.min(stageW, vw * effScale);
+      const drawH = Math.min(stageH, vh * effScale);
       const boxX = (outW - drawW) / 2;
-      const boxY = isPortrait ? Math.round(outH * 0.465 - drawH / 2) : (outH - drawH) / 2;
+      const boxY = stageY != null ? stageY + Math.round((stageH - drawH) / 2) : (outH - drawH) / 2;
 
       ctx.save();
       if (winRadius > 0) {
@@ -453,14 +535,20 @@ window.renderTimeline = async function(job) {
 
       ctx.drawImage(img, srcCropX, srcCropY, srcCropW, srcCropH, boxX, boxY, drawW, drawH);
 
-      // Subtle directional motion blur on fast whip-pans (>900 px/s)
+      // Subtle directional motion blur on fast whip-pans & crash zooms
       const panSpeed = Math.hypot(vx, vy);
-      if (panSpeed > 900) {
+      if (panSpeed > 680) {
         ctx.save();
-        ctx.globalAlpha = 0.22;
+        ctx.globalAlpha = 0.18;
         const bxShift = (vx / panSpeed) * 6;
         const byShift = (vy / panSpeed) * 6;
         ctx.drawImage(img, srcCropX, srcCropY, srcCropW, srcCropH, boxX - bxShift, boxY - byShift, drawW, drawH);
+        ctx.restore();
+      } else if (Math.abs(vz) > 4.2) {
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        const exp = Math.min(18, Math.abs(vz) * 2.2);
+        ctx.drawImage(img, srcCropX, srcCropY, srcCropW, srcCropH, boxX - exp, boxY - exp * (drawH / drawW), drawW + exp * 2, drawH + exp * 2 * (drawH / drawW));
         ctx.restore();
       }
 
@@ -497,18 +585,34 @@ window.renderTimeline = async function(job) {
 
       ctx.restore();
 
-      // Subtle hairline bezel border around rounded app window
-      if (winRadius > 0) {
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.11)";
+      // Subtle hairline bezel border around rounded app window (omitted when winRadius=0 or noWindowBorder)
+      if (winRadius > 0 && !style.noWindowBorder) {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.roundRect(boxX, boxY, drawW, drawH, winRadius);
         ctx.stroke();
       }
 
-      // Persistent segment label pill (cleanly above app window on portrait, clean top pill on tiles)
+      // Clean borderless title above the app window (bigger, crisp, no decorative border!)
       if (seg.topBadge) {
-        drawBadgePill(seg.topBadge.text, seg.topBadge.subtext || "", seg.topBadge.tone || "neutral", isPortrait ? 190 : 12, 0.96);
+        const titleY = isPortrait ? Math.max(125, boxY - 64) : 28;
+        drawTopTitle(seg.topBadge.text, seg.topBadge.subtext || "", seg.topBadge.tone || "neutral", titleY, 0.98);
+      }
+
+      // Squircle talking-head PiP in the bottom-right Instagram Reels sweet spot (away from edges & IG icons!)
+      if (hasTalk) {
+        const th = seg.talkingHead;
+        const thFps = th.fps || 30;
+        const thIdx = Math.max(1, Math.min(th.frameCount, Math.floor((i / fps) * thFps) + 1));
+        const thUrl = \`/vo/\${th.dir}/f_\${String(thIdx).padStart(5, "0")}.jpg\`;
+        const thImg = await loadImg(thUrl);
+        const thSize = th.size || 356;
+        const thX = th.x ?? (outW - thSize - 160);
+        const thY = th.y ?? 1020;
+        const fadeIn = Math.min(1, i / Math.max(1, fps * 0.12));
+        const fadeOut = Math.min(1, (nFrames - 1 - i) / Math.max(1, fps * 0.12));
+        drawTalkingHead(thImg, thX, thY, thSize, Math.min(fadeIn, fadeOut));
       }
 
       // Timed HUD badges
@@ -552,6 +656,7 @@ window.renderTimeline = async function(job) {
 
 export async function renderVideoWithCompositor({
   shotsRoot,
+  voFramesRoot = null,
   outMp4Path,
   outW,
   outH,
@@ -612,6 +717,18 @@ export async function renderVideoWithCompositor({
     if (req.method === "GET" && urlPath.startsWith("/shots/")) {
       const rel = urlPath.slice("/shots/".length);
       const full = path.join(shotsRoot, rel);
+      if (!fs.existsSync(full)) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "image/jpeg" });
+      fs.createReadStream(full).pipe(res);
+      return;
+    }
+    if (req.method === "GET" && urlPath.startsWith("/vo/") && voFramesRoot) {
+      const rel = urlPath.slice("/vo/".length);
+      const full = path.join(voFramesRoot, rel);
       if (!fs.existsSync(full)) {
         res.writeHead(404);
         res.end();

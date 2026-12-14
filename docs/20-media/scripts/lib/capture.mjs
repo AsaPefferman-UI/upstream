@@ -28,7 +28,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function startDistServer(distDir) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
-      const urlPath = (req.url || "/").split("?")[0];
+      const urlPath = (req.url || "/").split("?")[0].replace(/^\/upstream(?=\/|$)/, "") || "/";
       const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
       const full = path.join(distDir, rel);
       if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) {
@@ -62,6 +62,8 @@ const AUDIO_TAP_SCRIPT = `
     ctx: null,
     sampleRate: 48000,
     recording: false,
+    startPerf: 0,
+    startedChunks: false,
     leftChunks: [],
     rightChunks: [],
     totalSamples: 0,
@@ -69,6 +71,8 @@ const AUDIO_TAP_SCRIPT = `
       this.leftChunks = [];
       this.rightChunks = [];
       this.totalSamples = 0;
+      this.startPerf = performance.now();
+      this.startedChunks = false;
       this.recording = true;
     },
     stopToWavBase64() {
@@ -135,6 +139,18 @@ const AUDIO_TAP_SCRIPT = `
       mute.gain.value = 0;
       tap.onaudioprocess = (ev) => {
         if (!state.recording) return;
+        if (!state.startedChunks) {
+          state.startedChunks = true;
+          const elapsedMs = performance.now() - state.startPerf;
+          const bufMs = (ev.inputBuffer.length / state.sampleRate) * 1000;
+          const padMs = Math.max(0, elapsedMs - bufMs);
+          if (padMs > 25) {
+            const padSamples = Math.round((padMs / 1000) * state.sampleRate);
+            state.leftChunks.push(new Float32Array(padSamples));
+            state.rightChunks.push(new Float32Array(padSamples));
+            state.totalSamples += padSamples;
+          }
+        }
         const l = new Float32Array(ev.inputBuffer.getChannelData(0));
         const r = new Float32Array(ev.inputBuffer.getChannelData(1));
         state.leftChunks.push(l);
@@ -164,6 +180,8 @@ export async function launchStudioBrowser({ baseUrl, userDataDir, width = 1280, 
       "--disable-gpu",
       "--autoplay-policy=no-user-gesture-required",
       "--hide-scrollbars",
+      `--window-size=${width + 16},${height + 140}`,
+      `--force-device-scale-factor=${dpr}`,
       `--remote-debugging-port=${debugPort}`,
       `--user-data-dir=${userDataDir}`,
       "about:blank",
@@ -227,6 +245,7 @@ export async function launchStudioBrowser({ baseUrl, userDataDir, width = 1280, 
   await cdp("Runtime.enable");
   await cdp("Network.enable");
   await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
   await cdp("Page.addScriptToEvaluateOnNewDocument", { source: AUDIO_TAP_SCRIPT });
 
   // Active shot telemetry state
@@ -251,8 +270,10 @@ export async function launchStudioBrowser({ baseUrl, userDataDir, width = 1280, 
   }
 
   let offScreencast = null;
+  let retinaLoopActive = false;
+  let retinaLoopPromise = null;
 
-  async function startShot(name, outDir, { recordAudio = false, initialCamera = { mode: "overview", zoom: 1 } } = {}) {
+  async function startShot(name, outDir, { recordAudio = false, useRetinaScreenshots = false, initialCamera = { mode: "overview", zoom: 1 } } = {}) {
     const shotDir = path.join(outDir, name);
     const framesDir = path.join(shotDir, "frames");
     fs.rmSync(shotDir, { recursive: true, force: true });
@@ -271,47 +292,76 @@ export async function launchStudioBrowser({ baseUrl, userDataDir, width = 1280, 
       cameraCues: [{ tMs: 0, ...initialCamera }],
       badges: [],
       recordAudio,
+      useRetinaScreenshots,
     };
+
+    // Grab crisp baseline frame BEFORE resetting shot clock so audio & video share exact t=0!
+    await grabFrame("start");
+    activeShot.frames[0].tMs = 0;
 
     if (recordAudio) {
       await evalJs(`window.__sfxRec?.start()`);
     }
-
-    // Grab crisp t=0 baseline frame
-    await grabFrame("start");
+    activeShot.startPerf = performance.now();
     recordCursor();
 
-    offScreencast = on("Page.screencastFrame", async (params) => {
-      const s = activeShot;
-      try {
-        await cdp("Page.screencastFrameAck", { sessionId: params.sessionId });
-      } catch {}
-      if (!s) return;
-      const tMs = Math.round(performance.now() - s.startPerf);
-      const file = `f_${String(s.frameSeq++).padStart(5, "0")}.jpg`;
-      fs.writeFileSync(path.join(s.framesDir, file), Buffer.from(params.data, "base64"));
-      s.frames.push({ file, tMs });
-    });
+    if (useRetinaScreenshots) {
+      // Continuous true 2x Retina captureScreenshot loop (~22-26fps @ 2240x1400 native pixels, ZERO screencast blur!)
+      retinaLoopActive = true;
+      retinaLoopPromise = (async () => {
+        while (retinaLoopActive && activeShot) {
+          const s = activeShot;
+          const tMs = Math.round(performance.now() - s.startPerf);
+          try {
+            const res = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 95 });
+            if (!retinaLoopActive || activeShot !== s) break;
+            const file = `f_${String(s.frameSeq++).padStart(5, "0")}.jpg`;
+            fs.writeFileSync(path.join(s.framesDir, file), Buffer.from(res.data, "base64"));
+            s.frames.push({ file, tMs });
+          } catch {
+            break;
+          }
+          await sleep(6);
+        }
+      })();
+    } else {
+      offScreencast = on("Page.screencastFrame", async (params) => {
+        const s = activeShot;
+        try {
+          await cdp("Page.screencastFrameAck", { sessionId: params.sessionId });
+        } catch {}
+        if (!s) return;
+        const tMs = Math.round(performance.now() - s.startPerf);
+        const file = `f_${String(s.frameSeq++).padStart(5, "0")}.jpg`;
+        fs.writeFileSync(path.join(s.framesDir, file), Buffer.from(params.data, "base64"));
+        s.frames.push({ file, tMs });
+      });
 
-    await cdp("Page.startScreencast", {
-      format: "jpeg",
-      quality: 94,
-      maxWidth: width * dpr,
-      maxHeight: height * dpr,
-      everyNthFrame: 1,
-    });
+      await cdp("Page.startScreencast", {
+        format: "jpeg",
+        quality: 94,
+        maxWidth: width * dpr,
+        maxHeight: height * dpr,
+        everyNthFrame: 1,
+      });
+    }
     return activeShot;
   }
 
   async function stopShot() {
     if (!activeShot) return null;
-    await cdp("Page.stopScreencast").catch(() => {});
-    offScreencast?.();
-    offScreencast = null;
-    await grabFrame("end");
-    recordCursor();
-
+    if (activeShot.useRetinaScreenshots) {
+      retinaLoopActive = false;
+      if (retinaLoopPromise) await retinaLoopPromise.catch(() => {});
+      retinaLoopPromise = null;
+    } else {
+      await cdp("Page.stopScreencast").catch(() => {});
+      offScreencast?.();
+      offScreencast = null;
+    }
+    // Lock durationMs & stop audio recording simultaneously BEFORE any extra post-roll screenshot
     const durationMs = Math.round(nowShotMs());
+    recordCursor();
     let audioWav = null;
     if (activeShot.recordAudio) {
       const b64 = await evalJs(`window.__sfxRec ? window.__sfxRec.stopToWavBase64() : ""`);
@@ -320,6 +370,8 @@ export async function launchStudioBrowser({ baseUrl, userDataDir, width = 1280, 
         fs.writeFileSync(audioWav, Buffer.from(b64, "base64"));
       }
     }
+    await grabFrame("end");
+    activeShot.frames[activeShot.frames.length - 1].tMs = durationMs;
 
     // Sort frames strictly by tMs
     activeShot.frames.sort((a, b) => a.tMs - b.tMs);

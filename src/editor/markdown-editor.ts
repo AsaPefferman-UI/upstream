@@ -39,8 +39,13 @@ const primerHighlight = HighlightStyle.define([
 ]);
 
 export function mountMarkdownEditor(container: HTMLElement, opts: MarkdownEditorOptions): MarkdownEditorHandle {
+  // Use the DOM tree root (not assignedSlot's shadow root, which CodeMirror's default getRoot() walks into
+  // when slotted inside <up-split-pane>, breaking root.activeElement and DOM selection sync after dispatch).
+  const rootNode = container.getRootNode();
+  const root = rootNode instanceof Document || rootNode instanceof ShadowRoot ? rootNode : document;
   const view = new EditorView({
     parent: container,
+    root,
     state: EditorState.create({
       doc: opts.initialValue,
       extensions: [
