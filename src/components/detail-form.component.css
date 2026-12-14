@@ -33,6 +33,10 @@
         text-decoration: underline;
       }
 
+      &:active {
+        opacity: 0.72;
+      }
+
       & .ref-num {
         color: var(--fgColor-accent);
         flex-shrink: 0;
@@ -91,6 +95,10 @@
 
       &:hover {
         color: var(--fgColor-default);
+      }
+
+      &:active {
+        opacity: 0.72;
       }
     }
 

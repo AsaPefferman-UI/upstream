@@ -86,6 +86,10 @@
         background: var(--bgColor-accent-muted);
       }
 
+      &:active {
+        background: var(--bgColor-neutral-muted);
+      }
+
       & .qm-main {
         display: flex;
         align-items: center;

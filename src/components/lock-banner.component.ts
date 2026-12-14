@@ -28,7 +28,7 @@ export const LockBannerComponent = component((props: LockBannerProps) => {
           <div class="lock-banner-component" data-tone="danger" role="alert">
             <span class="msg">${icon("alert")} ${schemaError || "Local DB schema mismatch."}</span>
             <div class="actions">
-              <button type="button" class="btn btn-sm" @click=${props.onOpenSettings}>Settings</button>
+              <button type="button" class="btn btn-sm" data-sfx="none" @click=${props.onOpenSettings}>Settings</button>
               <button type="button" class="btn btn-sm btn-danger" @click=${props.onForceReset}>Reset &amp; Re-sync</button>
             </div>
           </div>

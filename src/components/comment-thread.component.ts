@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { BehaviorSubject, distinctUntilChanged, Observable } from "rxjs";
+import { playSfx } from "../audio/sfx";
 import { MAX_COMMENT_BODY_LENGTH } from "../db/comments";
 import type { CommentRecord, KnowledgeItem } from "../domain/item";
 import type { WorkspaceStore } from "../state/workspace-store";
@@ -63,6 +64,7 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
       missingRemote: res ? !res.exists : false,
       truncatedTotal: res?.truncated ? res.totalCount : null,
     });
+    if (force && res) playSfx("sync");
   }
 
   const handlers: MarkdownRenderHandlers = {
@@ -76,10 +78,12 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
     const body = composerText$.value.trim();
     if (!body) {
       composerErr$.next("Comment cannot be empty.");
+      playSfx("error");
       return;
     }
     if (body.length > MAX_COMMENT_BODY_LENGTH) {
       composerErr$.next(`Comment exceeds GitHub's ${MAX_COMMENT_BODY_LENGTH.toLocaleString()} character limit.`);
+      playSfx("error");
       return;
     }
     sending$.next(true);
@@ -87,8 +91,10 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
     try {
       await props.ws.createComment(itemLocalId, body);
       if (activeLocalId === itemLocalId) composerText$.next("");
+      playSfx("save");
     } catch (err) {
       composerErr$.next(err instanceof Error ? err.message : String(err));
+      playSfx("error");
     } finally {
       sending$.next(false);
     }
@@ -109,6 +115,7 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
       composerErr$.next("");
     } catch (err) {
       composerErr$.next(err instanceof Error ? err.message : "Failed to attach image.");
+      playSfx("error");
     }
   }
 
@@ -132,13 +139,33 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
               ? html`
                   <div class="ct-card-actions">
                     <button type="button" class="btn btn-sm" @click=${() => void props.ws.retryComment(c.localId)}>Retry</button>
-                    <button type="button" class="btn btn-invisible btn-sm" @click=${() => void props.ws.discardComment(c.localId)}>Discard</button>
+                    <button
+                      type="button"
+                      class="btn btn-invisible btn-sm"
+                      data-sfx="none"
+                      @click=${() => {
+                        playSfx("close");
+                        void props.ws.discardComment(c.localId);
+                      }}
+                    >
+                      Discard
+                    </button>
                   </div>
                 `
               : c.syncStatus === "pending_create"
                 ? html`
                     <div class="ct-card-actions">
-                      <button type="button" class="btn btn-invisible btn-sm" @click=${() => void props.ws.discardComment(c.localId)}>Cancel</button>
+                      <button
+                        type="button"
+                        class="btn btn-invisible btn-sm"
+                        data-sfx="none"
+                        @click=${() => {
+                          playSfx("close");
+                          void props.ws.discardComment(c.localId);
+                        }}
+                      >
+                        Cancel
+                      </button>
                     </div>
                   `
                 : nothing
@@ -252,7 +279,7 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
         ${observe(slice(composerErr$, (e) => (e ? html`<div class="ct-err">${e}</div>` : nothing)))}
         <div class="ct-composer-foot">
           <span class="ct-hint">Markdown · paste image</span>
-          <button type="button" class="btn btn-primary btn-sm" ?disabled=${sending} @click=${() => void submitReply(item.localId)}>
+          <button type="button" class="btn btn-primary btn-sm" data-sfx="none" ?disabled=${sending} @click=${() => void submitReply(item.localId)}>
             ${sending ? "Sending…" : "Comment"}
           </button>
         </div>

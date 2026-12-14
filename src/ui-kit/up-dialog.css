@@ -51,6 +51,11 @@ dialog {
     color: var(--fgColor-default);
   }
 
+  &:active {
+    background: var(--control-bgColor-active);
+    color: var(--fgColor-default);
+  }
+
   &:focus-visible {
     outline: 2px solid var(--fgColor-accent);
     outline-offset: -1px;

@@ -83,9 +83,16 @@ export const DetailReaderComponent = component(({ ws, ui }: { ws: WorkspaceStore
           ${item.syncStatus !== "synced" ? html`<span class="sync-tag">${item.syncStatus}</span>` : nothing}
         </div>
         <div class="d-head-right">
-          <button type="button" class="btn" @click=${() => ui.startEdit(item)}><span>Edit</span></button>
+          <button type="button" class="btn" data-sfx="none" @click=${() => ui.startEdit(item)}><span>Edit</span></button>
           <a class="btn" href=${githubHref} target="_blank" rel="noreferrer">${icon("link-external")}<span>${isSyncedRemote ? "GitHub" : "Project"}</span></a>
-          <button type="button" class="btn btn-invisible btn-icon desktop-close" title="Close (Esc)" aria-label="Close detail panel" @click=${ui.closeDetail}>
+          <button
+            type="button"
+            class="btn btn-invisible btn-icon desktop-close"
+            data-sfx="none"
+            title="Close (Esc)"
+            aria-label="Close detail panel"
+            @click=${ui.closeDetail}
+          >
             ${icon("x")}
           </button>
         </div>
@@ -136,7 +143,9 @@ export const DetailReaderComponent = component(({ ws, ui }: { ws: WorkspaceStore
             !has
               ? html`<div class="reader-empty">Select an item.</div>`
               : html`
-                  <button type="button" class="btn btn-invisible mobile-back" @click=${ui.closeDetail}>${icon("arrow-left")}<span>Back</span></button>
+                  <button type="button" class="btn btn-invisible mobile-back" data-sfx="none" @click=${ui.closeDetail}>
+                    ${icon("arrow-left")}<span>Back</span>
+                  </button>
                   ${observe(headerView$)}
                   ${ConflictPanelComponent({ item$: ui.selectedItem$, fieldMap$: ws.fieldMap$, onResolve: (id, res) => void ws.resolveConflict(id, res) })}
                   ${observe(errorView$)} ${observe(metaView$)}

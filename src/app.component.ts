@@ -13,7 +13,6 @@ import "./style.css";
 import { component, observe, withEffect } from "./ui-kit";
 
 const DIALOG_TITLES: Record<Exclude<DialogName, null>, string> = {
-  sync: "Sync Status",
   settings: "Settings",
   preview: "Confirm Write",
 };
@@ -34,11 +33,9 @@ const AppComponent = component(() => {
     switchMap((active) => {
       if (!active) return of(nothing);
       const loadBody =
-        active === "sync"
-          ? import("./components/sync-dialog.component").then(({ SyncDialogComponent }) => SyncDialogComponent({ ws, ui }))
-          : active === "settings"
-            ? import("./components/settings-dialog.component").then(({ SettingsDialogComponent }) => SettingsDialogComponent({ ws }))
-            : import("./components/preview-dialog.component").then(({ PreviewDialogComponent }) => PreviewDialogComponent({ ws, ui }));
+        active === "settings"
+          ? import("./components/settings-dialog.component").then(({ SettingsDialogComponent }) => SettingsDialogComponent({ ws }))
+          : import("./components/preview-dialog.component").then(({ PreviewDialogComponent }) => PreviewDialogComponent({ ws, ui }));
 
       return from(loadBody).pipe(
         map(
@@ -48,7 +45,7 @@ const AppComponent = component(() => {
               heading=${DIALOG_TITLES[active]}
               style=${active === "settings" ? "--up-dialog-body-max-h: 82dvh" : nothing}
               open
-              @close=${ui.closeDialog}
+              @close=${() => ui.closeDialog()}
             >
               ${body}
             </up-dialog>
@@ -73,14 +70,17 @@ const AppComponent = component(() => {
       ${TopbarComponent({
         projectInfo$: ws.projectInfo$,
         syncStatus$: ws.syncStatus$,
+        syncPulse$: ui.syncPulse$,
         isConfigured$: ws.isConfigured$,
         colorMode$: ui.colorMode$,
+        sfxEnabled$: ui.sfxEnabled$,
         focusOmnibox$: ui.focusOmnibox$,
         searchFts: ws.searchFts,
         onSelectItem: (item) => ui.selectItem(item.localId, true),
         onStartCreate: ui.startCreate,
         onToggleColorMode: ui.toggleColorMode,
-        onOpenSyncDialog: () => ui.openDialog("sync"),
+        onToggleSfx: ui.toggleSfx,
+        onSyncNow: () => void ui.syncNow(),
         onOpenSettingsDialog: () => ui.openDialog("settings"),
       })}
       ${FacetbarComponent({

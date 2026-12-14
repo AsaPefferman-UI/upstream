@@ -51,6 +51,10 @@
           color: var(--fgColor-default);
         }
 
+        &:active {
+          opacity: 0.72;
+        }
+
         & .th-lbl {
           padding-block: 4px;
           margin-block: -4px;
@@ -114,6 +118,10 @@
         background: var(--bgColor-neutral-hover);
       }
 
+      &:active td {
+        background: var(--bgColor-neutral-muted);
+      }
+
       &[aria-selected="true"] td {
         background: var(--bgColor-accent-muted);
 
@@ -121,6 +129,10 @@
           border-left-color: var(--fgColor-accent);
           color: var(--fgColor-default);
         }
+      }
+
+      &[aria-selected="true"]:active td {
+        background: color-mix(in srgb, var(--fgColor-accent) 20%, transparent);
       }
 
       &[data-sync="conflict"] td.col-num {

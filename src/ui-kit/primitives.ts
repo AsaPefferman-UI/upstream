@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { playSfx } from "../audio/sfx";
 import { icon } from "./icon";
 
 export function boldStable(text: string): TemplateResult {
@@ -27,19 +28,24 @@ export function renderPillPicker(opts: {
   if (opts.options.length === 0) return nothing;
   return html`
     <div class="pill-picker">
-      ${opts.options.map(
-        (opt) => html`
+      ${opts.options.map((opt) => {
+        const isSelected = opts.selected.has(opt.value);
+        return html`
           <button
             type="button"
             class="gh-label"
+            data-sfx="none"
             style=${`--c:${opt.color}`}
-            aria-pressed=${String(opts.selected.has(opt.value))}
-            @click=${() => opts.onToggle(opt.value)}
+            aria-pressed=${String(isSelected)}
+            @click=${() => {
+              playSfx(isSelected ? "toggle_off" : "toggle_on");
+              opts.onToggle(opt.value);
+            }}
           >
             ${opt.dot ? html`<span class="dot"></span>` : nothing}${boldStable(opt.label)}
           </button>
-        `,
-      )}
+        `;
+      })}
     </div>
   `;
 }
@@ -86,7 +92,6 @@ export interface ConfirmBoxOptions {
   confirmPhrase?: string;
   typedValue?: string;
   onType?: (val: string) => void;
-  checkbox?: { label: string; checked: boolean; onChange: (checked: boolean) => void };
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -97,27 +102,28 @@ export function renderConfirmBox(opts: ConfirmBoxOptions): TemplateResult {
   const btnCls = opts.danger ? "btn btn-danger" : "btn btn-primary";
   const label = opts.busy ? (opts.busyLabel ?? "Working…") : opts.confirmLabel;
 
+  const cancelBtn = html`
+    <button
+      type="button"
+      class="btn"
+      data-sfx="none"
+      ?disabled=${opts.busy}
+      @click=${() => {
+        playSfx("close");
+        opts.onCancel();
+      }}
+    >
+      Cancel
+    </button>
+  `;
+
   return html`
     <div class=${`confirm-box${opts.danger ? " is-danger" : ""}${opts.className ? ` ${opts.className}` : ""}`}>
       <div>${opts.message}</div>
-      ${
-        opts.checkbox
-          ? html`
-              <label class="confirm-check">
-                <input
-                  type="checkbox"
-                  .checked=${opts.checkbox.checked}
-                  @change=${(e: Event) => opts.checkbox!.onChange((e.currentTarget as HTMLInputElement).checked)}
-                />
-                <span>${opts.checkbox.label}</span>
-              </label>
-            `
-          : nothing
-      }
-      ${
-        needsPhrase
-          ? html`
-              <div class="confirm-row">
+      <div class="confirm-row">
+        ${
+          needsPhrase
+            ? html`
                 <input
                   type="text"
                   class="confirm-phrase"
@@ -132,17 +138,12 @@ export function renderConfirmBox(opts: ConfirmBoxOptions): TemplateResult {
                     }
                   }}
                 />
-                <button type="button" class=${btnCls} ?disabled=${opts.busy || !ready} @click=${opts.onConfirm}>${label}</button>
-                <button type="button" class="btn" ?disabled=${opts.busy} @click=${opts.onCancel}>Cancel</button>
-              </div>
-            `
-          : html`
-              <div class="confirm-row">
-                <button type="button" class=${btnCls} ?disabled=${opts.busy} @click=${opts.onConfirm}>${label}</button>
-                <button type="button" class="btn" ?disabled=${opts.busy} @click=${opts.onCancel}>Cancel</button>
-              </div>
-            `
-      }
+              `
+            : nothing
+        }
+        <button type="button" class=${btnCls} ?disabled=${opts.busy || !ready} @click=${opts.onConfirm}>${label}</button>
+        ${cancelBtn}
+      </div>
     </div>
   `;
 }

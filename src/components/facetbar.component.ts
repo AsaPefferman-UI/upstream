@@ -65,6 +65,7 @@ export const FacetbarComponent = component((props: FacetbarProps) => {
         <button
           type="button"
           class="filter-trigger"
+          data-sfx="none"
           commandfor=${PRIMARY_FILTER_POPOVER_ID}
           command="toggle-popover"
           data-active=${observe(trigger$.pipe(map((s) => (s.active ? "true" : nothing))))}
@@ -83,7 +84,13 @@ export const FacetbarComponent = component((props: FacetbarProps) => {
         <div id=${PRIMARY_FILTER_POPOVER_ID} popover class="filter-popover">
           <div class="filter-pop-head">
             <span>Filter by ${field.name}</span>
-            <button type="button" class="filter-clear" ?disabled=${observe(trigger$.pipe(map((s) => !s.active)))} @click=${props.onClearPrimaryFilter}>
+            <button
+              type="button"
+              class="filter-clear"
+              data-sfx="none"
+              ?disabled=${observe(trigger$.pipe(map((s) => !s.active)))}
+              @click=${props.onClearPrimaryFilter}
+            >
               Clear
             </button>
           </div>

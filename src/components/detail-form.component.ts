@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, debounceTime, distinctUntilChanged, from, map, Observable, switchMap } from "rxjs";
+import { playSfx } from "../audio/sfx";
 import { orderProjectFields, type FieldValue, type ItemDraft } from "../domain/item";
 import "../editor/markdown-editor.element";
 import type { UpMarkdownEditorElement } from "../editor/markdown-editor.element";
@@ -42,6 +43,7 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
     ui.updateDraft((prev) =>
       prev.labels.some((l) => l.toLowerCase() === created.name.toLowerCase()) ? prev : { ...prev, labels: [...prev.labels, created.name] },
     );
+    playSfx("toggle_on");
   }
 
   // Only re-query duplicates when title, body, or URL/DOI text fields change (zero queries on label/select toggles)
@@ -121,7 +123,7 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
     <div class="detail-form-component">
       <div class="d-head">
         <strong>${observe(formMode$.pipe(map((m) => (m === "create" ? "New Item" : "Edit Item"))))}</strong>
-        <button type="button" class="btn btn-invisible btn-sm" @click=${ui.cancelForm}>Cancel</button>
+        <button type="button" class="btn btn-invisible btn-sm" data-sfx="none" @click=${ui.cancelForm}>Cancel</button>
       </div>
 
       ${observe(dedupView$)}
@@ -187,15 +189,23 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
               }
             }}
           />
-          <button type="button" class="btn btn-sm" @click=${() => void handleAddNewLabel()}>Add</button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            data-sfx="none"
+            ?disabled=${observe(newLabelText$.pipe(map((t) => !t.trim())))}
+            @click=${() => void handleAddNewLabel()}
+          >
+            Add
+          </button>
         </div>
       </div>
 
       ${observe(dynamicFieldsView$)}
 
       <div class="d-foot">
-        <button type="button" class="btn" @click=${() => ui.openDialog("preview")}>Preview</button>
-        <button type="button" class="btn btn-primary" @click=${() => void ui.commitForm()}>
+        <button type="button" class="btn" data-sfx="none" @click=${() => ui.openDialog("preview")}>Preview</button>
+        <button type="button" class="btn btn-primary" data-sfx="none" @click=${() => void ui.commitForm()}>
           ${observe(formMode$.pipe(map((m) => (m === "create" ? "Create & Sync" : "Save"))))}
         </button>
       </div>

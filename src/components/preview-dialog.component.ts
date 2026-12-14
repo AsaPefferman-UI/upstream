@@ -30,13 +30,14 @@ export const PreviewDialogComponent = component(({ ws, ui }: { ws: WorkspaceStor
 
   return html`
     <div class="preview-dialog-component"><pre>${observe(jsonView$)}</pre></div>
-    <button slot="footer" type="button" class="btn" @click=${ui.closeDialog}>Back</button>
+    <button slot="footer" type="button" class="btn" data-sfx="none" @click=${() => ui.closeDialog()}>Back</button>
     <button
       slot="footer"
       type="button"
       class="btn btn-primary"
+      data-sfx="none"
       @click=${() => {
-        ui.closeDialog();
+        ui.closeDialog(true);
         void ui.commitForm();
       }}
     >

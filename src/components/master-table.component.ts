@@ -153,7 +153,7 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
         ? html`
             <div class="empty-state">
               <span>No items.</span>
-              ${!isConfigured ? html`<button type="button" class="btn" @click=${props.onOpenSettings}>Settings</button>` : nothing}
+              ${!isConfigured ? html`<button type="button" class="btn" data-sfx="none" @click=${props.onOpenSettings}>Settings</button>` : nothing}
             </div>
           `
         : html`

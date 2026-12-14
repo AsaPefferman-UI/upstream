@@ -64,8 +64,10 @@
   --control-bgColor-active: #2a313c;
   --button-primary-bgColor-rest: #238636;
   --button-primary-bgColor-hover: #2ea043;
+  --button-primary-bgColor-active: #29903b;
   --button-primary-borderColor: rgba(240, 246, 252, 0.1);
   --button-danger-bgColor-hover: #b62324;
+  --button-danger-bgColor-active: #8e1519;
 
   --opt-gray: #9198a1;
   --opt-blue: #4493f8;
@@ -118,8 +120,10 @@
   --control-bgColor-active: #e6eaef;
   --button-primary-bgColor-rest: #1f883d;
   --button-primary-bgColor-hover: #1c8139;
+  --button-primary-bgColor-active: #187735;
   --button-primary-borderColor: rgba(31, 35, 40, 0.15);
   --button-danger-bgColor-hover: #a40e26;
+  --button-danger-bgColor-active: #8e1519;
 
   --opt-gray: #59636e;
   --opt-blue: #0969da;

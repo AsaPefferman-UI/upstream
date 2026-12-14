@@ -1,6 +1,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { BehaviorSubject, catchError, EMPTY, from, map, Observable, scan, shareReplay, startWith, Subject, switchMap, tap } from "rxjs";
+import { playSfx } from "../audio/sfx";
 import { formatFieldValue, formatItemNum, type KnowledgeItem } from "../domain/item";
 import { escapeRegExp, normalizeUrlForDedup } from "../domain/text";
 import { component, icon, observe, withEffect } from "../ui-kit";
@@ -77,7 +78,7 @@ export const OmniboxComponent = component((props: OmniboxProps) => {
     Object.assign(menuEl.style, { top: `${rect.bottom + 4}px`, left: `${rect.left}px`, width: `${rect.width}px` });
   }
 
-  function setMenuOpen(open: boolean): void {
+  function setMenuOpen(open: boolean, silent = false): void {
     if (open) positionFallback();
     if (open !== menuOpen$.value) {
       try {
@@ -86,15 +87,18 @@ export const OmniboxComponent = component((props: OmniboxProps) => {
         // Ignore duplicate popover transitions
       }
       menuOpen$.next(open);
+      if (!silent) playSfx(open ? "open" : "close");
     }
     if (open) refresh$.next();
   }
 
   function executeOption(opt: QuickOption | undefined): void {
     if (!opt) return;
-    setMenuOpen(false);
-    if (opt.kind === "item") props.onSelectItem(opt.item);
-    else {
+    setMenuOpen(false, true);
+    if (opt.kind === "item") {
+      playSfx("click", "tap");
+      props.onSelectItem(opt.item);
+    } else {
       const q = query$.value.trim();
       query$.next("");
       props.onStartCreate(q || opt.query);
@@ -167,6 +171,7 @@ export const OmniboxComponent = component((props: OmniboxProps) => {
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
+      if (latest.options.length > 1) playSfx("nav");
       const delta = e.key === "ArrowDown" ? 1 : -1;
       setActiveIdx$.next((i, len) => (len ? (i + delta + len) % len : 0));
     } else if (e.key === "Enter") {
@@ -241,6 +246,7 @@ export const OmniboxComponent = component((props: OmniboxProps) => {
       <div
         id="quick-menu"
         popover="manual"
+        data-sfx="none"
         class="quick-menu-popover"
         role="listbox"
         aria-label="Search and capture"

@@ -127,6 +127,15 @@
       font-size: var(--text-xs);
       color: var(--fgColor-subtle);
       cursor: pointer;
+
+      &:hover {
+        color: var(--fgColor-default);
+        background: var(--bgColor-neutral-hover);
+      }
+
+      &:active {
+        background: var(--bgColor-neutral-muted);
+      }
     }
   }
 

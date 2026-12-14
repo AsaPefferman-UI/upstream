@@ -1,4 +1,5 @@
 import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, Observable, Subject } from "rxjs";
+import { installSfxDelegation, isSfxEnabled, playSfx, setSfxEnabled } from "../audio/sfx";
 import {
   extractSnapshot,
   fieldKey,
@@ -8,6 +9,7 @@ import {
   type LabelRecord,
   type ProjectFieldRecord,
   type ProjectViewRecord,
+  type SyncStatus,
 } from "../domain/item";
 import {
   createDraftFromContext,
@@ -27,7 +29,8 @@ import type { WorkspaceStore } from "./workspace-store";
 const INITIAL_LIMIT = 60;
 const PAGE_INCREMENT = 60;
 
-export type DialogName = "sync" | "settings" | "preview" | null;
+export type DialogName = "settings" | "preview" | null;
+export type SyncPulseKind = "synced" | "error" | null;
 
 export interface DetailFormSession {
   mode: "create" | "edit";
@@ -48,6 +51,8 @@ export function createUiStore(workspace: WorkspaceStore) {
   if (typeof document !== "undefined") document.documentElement.dataset.colorMode = initialMode;
 
   const colorMode$ = new BehaviorSubject<ColorMode>(initialMode);
+  const sfxEnabled$ = new BehaviorSubject<boolean>(isSfxEnabled());
+  const syncPulse$ = new BehaviorSubject<SyncPulseKind>(null);
   const activeViewId$ = new BehaviorSubject<string>("ALL");
   const primaryFilterValues$ = new BehaviorSubject<ReadonlySet<string>>(new Set());
   const sort$ = new BehaviorSubject<SortState | null>(null);
@@ -60,6 +65,21 @@ export function createUiStore(workspace: WorkspaceStore) {
   let latestActiveView: ProjectViewRecord | null = null;
   let latestFields: ProjectFieldRecord[] = [];
   let latestLabels: LabelRecord[] = [];
+  let manualSyncRequested = false;
+  let pulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function triggerSyncPulse(kind: Exclude<SyncPulseKind, null>): void {
+    if (pulseTimer) clearTimeout(pulseTimer);
+    syncPulse$.next(null);
+    syncPulse$.next(kind);
+    pulseTimer = setTimeout(
+      () => {
+        pulseTimer = null;
+        syncPulse$.next(null);
+      },
+      kind === "synced" ? 720 : 500,
+    );
+  }
 
   const activeView$ = derive([workspace.views$, activeViewId$], (views, id) => (id === "ALL" ? null : (views.find((v) => v.id === id) ?? null)));
   const primaryField$ = slice(workspace.fields$, findPrimarySelectField);
@@ -108,6 +128,7 @@ export function createUiStore(workspace: WorkspaceStore) {
 
   function clearPrimaryFilter(resetPage = false): void {
     if (primaryFilterValues$.value.size === 0) return;
+    if (resetPage) playSfx("toggle_off");
     primaryFilterValues$.next(new Set());
     if (resetPage) rowLimit$.next(INITIAL_LIMIT);
   }
@@ -121,13 +142,17 @@ export function createUiStore(workspace: WorkspaceStore) {
   }
 
   function closeDetail(): void {
+    if (detailPane$.value.mode !== "closed") playSfx("close");
     detailPane$.next({ mode: "closed", userClosed: true });
   }
 
   function cancelForm(): void {
     const cur = detailPane$.value;
-    if (cur.mode === "edit") detailPane$.next({ mode: "read", localId: cur.localId });
-    else if (cur.mode === "create") {
+    if (cur.mode === "edit") {
+      playSfx("close");
+      detailPane$.next({ mode: "read", localId: cur.localId });
+    } else if (cur.mode === "create") {
+      playSfx("close");
       const firstId = latestVisible[0]?.localId;
       detailPane$.next(firstId ? { mode: "read", localId: firstId } : { mode: "closed", userClosed: false });
     }
@@ -135,10 +160,17 @@ export function createUiStore(workspace: WorkspaceStore) {
 
   async function commitForm(): Promise<void> {
     const cur = detailPane$.value;
-    if (cur.mode === "create") selectItem((await workspace.createItem(cur.draft)).localId);
-    else if (cur.mode === "edit") {
-      await workspace.updateItem(cur.localId, cur.draft);
-      selectItem(cur.localId);
+    if (cur.mode !== "create" && cur.mode !== "edit") return;
+    try {
+      if (cur.mode === "create") selectItem((await workspace.createItem(cur.draft)).localId);
+      else {
+        await workspace.updateItem(cur.localId, cur.draft);
+        selectItem(cur.localId);
+      }
+      playSfx("save");
+    } catch (err) {
+      playSfx("error");
+      throw err;
     }
   }
 
@@ -147,7 +179,9 @@ export function createUiStore(workspace: WorkspaceStore) {
     const cur = detailPane$.value;
     const curId = cur.mode === "read" || cur.mode === "edit" ? cur.localId : null;
     const idx = curId ? latestVisible.findIndex((r) => r.localId === curId) : -1;
-    selectItem(latestVisible[idx < 0 ? 0 : (idx + delta + latestVisible.length) % latestVisible.length].localId);
+    const nextId = latestVisible[idx < 0 ? 0 : (idx + delta + latestVisible.length) % latestVisible.length].localId;
+    if (nextId !== curId) playSfx("nav");
+    selectItem(nextId);
   }
 
   const lifecycleEffect$ = new Observable<void>(() => {
@@ -169,6 +203,40 @@ export function createUiStore(workspace: WorkspaceStore) {
         distinctUntilChanged(),
       )
       .subscribe(() => clearPrimaryFilter());
+
+    let prevStatus: SyncStatus | null = null;
+    let activeRunHadWork = false;
+    const syncAudioSub = workspace.syncStatus$.subscribe((status) => {
+      if (prevStatus) {
+        if (status.phase === "pushing") activeRunHadWork = true;
+        const latestEvent = status.recentEvents[0];
+        if (latestEvent && latestEvent.at !== prevStatus.recentEvents[0]?.at && (latestEvent.kind === "pull" || latestEvent.kind === "push")) {
+          activeRunHadWork = true;
+        }
+        const hadError = status.phase === "error" && prevStatus.phase !== "error";
+        const moreProblems = status.outgoing.conflicts > prevStatus.outgoing.conflicts || status.outgoing.failed > prevStatus.outgoing.failed;
+        const wasBusy = prevStatus.phase === "pulling_meta" || prevStatus.phase === "pulling_items" || prevStatus.phase === "pushing";
+
+        if (hadError || moreProblems) {
+          activeRunHadWork = false;
+          manualSyncRequested = false;
+          triggerSyncPulse("error");
+          playSfx("error");
+        } else if (wasBusy && status.phase === "idle") {
+          const shouldChime =
+            (activeRunHadWork || manualSyncRequested) && status.outgoing.conflicts === 0 && status.outgoing.failed === 0 && status.lastSyncedAt !== null;
+          activeRunHadWork = false;
+          manualSyncRequested = false;
+          if (shouldChime) {
+            triggerSyncPulse("synced");
+            playSfx("sync");
+          }
+        }
+      }
+      prevStatus = status;
+    });
+
+    const detachSfx = typeof document !== "undefined" ? installSfxDelegation(document) : null;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
@@ -211,12 +279,20 @@ export function createUiStore(workspace: WorkspaceStore) {
       listSub.unsubscribe();
       ctxSub.unsubscribe();
       fieldResetSub.unsubscribe();
+      syncAudioSub.unsubscribe();
+      detachSfx?.();
+      if (pulseTimer) {
+        clearTimeout(pulseTimer);
+        pulseTimer = null;
+      }
       if (typeof document !== "undefined") document.removeEventListener("keydown", onKeyDown);
     };
   });
 
   return {
     colorMode$: colorMode$.asObservable(),
+    sfxEnabled$: sfxEnabled$.asObservable(),
+    syncPulse$: syncPulse$.asObservable(),
     activeViewId$: activeViewId$.asObservable(),
     primaryFilterValues$: primaryFilterValues$.asObservable(),
     activeView$,
@@ -241,6 +317,20 @@ export function createUiStore(workspace: WorkspaceStore) {
       const next: ColorMode = colorMode$.value === "dark" ? "light" : "dark";
       saveColorMode(next);
       colorMode$.next(next);
+      playSfx(next === "light" ? "toggle_on" : "toggle_off");
+    },
+
+    toggleSfx() {
+      const next = !sfxEnabled$.value;
+      if (!next) playSfx("toggle_off");
+      setSfxEnabled(next);
+      sfxEnabled$.next(next);
+      if (next) playSfx("toggle_on");
+    },
+
+    syncNow() {
+      manualSyncRequested = true;
+      return workspace.syncNow();
     },
 
     selectView(viewId: string) {
@@ -276,10 +366,12 @@ export function createUiStore(workspace: WorkspaceStore) {
     stepSelection,
 
     startCreate(rawQuery: string) {
+      playSfx("open");
       detailPane$.next({ mode: "create", draft: createDraftFromContext(rawQuery, latestActiveView, latestFields, latestLabels) });
     },
 
     startEdit(item: KnowledgeItem) {
+      playSfx("open");
       detailPane$.next({ mode: "edit", localId: item.localId, draft: extractSnapshot(item) });
     },
 
@@ -306,10 +398,12 @@ export function createUiStore(workspace: WorkspaceStore) {
     },
 
     openDialog(dialog: Exclude<DialogName, null>) {
+      if (activeDialog$.value !== dialog) playSfx("open");
       activeDialog$.next(dialog);
     },
 
-    closeDialog() {
+    closeDialog(silent = false) {
+      if (!silent && activeDialog$.value !== null) playSfx("close");
       activeDialog$.next(null);
     },
 

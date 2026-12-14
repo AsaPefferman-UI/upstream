@@ -170,6 +170,12 @@
         border-color: var(--fgColor-accent);
         background: var(--bgColor-accent-muted);
       }
+
+      &:active {
+        border-color: var(--fgColor-accent);
+        background: var(--bgColor-accent-muted);
+        opacity: 0.76;
+      }
     }
 
     & up-media-img.att {
@@ -201,6 +207,15 @@
         font-weight: 600;
         color: var(--fgColor-muted);
         cursor: pointer;
+
+        &:hover {
+          color: var(--fgColor-default);
+          background: var(--bgColor-neutral-hover);
+        }
+
+        &:active {
+          background: var(--bgColor-neutral-muted);
+        }
       }
 
       & .md-details-body {
@@ -262,6 +277,11 @@
       &:hover {
         border-color: var(--borderColor-default);
         background: var(--control-bgColor-hover);
+      }
+
+      &:active {
+        border-color: var(--borderColor-default);
+        background: var(--control-bgColor-active);
       }
 
       & .ref-num {

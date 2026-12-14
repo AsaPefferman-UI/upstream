@@ -1,3 +1,4 @@
+import { bindShadowSfx } from "../audio/sfx";
 import dialogCss from "./up-dialog.css?inline";
 
 let sheet: CSSStyleSheet | null = null;
@@ -31,7 +32,7 @@ export class UpDialogElement extends BaseElement {
       <dialog closedby="any">
         <div class="dlg-head">
           <h2></h2>
-          <button type="button" class="close-btn" aria-label="Close">
+          <button type="button" class="close-btn" data-sfx="none" aria-label="Close">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${X_PATH}"></path></svg>
           </button>
         </div>
@@ -44,6 +45,7 @@ export class UpDialogElement extends BaseElement {
     this.titleEl = shadow.querySelector("h2")!;
     this.footEl = shadow.querySelector(".dlg-foot")!;
     this.footSlot = shadow.querySelector('slot[name="footer"]')!;
+    bindShadowSfx(shadow);
 
     shadow.querySelector(".close-btn")!.addEventListener("click", () => this.requestClose());
 

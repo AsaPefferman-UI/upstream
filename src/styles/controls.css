@@ -49,6 +49,10 @@
     &:hover:not(:disabled) {
       background: var(--button-primary-bgColor-hover);
     }
+
+    &:active:not(:disabled) {
+      background: var(--button-primary-bgColor-active);
+    }
   }
 
   &.btn-invisible {
@@ -60,6 +64,11 @@
       background: var(--bgColor-neutral-muted);
       color: var(--fgColor-default);
     }
+
+    &:active:not(:disabled) {
+      background: var(--control-bgColor-active);
+      color: var(--fgColor-default);
+    }
   }
 
   &.btn-danger {
@@ -67,6 +76,12 @@
 
     &:hover:not(:disabled) {
       background: var(--button-danger-bgColor-hover);
+      border-color: var(--borderColor-danger-emphasis);
+      color: var(--fgColor-onEmphasis);
+    }
+
+    &:active:not(:disabled) {
+      background: var(--button-danger-bgColor-active);
       border-color: var(--borderColor-danger-emphasis);
       color: var(--fgColor-onEmphasis);
     }
@@ -296,6 +311,20 @@
       outline: 1px solid var(--fgColor-accent);
     }
   }
+
+  & select {
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      border-color: var(--fgColor-subtle);
+      background: var(--control-bgColor-hover);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
 }
 
 .pill-picker {
@@ -309,6 +338,11 @@
 
     &:hover {
       opacity: 1;
+    }
+
+    &:active {
+      opacity: 0.82;
+      background: oklch(from var(--c) clamp(0.54, l, 0.76) min(c, 0.16) h / 0.28);
     }
 
     &[aria-pressed="true"] {
@@ -365,14 +399,6 @@
 
   &.is-danger {
     border-left-color: var(--borderColor-danger-emphasis);
-  }
-
-  & .confirm-check {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--fgColor-muted);
-    cursor: pointer;
   }
 
   & .confirm-row {

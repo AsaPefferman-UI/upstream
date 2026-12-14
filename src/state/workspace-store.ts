@@ -40,7 +40,6 @@ export type RemoteSwitchStrategy = "pull_from_remote" | "pull_replace_local" | "
 
 export interface SaveConfigOptions {
   strategy?: RemoteSwitchStrategy;
-  closeRemovedIssues?: boolean;
 }
 
 export interface DbStats {
@@ -265,10 +264,7 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
             ({ keptIssueIds } = await rehomeLocalForRemote(db, mediaStore, boot, { sameRepo }));
           }
           if (strategy === "overwrite_remote") {
-            await clearRemoteProjectItems(targetGateway, boot.project.id, {
-              closeIssues: Boolean(opts?.closeRemovedIssues),
-              keepIssueIds: keptIssueIds,
-            });
+            await clearRemoteProjectItems(targetGateway, boot.project.id, { keepIssueIds: keptIssueIds });
           }
         }
 
