@@ -1,0 +1,2593 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Upstream — Cinema ASMR Soundboard</title>
+    <style>
+      :root {
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      }
+
+      :root[data-color-mode="dark"] {
+        color-scheme: dark;
+        --bg-inset: #010409;
+        --bg-default: #0d1117;
+        --bg-muted: #151b23;
+        --fg-default: #f0f6fc;
+        --fg-muted: #9198a1;
+        --fg-accent: #4493f8;
+        --fg-ok: #3fb950;
+        --border-default: #30363d;
+        --border-subtle: #21262d;
+        --btn-bg: #212830;
+        --btn-hover: #2a313c;
+        --pad-active: #1f334d;
+        --pick-bg: rgba(68, 147, 248, 0.14);
+      }
+
+      :root[data-color-mode="light"] {
+        color-scheme: light;
+        --bg-inset: #f6f8fa;
+        --bg-default: #ffffff;
+        --bg-muted: #f6f8fa;
+        --fg-default: #1f2328;
+        --fg-muted: #59636e;
+        --fg-accent: #0969da;
+        --fg-ok: #1a7f37;
+        --border-default: #d1d9e0;
+        --border-subtle: #e5ebf1;
+        --btn-bg: #f6f8fa;
+        --btn-hover: #eaeef2;
+        --pad-active: #ddf4ff;
+        --pick-bg: rgba(9, 105, 218, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-default);
+        color: var(--fg-default);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 20px;
+        background: var(--bg-inset);
+        border-bottom: 1px solid var(--border-default);
+      }
+
+      header h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .sub {
+        font-size: 11px;
+        color: var(--fg-muted);
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .ctl-inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: var(--fg-muted);
+        user-select: none;
+      }
+
+      .ctl-inline input[type="range"] {
+        width: 68px;
+        accent-color: var(--fg-accent);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--btn-bg);
+        color: var(--fg-default);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn-primary {
+        border-color: var(--fg-accent);
+        color: var(--fg-accent);
+      }
+
+      .btn-sm {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+
+      main {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 16px 20px 48px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .sandbox {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-muted);
+      }
+
+      .sandbox-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .sandbox-label {
+        font-size: 11px;
+        font-family: var(--font-mono);
+        color: var(--fg-muted);
+      }
+
+      .sandbox-label strong {
+        color: var(--fg-default);
+      }
+
+      .mini-list {
+        display: inline-flex;
+        gap: 4px;
+        padding: 2px;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-default);
+        outline: none;
+      }
+
+      .mini-list:focus-visible {
+        border-color: var(--fg-accent);
+      }
+
+      .mini-item {
+        padding: 3px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-family: var(--font-mono);
+        color: var(--fg-muted);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .mini-item.is-sel {
+        background: var(--pad-active);
+        color: var(--fg-default);
+      }
+
+      .silent-input {
+        height: 26px;
+        width: 185px;
+        padding: 0 8px;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-default);
+        color: var(--fg-default);
+        font: inherit;
+        font-size: 11px;
+      }
+
+      .sandbox-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .concept {
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-muted);
+        overflow: hidden;
+      }
+
+      .concept.is-active {
+        border-color: var(--fg-accent);
+      }
+
+      .concept-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .concept-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 520px;
+        min-width: 0;
+      }
+
+      .concept-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .num {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--fg-muted);
+      }
+
+      .concept-title h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .tag {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        padding: 1px 6px;
+        border: 1px solid var(--border-default);
+        border-radius: 999px;
+        color: var(--fg-muted);
+      }
+
+      .tag.is-ref {
+        color: var(--fg-accent);
+        border-color: color-mix(in srgb, var(--fg-accent) 45%, var(--border-default));
+      }
+
+      .concept-desc {
+        margin: 0;
+        font-size: 12px;
+        color: var(--fg-muted);
+      }
+
+      .concept-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .bank-status {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-muted);
+      }
+
+      .bank-status.is-ready {
+        color: var(--fg-ok);
+      }
+
+      .pads {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 1px;
+        background: var(--border-subtle);
+      }
+
+      @media (max-width: 860px) {
+        .pads {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      .pad-cell {
+        position: relative;
+        display: flex;
+        background: var(--bg-default);
+      }
+
+      .pad-cell.is-picked {
+        background: var(--pick-bg);
+      }
+
+      .pad-btn {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 10px 30px 10px 12px;
+        border: 0;
+        background: transparent;
+        color: var(--fg-default);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        user-select: none;
+        transition: background 90ms ease;
+      }
+
+      .pad-btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .pad-btn.is-firing {
+        background: var(--pad-active);
+      }
+
+      .pad-cue {
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .pad-note {
+        font-size: 11px;
+        color: var(--fg-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+
+      .pad-src {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--fg-muted);
+        opacity: 0.78;
+      }
+
+      .pick-box {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        accent-color: var(--fg-accent);
+        cursor: pointer;
+      }
+
+      .footnote {
+        font-size: 11px;
+        color: var(--fg-muted);
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 4px 2px;
+      }
+
+      .footnote strong {
+        color: var(--fg-default);
+      }
+
+      .mono {
+        font-family: var(--font-mono);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Upstream — Cinema ASMR Soundboard</h1>
+        <div class="sub">
+          6 reference &amp; AAA sets + <strong>07 Upstream Signature</strong> (your harmonized Cmaj9 family, tighter reverb &amp; clearer presence) · hold
+          <strong>Click</strong> for press + release
+        </div>
+      </div>
+      <div class="controls">
+        <label class="ctl-inline" title="Master output gain">
+          Vol
+          <input id="vol-slider" type="range" min="0" max="100" value="100" />
+          <span id="vol-readout" class="mono">100%</span>
+        </label>
+        <label class="ctl-inline" title="Low-end sub-bass richness shelf">
+          Bass
+          <input id="bass-slider" type="range" min="0" max="150" value="100" />
+          <span id="bass-readout" class="mono">100%</span>
+        </label>
+        <label class="ctl-inline" title="Architectural chamber + cinema hall reverb depth">
+          Reverb
+          <input id="rev-slider" type="range" min="0" max="150" value="100" />
+          <span id="rev-readout" class="mono">100%</span>
+        </label>
+        <label class="ctl-inline" title="Trigger subtle hover cue when pointer glides over interactive items">
+          <input id="hover-toggle" type="checkbox" checked />
+          Hover
+        </label>
+        <button id="copy-btn" class="btn btn-primary" type="button">Copy Chosen (0)</button>
+        <button id="clear-btn" class="btn" type="button" hidden>Clear</button>
+        <button id="theme-btn" class="btn" type="button">Light/Dark</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="sandbox" aria-label="Live interaction sandbox">
+        <div class="sandbox-left">
+          <span class="sandbox-label">Live test: <strong id="active-concept-name">01 · Material Air</strong></span>
+          <div id="mini-list" class="mini-list" tabindex="0" role="listbox" aria-label="Keyboard navigation test (use Up/Down or j/k)">
+            <div class="mini-item is-sel" data-idx="0">#418</div>
+            <div class="mini-item" data-idx="1">#417</div>
+            <div class="mini-item" data-idx="2">#416</div>
+            <div class="mini-item" data-idx="3">#415</div>
+          </div>
+          <label class="ctl-inline">
+            <input id="sb-check" type="checkbox" />
+            Toggle
+          </label>
+          <input class="silent-input" type="text" placeholder="Type here (intentionally silent)" />
+        </div>
+        <div class="sandbox-actions">
+          <button id="sb-modal" class="btn btn-sm" type="button" data-open="0">Open</button>
+          <button id="sb-save" class="btn btn-sm" type="button">Save</button>
+          <button id="sb-sync" class="btn btn-sm" type="button">Sync</button>
+          <button id="sb-err" class="btn btn-sm" type="button">Error</button>
+        </div>
+      </section>
+
+      <div id="concepts"></div>
+
+      <div class="footnote">
+        <div><strong>Intentionally silent (ear-fatigue protection):</strong> typing characters, scrolling, background polling, passive cache hits.</div>
+        <div><strong>Reference bank:</strong> Material Product Sounds (CC-BY 4.0) · <strong>02–07:</strong> 100% local Web Audio cinema &amp; AAA mech DSP</div>
+      </div>
+    </main>
+
+    <script>
+      (() => {
+        // =========================================================================
+        // 1. Core Restrained Sonic Grammar (10 Cues)
+        // =========================================================================
+        const CUES = [
+          { id: "hover", label: "Hover", role: "whisper surface · throttled" },
+          { id: "nav", label: "Key Nav", role: "↑/↓ · j/k · palette step" },
+          { id: "click", label: "Click", role: "hold for press + release", pressRelease: true },
+          { id: "toggle_on", label: "Toggle On", role: "check · filter · enable" },
+          { id: "toggle_off", label: "Toggle Off", role: "uncheck · mute · clear" },
+          { id: "open", label: "Open", role: "omnibox · dialog · popover" },
+          { id: "close", label: "Close", role: "dismiss · cancel · escape" },
+          { id: "save", label: "Save / Post", role: "commit edit · comment · copy" },
+          { id: "sync", label: "Sync Done", role: "remote caught up · resolve" },
+          { id: "error", label: "Error", role: "conflict · blocked · failed" },
+        ];
+
+        // =========================================================================
+        // 2. Cinema Mastering Audio Bus (Sub-Bass Shelf + Dual Stereo Reverbs + Tube Warmth)
+        // =========================================================================
+        let ctx = null;
+        let masterGain = null;
+        let dryBus = null;
+        let chamberSend = null;
+        let hallSend = null;
+        let reverbMaster = null;
+        let bassShelf = null;
+        let satCurveWarm = null;
+        let satCurveSub = null;
+        let pinkBuf = null;
+        let brownBuf = null;
+
+        let masterVolume = 1.0;
+        let bassLevel = 1.0; // 0..1.5
+        let reverbLevel = 1.0; // 0..1.5
+        let hoverEnabled = true;
+        let lastHoverAt = 0;
+
+        function bassDbFromLevel(lv) {
+          // 0% -> -5dB, 100% -> +4.5dB, 150% -> +8.5dB
+          return -5 + lv * 9.5;
+        }
+
+        function makeSaturationCurve(drive, asym = 0.06) {
+          const n = 2048;
+          const curve = new Float32Array(n);
+          const norm = Math.tanh(drive);
+          for (let i = 0; i < n; i++) {
+            const x = (i * 2) / n - 1;
+            curve[i] = Math.tanh(x * drive + asym * x * x) / norm;
+          }
+          return curve;
+        }
+
+        // Studio Chamber IR (0.62s): early stone/wood reflections + dark low-pass tail
+        function buildChamberIR(audioCtx) {
+          const sr = audioCtx.sampleRate;
+          const len = Math.floor(sr * 0.62);
+          const buf = audioCtx.createBuffer(2, len, sr);
+          const taps = [
+            [0.008, 0.52, 0.25],
+            [0.016, 0.22, 0.48],
+            [0.027, 0.36, 0.18],
+            [0.041, 0.16, 0.32],
+          ];
+          for (let ch = 0; ch < 2; ch++) {
+            const d = buf.getChannelData(ch);
+            for (const [sec, lGain, rGain] of taps) {
+              const idx = Math.floor(sec * sr);
+              if (idx < len) d[idx] += (ch === 0 ? lGain : rGain) * (Math.random() > 0.5 ? 1 : -1);
+            }
+            let lp = 0;
+            for (let i = 0; i < len; i++) {
+              const t = i / len;
+              const env = Math.pow(1 - t, 3.0) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
+              lp += 0.18 * (Math.random() * 2 - 1 - lp);
+              d[i] += lp * env * 1.15;
+            }
+          }
+          return buf;
+        }
+
+        // Hollywood Cinema Hall IR (2.1s): 22ms pre-delay + rich diffused stereo velvet tail
+        function buildHallIR(audioCtx) {
+          const sr = audioCtx.sampleRate;
+          const preSamples = Math.floor(sr * 0.022);
+          const len = Math.floor(sr * 2.1);
+          const buf = audioCtx.createBuffer(2, len, sr);
+          for (let ch = 0; ch < 2; ch++) {
+            const d = buf.getChannelData(ch);
+            let lp1 = 0;
+            let lp2 = 0;
+            for (let i = preSamples; i < len; i++) {
+              const u = (i - preSamples) / (len - preSamples);
+              // Smooth bloom-in over first 45ms after pre-delay, then lush exponential falloff
+              const attack = Math.min(1, (i - preSamples) / (sr * 0.045));
+              const decay = Math.exp(-u * 4.4) * (1 - u);
+              // Darker LP damping as tail ages (authentic large-hall air absorption!)
+              const coeff = 0.22 * (1 - 0.72 * u);
+              const w = Math.random() * 2 - 1;
+              lp1 += coeff * (w - lp1);
+              lp2 += coeff * 0.85 * (lp1 - lp2);
+              d[i] = lp2 * attack * decay * 3.1;
+            }
+          }
+          return buf;
+        }
+
+        function buildNoiseBuffer(audioCtx, durationSec, color) {
+          const len = Math.floor(audioCtx.sampleRate * durationSec);
+          const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+          const out = buf.getChannelData(0);
+          if (color === "pink") {
+            let b0 = 0,
+              b1 = 0,
+              b2 = 0,
+              b3 = 0,
+              b4 = 0,
+              b5 = 0,
+              b6 = 0;
+            for (let i = 0; i < len; i++) {
+              const w = Math.random() * 2 - 1;
+              b0 = 0.99886 * b0 + w * 0.0555179;
+              b1 = 0.99332 * b1 + w * 0.0750759;
+              b2 = 0.969 * b2 + w * 0.153852;
+              b3 = 0.8665 * b3 + w * 0.3104856;
+              b4 = 0.55 * b4 + w * 0.5329522;
+              b5 = -0.7616 * b5 - w * 0.016898;
+              out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+              b6 = w * 0.115926;
+            }
+          } else {
+            let last = 0;
+            for (let i = 0; i < len; i++) {
+              last = (last + 0.035 * (Math.random() * 2 - 1)) / 1.035;
+              out[i] = last * 3.6;
+            }
+          }
+          return buf;
+        }
+
+        function ensureAudio() {
+          if (!ctx) {
+            ctx = new (window.AudioContext || window.webkitAudioContext)();
+            satCurveWarm = makeSaturationCurve(1.45, 0.07);
+            satCurveSub = makeSaturationCurve(2.1, 0.12);
+
+            dryBus = ctx.createGain();
+            dryBus.gain.value = 1;
+
+            chamberSend = ctx.createGain();
+            chamberSend.gain.value = 0.34;
+            const chamberConv = ctx.createConvolver();
+            chamberConv.buffer = buildChamberIR(ctx);
+
+            hallSend = ctx.createGain();
+            hallSend.gain.value = 0.48;
+            const hallConv = ctx.createConvolver();
+            hallConv.buffer = buildHallIR(ctx);
+
+            reverbMaster = ctx.createGain();
+            reverbMaster.gain.value = reverbLevel;
+
+            // Keep reverb low-end clean so hall stays wide & velvety instead of boomy
+            const revHp = ctx.createBiquadFilter();
+            revHp.type = "highpass";
+            revHp.frequency.value = 115;
+
+            chamberSend.connect(chamberConv);
+            hallSend.connect(hallConv);
+            chamberConv.connect(revHp);
+            hallConv.connect(revHp);
+            revHp.connect(reverbMaster);
+
+            // Mastering chain: subsonic HP 28Hz -> warm bass shelf 105Hz -> silk treble rolloff 5.8kHz -> gentle glue comp -> master
+            const subHp = ctx.createBiquadFilter();
+            subHp.type = "highpass";
+            subHp.frequency.value = 28;
+            subHp.Q.value = 0.7;
+
+            bassShelf = ctx.createBiquadFilter();
+            bassShelf.type = "lowshelf";
+            bassShelf.frequency.value = 108;
+            bassShelf.gain.value = bassDbFromLevel(bassLevel);
+
+            const silkShelf = ctx.createBiquadFilter();
+            silkShelf.type = "highshelf";
+            silkShelf.frequency.value = 5800;
+            silkShelf.gain.value = -3.8;
+
+            const glue = ctx.createDynamicsCompressor();
+            glue.threshold.value = -9;
+            glue.knee.value = 14;
+            glue.ratio.value = 3.5;
+            glue.attack.value = 0.004;
+            glue.release.value = 0.16;
+
+            masterGain = ctx.createGain();
+            masterGain.gain.value = masterVolume;
+
+            dryBus.connect(subHp);
+            reverbMaster.connect(subHp);
+            subHp.connect(bassShelf);
+            bassShelf.connect(silkShelf);
+            silkShelf.connect(glue);
+            glue.connect(masterGain);
+            masterGain.connect(ctx.destination);
+
+            pinkBuf = buildNoiseBuffer(ctx, 1.2, "pink");
+            brownBuf = buildNoiseBuffer(ctx, 1.2, "brown");
+          }
+          if (ctx.state === "suspended") ctx.resume();
+          return ctx;
+        }
+
+        const jitter = (amt) => 1 + (Math.random() * 2 - 1) * amt;
+
+        function route(node, { pan = 0, chamber = 0, hall = 0, dry = 1 } = {}) {
+          const c = ensureAudio();
+          let out = node;
+          if (typeof c.createStereoPanner === "function" && Math.abs(pan) > 0.001) {
+            const p = c.createStereoPanner();
+            p.pan.value = Math.max(-1, Math.min(1, pan));
+            node.connect(p);
+            out = p;
+          }
+          if (dry > 0) {
+            if (dry === 1) out.connect(dryBus);
+            else {
+              const dg = c.createGain();
+              dg.gain.value = dry;
+              out.connect(dg);
+              dg.connect(dryBus);
+            }
+          }
+          if (chamber > 0) {
+            const cg = c.createGain();
+            cg.gain.value = chamber;
+            out.connect(cg);
+            cg.connect(chamberSend);
+          }
+          if (hall > 0) {
+            const hg = c.createGain();
+            hg.gain.value = hall;
+            out.connect(hg);
+            hg.connect(hallSend);
+          }
+        }
+
+        // =========================================================================
+        // 3. Hollywood Local DSP Primitives
+        // =========================================================================
+
+        // Weighted Sub-Bass Anchor: pitch-dropping warm saturated sine (audible even on laptop speakers via 2nd harmonic warmth!)
+        function playSub({ fStart = 96, fEnd = 46, dur = 0.085, amp = 0.28, delay = 0, attack = 0.003, sat = true, chamber = 0.12, hall = 0 } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(0.02);
+          const osc = c.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(fStart * pm, t0);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(28, fEnd * pm), t0 + dur * 0.72);
+
+          const g = c.createGain();
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(amp, t0 + attack);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+          let tail = osc;
+          if (sat) {
+            const ws = c.createWaveShaper();
+            ws.curve = satCurveSub;
+            ws.oversample = "2x";
+            const lp = c.createBiquadFilter();
+            lp.type = "lowpass";
+            lp.frequency.value = 340;
+            tail.connect(ws);
+            ws.connect(lp);
+            tail = lp;
+          }
+          tail.connect(g);
+          route(g, { chamber, hall });
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.02);
+        }
+
+        // Filtered Air / Silk Foley Burst (for tactile texture, camera slides, reverse swells)
+        function playAir({
+          color = "pink",
+          type = "bandpass",
+          fStart = 1200,
+          fEnd = null,
+          q = 1.6,
+          amp = 0.12,
+          attack = 0.003,
+          dur = 0.04,
+          delay = 0,
+          pan = 0,
+          chamber = 0.18,
+          hall = 0,
+        } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const src = c.createBufferSource();
+          src.buffer = color === "brown" ? brownBuf : pinkBuf;
+
+          const f = c.createBiquadFilter();
+          f.type = type;
+          f.frequency.setValueAtTime(fStart * jitter(0.05), t0);
+          if (fEnd) f.frequency.exponentialRampToValueAtTime(fEnd * jitter(0.05), t0 + dur);
+          f.Q.value = q;
+
+          const g = c.createGain();
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(amp, t0 + attack);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+          src.connect(f);
+          f.connect(g);
+          route(g, { pan: pan + (Math.random() - 0.5) * 0.1, chamber, hall });
+          src.start(t0, Math.random() * 0.7, dur + 0.02);
+        }
+
+        // Resonant Modal Material (Obsidian, Brass, Slate, Ceramic) with micro-detune & stereo air
+        function playModal({ modes, delay = 0, pitchVar = 0.022, pan = 0, chamber = 0.2, hall = 0 } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(pitchVar);
+          const bus = c.createGain();
+          bus.gain.value = 1;
+          route(bus, { pan: pan + (Math.random() - 0.5) * 0.1, chamber, hall });
+
+          for (const [freq, amp, decay, endFreq] of modes) {
+            const osc = c.createOscillator();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq * pm, t0);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq * pm, t0 + decay);
+            const g = c.createGain();
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.linearRampToValueAtTime(amp, t0 + 0.002);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+            osc.connect(g);
+            g.connect(bus);
+            osc.start(t0);
+            osc.stop(t0 + decay + 0.02);
+          }
+        }
+
+        // Stereo Spatial Glass / Cinema Pad Voice (detuned L/R pair + optional warm sub-octave cushion)
+        function playGlass({
+          freq,
+          amp = 0.14,
+          attack = 0.012,
+          decay = 0.45,
+          delay = 0,
+          detuneCents = 4.5,
+          subOctaveAmp = 0.32,
+          shimmerAmp = 0.14,
+          pan = 0,
+          chamber = 0.18,
+          hall = 0.55,
+          endFreq = null,
+        } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(0.005);
+
+          // Stereo L/R detuned crystal pair
+          [-1, 1].forEach((side) => {
+            const osc = c.createOscillator();
+            osc.type = "sine";
+            const ratio = Math.pow(2, (side * detuneCents) / 1200);
+            osc.frequency.setValueAtTime(freq * pm * ratio, t0);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq * pm * ratio, t0 + decay * 0.85);
+
+            const g = c.createGain();
+            g.gain.setValueAtTime(0.0001, t0);
+            g.gain.linearRampToValueAtTime(amp * 0.65, t0 + attack);
+            g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+
+            osc.connect(g);
+            route(g, { pan: Math.max(-0.85, Math.min(0.85, pan + side * 0.28)), chamber, hall });
+            osc.start(t0);
+            osc.stop(t0 + decay + 0.03);
+          });
+
+          // Warm sub-octave cushion (eliminates thinness!)
+          if (subOctaveAmp > 0 && freq * 0.5 >= 48) {
+            const sub = c.createOscillator();
+            sub.type = "sine";
+            sub.frequency.setValueAtTime(freq * 0.5 * pm, t0);
+            if (endFreq) sub.frequency.exponentialRampToValueAtTime(endFreq * 0.5 * pm, t0 + decay * 0.85);
+            const sg = c.createGain();
+            sg.gain.setValueAtTime(0.0001, t0);
+            sg.gain.linearRampToValueAtTime(amp * subOctaveAmp, t0 + attack * 1.3);
+            sg.gain.exponentialRampToValueAtTime(0.0001, t0 + decay * 0.85);
+            sub.connect(sg);
+            route(sg, { pan: pan * 0.4, chamber: chamber * 0.8, hall: hall * 0.5 });
+            sub.start(t0);
+            sub.stop(t0 + decay + 0.03);
+          }
+
+          // Delicate 2nd harmonic air sheen
+          if (shimmerAmp > 0) {
+            const ov = c.createOscillator();
+            ov.type = "sine";
+            ov.frequency.setValueAtTime(freq * 2.0 * pm, t0);
+            const og = c.createGain();
+            og.gain.setValueAtTime(0.0001, t0);
+            og.gain.linearRampToValueAtTime(amp * shimmerAmp, t0 + attack * 1.4);
+            og.gain.exponentialRampToValueAtTime(0.0001, t0 + decay * 0.55);
+            ov.connect(og);
+            route(og, { pan: -pan * 0.5, chamber, hall: hall * 1.1 });
+            ov.start(t0);
+            ov.stop(t0 + decay * 0.6 + 0.03);
+          }
+        }
+
+        // Moog / Prophet Analog Cinema Synth Voice (24dB/oct resonant LP filter envelope + tape warmth)
+        function playAnalog({
+          freq,
+          endFreq = null,
+          amp = 0.16,
+          attack = 0.01,
+          decay = 0.35,
+          delay = 0,
+          fStart = 1800,
+          fEnd = 240,
+          q = 2.0,
+          sawMix = 0.35,
+          detuneCents = 5.5,
+          pan = 0,
+          chamber = 0.15,
+          hall = 0.55,
+        } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(0.006);
+
+          const mix = c.createGain();
+          mix.gain.value = 1;
+
+          // Dual slightly detuned oscillators (triangle body + warm saw harmonic richness)
+          const specs = [["triangle", 1, -detuneCents], ["triangle", 0.8, detuneCents], ...(sawMix > 0 ? [["sawtooth", sawMix, detuneCents * 0.6]] : [])];
+
+          for (const [type, gain, det] of specs) {
+            const osc = c.createOscillator();
+            osc.type = type;
+            const r = Math.pow(2, det / 1200);
+            osc.frequency.setValueAtTime(freq * pm * r, t0);
+            if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq * pm * r, t0 + decay * 0.8);
+            const og = c.createGain();
+            og.gain.value = gain;
+            osc.connect(og);
+            og.connect(mix);
+            osc.start(t0);
+            osc.stop(t0 + decay + 0.04);
+          }
+
+          // Cascaded 24dB/oct Moog-style resonant lowpass filter
+          const lp1 = c.createBiquadFilter();
+          const lp2 = c.createBiquadFilter();
+          lp1.type = "lowpass";
+          lp2.type = "lowpass";
+          lp1.Q.value = q;
+          lp2.Q.value = Math.max(0.7, q * 0.55);
+          lp1.frequency.setValueAtTime(fStart, t0);
+          lp2.frequency.setValueAtTime(fStart * 1.15, t0);
+          lp1.frequency.exponentialRampToValueAtTime(Math.max(90, fEnd), t0 + decay * 0.82);
+          lp2.frequency.exponentialRampToValueAtTime(Math.max(90, fEnd * 1.1), t0 + decay * 0.82);
+
+          const ws = c.createWaveShaper();
+          ws.curve = satCurveWarm;
+          ws.oversample = "2x";
+
+          const env = c.createGain();
+          env.gain.setValueAtTime(0.0001, t0);
+          env.gain.linearRampToValueAtTime(amp, t0 + attack);
+          env.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+
+          mix.connect(lp1);
+          lp1.connect(lp2);
+          lp2.connect(ws);
+          ws.connect(env);
+          route(env, { pan, chamber, hall });
+        }
+
+        // 2-Op Decaying-Index FM Telemetry / Holographic Chime (crisp metallic/data attack melting into pure warm tail)
+        function playFmPing({
+          carrier,
+          endCarrier = null,
+          modRatio = 2.0,
+          modIndex = 2.2,
+          amp = 0.14,
+          attack = 0.003,
+          decay = 0.14,
+          delay = 0,
+          pan = 0,
+          chamber = 0.24,
+          hall = 0.35,
+          lpFreq = 4600,
+        } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(0.012);
+
+          const car = c.createOscillator();
+          const mod = c.createOscillator();
+          const modGain = c.createGain();
+          car.type = "sine";
+          mod.type = "sine";
+
+          const baseF = carrier * pm;
+          car.frequency.setValueAtTime(baseF, t0);
+          if (endCarrier) car.frequency.exponentialRampToValueAtTime(Math.max(40, endCarrier * pm), t0 + decay * 0.85);
+          mod.frequency.setValueAtTime(baseF * modRatio, t0);
+
+          // Modulation index decays swiftly -> glass/data bite on attack, silky pure harmonic tail!
+          modGain.gain.setValueAtTime(Math.max(1, baseF * modIndex), t0);
+          modGain.gain.exponentialRampToValueAtTime(0.5, t0 + Math.max(0.014, decay * 0.42));
+
+          const lp = c.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = lpFreq;
+
+          const env = c.createGain();
+          env.gain.setValueAtTime(0.0001, t0);
+          env.gain.linearRampToValueAtTime(amp, t0 + attack);
+          env.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+
+          mod.connect(modGain);
+          modGain.connect(car.frequency);
+          car.connect(lp);
+          lp.connect(env);
+          route(env, { pan: pan + (Math.random() - 0.5) * 0.08, chamber, hall });
+
+          car.start(t0);
+          mod.start(t0);
+          car.stop(t0 + decay + 0.02);
+          mod.stop(t0 + decay + 0.02);
+        }
+
+        // Precision Brushless Micro-Servo / Hydraulic Actuator Glide (armored mech panels, latches, retractors)
+        function playServo({ fStart = 180, fEnd = 420, dur = 0.065, amp = 0.12, q = 3.6, delay = 0, pan = 0, chamber = 0.28, hall = 0.18 } = {}) {
+          const c = ensureAudio();
+          const t0 = c.currentTime + delay;
+          const pm = jitter(0.02);
+
+          const mix = c.createGain();
+          mix.gain.value = 1;
+          for (const [type, mult, gVal] of [
+            ["sawtooth", 1, 0.55],
+            ["triangle", 2.01, 0.45],
+          ]) {
+            const osc = c.createOscillator();
+            osc.type = type;
+            osc.frequency.setValueAtTime(fStart * mult * pm, t0);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(45, fEnd * mult * pm), t0 + dur);
+            const og = c.createGain();
+            og.gain.value = gVal;
+            osc.connect(og);
+            og.connect(mix);
+            osc.start(t0);
+            osc.stop(t0 + dur + 0.02);
+          }
+
+          const bp = c.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.Q.value = q;
+          bp.frequency.setValueAtTime(Math.min(2600, fStart * 2.6 * pm), t0);
+          bp.frequency.exponentialRampToValueAtTime(Math.min(3400, Math.max(120, fEnd * 2.8 * pm)), t0 + dur);
+
+          const ws = c.createWaveShaper();
+          ws.curve = satCurveWarm;
+
+          const env = c.createGain();
+          env.gain.setValueAtTime(0.0001, t0);
+          env.gain.linearRampToValueAtTime(amp, t0 + Math.min(0.012, dur * 0.22));
+          env.gain.setValueAtTime(amp * 0.9, t0 + dur * 0.72);
+          env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+          mix.connect(bp);
+          bp.connect(ws);
+          ws.connect(env);
+          route(env, { pan, chamber, hall });
+        }
+
+        // =========================================================================
+        // 4. Material Air Reference Sample Loader (Kept Benchmark)
+        // =========================================================================
+        const MAT_BASE = "https://cdn.jsdelivr.net/gh/nana-4/materia-sound-theme@master/material_product_sounds/";
+        const bufferCache = new Map();
+        const lastTake = new Map();
+
+        function loadBuffer(url) {
+          let p = bufferCache.get(url);
+          if (!p) {
+            const c = ensureAudio();
+            p = fetch(url)
+              .then((r) => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.arrayBuffer();
+              })
+              .then((ab) => c.decodeAudioData(ab))
+              .catch((err) => {
+                bufferCache.delete(url);
+                throw err;
+              });
+            bufferCache.set(url, p);
+          }
+          return p;
+        }
+
+        function pickNext(key, count) {
+          const prev = lastTake.get(key);
+          let idx = Math.floor(Math.random() * count);
+          if (idx === prev && count > 1) idx = (idx + 1) % count;
+          lastTake.set(key, idx);
+          return idx;
+        }
+
+        async function playMaterial(file, { gain = 0.45, rate = 1, chamber = 0.12, hall = 0 } = {}) {
+          const c = ensureAudio();
+          const buf = await loadBuffer(`${MAT_BASE}${file}`);
+          const src = c.createBufferSource();
+          src.buffer = buf;
+          src.playbackRate.value = rate * jitter(0.02);
+          const g = c.createGain();
+          g.gain.value = gain;
+          src.connect(g);
+          route(g, { pan: (Math.random() - 0.5) * 0.08, chamber, hall });
+          src.start();
+        }
+
+        // =========================================================================
+        // 5. Six Concepts: Kept Material Air + 5 Local Hollywood Cinema Engines
+        // =========================================================================
+        const CONCEPTS = [
+          // --- 01: Material Air (Kept Reference Benchmark) ---
+          {
+            id: "material-air",
+            num: "01",
+            name: "Material Air (Kept Reference)",
+            kind: "bank",
+            tag: "kept reference · Google Material Kit",
+            desc: "Your kept benchmark from round one — sculpted rounded UX acoustics via CDN, routed through the same bass & reverb bus for direct A/B comparison.",
+            preloadUrls: [
+              "navigation_hover-tap.ogg",
+              "ui_tap-variant-01.ogg",
+              "ui_tap-variant-02.ogg",
+              "ui_tap-variant-03.ogg",
+              "ui_tap-variant-04.ogg",
+              "navigation_forward-selection-minimal.ogg",
+              "state-change_confirm-up.ogg",
+              "state-change_confirm-down.ogg",
+              "ui_unlock.ogg",
+              "navigation-cancel.ogg",
+              "navigation_selection-complete-celebration.ogg",
+              "hero_simple-celebration-01.ogg",
+              "navigation_unavailable-selection.ogg",
+            ].map((f) => `${MAT_BASE}${f}`),
+            cues: {
+              hover: { note: "Whisper hover tap", src: "navigation_hover-tap", play: () => playMaterial("navigation_hover-tap.ogg", { gain: 0.18 }) },
+              nav: {
+                note: "4-variant organic tap",
+                src: "ui_tap-variant-01..04",
+                play: () => playMaterial(`ui_tap-variant-0${pickNext("mat:tap", 4) + 1}.ogg`, { gain: 0.36, rate: 1.04 }),
+              },
+              click: {
+                note: "Minimal forward select",
+                src: "nav_forward-minimal",
+                play: (phase) =>
+                  phase === "release"
+                    ? playMaterial("ui_tap-variant-02.ogg", { gain: 0.18, rate: 1.18 })
+                    : playMaterial("navigation_forward-selection-minimal.ogg", { gain: 0.5 }),
+              },
+              toggle_on: { note: "Rising confirm", src: "state-change_confirm-up", play: () => playMaterial("state-change_confirm-up.ogg", { gain: 0.46 }) },
+              toggle_off: {
+                note: "Settling confirm",
+                src: "state-change_confirm-down",
+                play: () => playMaterial("state-change_confirm-down.ogg", { gain: 0.42 }),
+              },
+              open: { note: "Soft unlock bloom", src: "ui_unlock", play: () => playMaterial("ui_unlock.ogg", { gain: 0.44, hall: 0.18 }) },
+              close: { note: "Gentle cancel settle", src: "navigation-cancel", play: () => playMaterial("navigation-cancel.ogg", { gain: 0.4 }) },
+              save: {
+                note: "Selection complete",
+                src: "nav_selection-complete",
+                play: () => playMaterial("navigation_selection-complete-celebration.ogg", { gain: 0.42, hall: 0.2 }),
+              },
+              sync: {
+                note: "Simple warm resolve",
+                src: "hero_simple-celebration-01",
+                play: () => playMaterial("hero_simple-celebration-01.ogg", { gain: 0.34, hall: 0.25 }),
+              },
+              error: {
+                note: "Soft unavailable nudge",
+                src: "nav_unavailable",
+                play: () => playMaterial("navigation_unavailable-selection.ogg", { gain: 0.46 }),
+              },
+            },
+          },
+
+          // --- 02: Obsidian & Sub (Blade Runner 2049 / Luxury EV Cockpit / Dark Cinema Weight) ---
+          {
+            id: "obsidian-sub",
+            num: "02",
+            name: "Obsidian & Sub",
+            kind: "local",
+            tag: "local DSP · dark cinema / sub-bass weight",
+            desc: "Weighted matte obsidian hardware meets deep hydraulic sub-bass (46–96 Hz) and dark architectural reverb. Zero piercing highs — feels like a flagship film console.",
+            cues: {
+              hover: {
+                note: "Low velvet air pulse",
+                src: "sub-air 280Hz · 22ms",
+                play: () => {
+                  playAir({ color: "brown", type: "lowpass", fStart: 420, amp: 0.085, dur: 0.024, attack: 0.005, chamber: 0.1 });
+                  playAir({ color: "pink", type: "bandpass", fStart: 1050, q: 2.0, amp: 0.032, dur: 0.016, chamber: 0.08 });
+                },
+              },
+              nav: {
+                note: "Damped obsidian sub-tick",
+                src: "110→66Hz + matte body",
+                play: () => {
+                  playSub({ fStart: 112, fEnd: 66, dur: 0.034, amp: 0.18, chamber: 0.12 });
+                  playModal({
+                    modes: [
+                      [580, 0.075, 0.018],
+                      [1340, 0.028, 0.01],
+                    ],
+                    chamber: 0.14,
+                  });
+                },
+              },
+              click: {
+                note: "Hydraulic press + velvet lift",
+                src: "92→46Hz sub + chamber",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 94, fEnd: 46, dur: 0.088, amp: 0.34, chamber: 0.22, hall: 0.1 });
+                    playModal({
+                      modes: [
+                        [390, 0.11, 0.028, 310],
+                        [1120, 0.045, 0.012],
+                      ],
+                      chamber: 0.24,
+                    });
+                    playAir({ fStart: 920, q: 1.4, amp: 0.075, dur: 0.014, chamber: 0.16 });
+                  };
+                  const up = (delay = 0) => {
+                    playSub({ fStart: 145, fEnd: 92, dur: 0.036, amp: 0.12, delay, chamber: 0.16 });
+                    playModal({ delay, modes: [[760, 0.055, 0.016]], chamber: 0.18 });
+                  };
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.058);
+                },
+              },
+              toggle_on: {
+                note: "Magnetic detent + D3→A3 swell",
+                src: "sub lock + warm 5th",
+                play: () => {
+                  playSub({ fStart: 105, fEnd: 58, dur: 0.065, amp: 0.24, chamber: 0.18 });
+                  playAnalog({ freq: 146.83, endFreq: 220.0, amp: 0.14, attack: 0.008, decay: 0.24, fStart: 980, fEnd: 320, q: 1.5, sawMix: 0.15, hall: 0.42 });
+                },
+              },
+              toggle_off: {
+                note: "Magnetic release G3→C3",
+                src: "soft drop + dark LP",
+                play: () => {
+                  playSub({ fStart: 88, fEnd: 48, dur: 0.072, amp: 0.22, chamber: 0.16 });
+                  playAnalog({ freq: 196.0, endFreq: 130.81, amp: 0.12, attack: 0.006, decay: 0.2, fStart: 680, fEnd: 210, q: 1.2, sawMix: 0.1, hall: 0.3 });
+                },
+              },
+              open: {
+                note: "Reverse-air lock into dark pad",
+                src: "breath → D3·A3·F#4 hall",
+                play: () => {
+                  playAir({ color: "pink", type: "lowpass", fStart: 220, fEnd: 1180, amp: 0.08, attack: 0.045, dur: 0.085, hall: 0.4 });
+                  playSub({ fStart: 78, fEnd: 46, dur: 0.14, amp: 0.26, delay: 0.032, hall: 0.2 });
+                  playGlass({ freq: 293.66, amp: 0.1, attack: 0.03, decay: 0.55, delay: 0.03, subOctaveAmp: 0.45, shimmerAmp: 0.08, hall: 0.65 });
+                  playGlass({ freq: 440.0, amp: 0.075, attack: 0.04, decay: 0.6, delay: 0.045, subOctaveAmp: 0.2, shimmerAmp: 0.05, pan: 0.15, hall: 0.7 });
+                },
+              },
+              close: {
+                note: "Velvet air seal + deep rest",
+                src: "sweep down + 76→42Hz",
+                play: () => {
+                  playAir({ color: "pink", type: "lowpass", fStart: 950, fEnd: 180, amp: 0.075, attack: 0.008, dur: 0.09, chamber: 0.2, hall: 0.35 });
+                  playSub({ fStart: 82, fEnd: 42, dur: 0.13, amp: 0.26, delay: 0.015, chamber: 0.2, hall: 0.25 });
+                },
+              },
+              save: {
+                note: "Luxury chest-thump + stereo 5th",
+                src: "sub + D3·A3·D4 1.4s hall",
+                play: () => {
+                  playSub({ fStart: 92, fEnd: 44, dur: 0.15, amp: 0.36, chamber: 0.2, hall: 0.22 });
+                  playModal({ modes: [[520, 0.08, 0.02]], chamber: 0.2 });
+                  playAnalog({
+                    freq: 146.83,
+                    amp: 0.13,
+                    attack: 0.012,
+                    decay: 0.52,
+                    fStart: 1200,
+                    fEnd: 260,
+                    q: 1.4,
+                    sawMix: 0.2,
+                    delay: 0.015,
+                    pan: -0.15,
+                    hall: 0.65,
+                  });
+                  playGlass({ freq: 440.0, amp: 0.11, attack: 0.018, decay: 0.65, delay: 0.045, subOctaveAmp: 0.4, shimmerAmp: 0.1, pan: 0.15, hall: 0.78 });
+                },
+              },
+              sync: {
+                note: "Hushed Blade Runner resolve",
+                src: "D2 sub + D3·A3·E4·F#4",
+                play: () => {
+                  playSub({ fStart: 73.42, fEnd: 73.42, dur: 0.55, amp: 0.24, attack: 0.045, hall: 0.35 });
+                  playGlass({ freq: 293.66, amp: 0.1, attack: 0.035, decay: 0.85, delay: 0, subOctaveAmp: 0.4, pan: -0.22, hall: 0.82 });
+                  playGlass({ freq: 440.0, amp: 0.095, attack: 0.04, decay: 0.95, delay: 0.085, subOctaveAmp: 0.25, pan: 0.05, hall: 0.88 });
+                  playGlass({ freq: 659.25, amp: 0.08, attack: 0.05, decay: 1.1, delay: 0.17, subOctaveAmp: 0.15, shimmerAmp: 0.12, pan: 0.24, hall: 0.95 });
+                  playGlass({ freq: 739.99, amp: 0.065, attack: 0.06, decay: 1.2, delay: 0.26, subOctaveAmp: 0, shimmerAmp: 0.08, pan: -0.08, hall: 1.0 });
+                },
+              },
+              error: {
+                note: "Deep bulkhead double-pulse",
+                src: "108→74 · 94→64Hz muted",
+                play: () => {
+                  playSub({ fStart: 108, fEnd: 72, dur: 0.095, amp: 0.32, chamber: 0.25, hall: 0.18 });
+                  playAnalog({ freq: 146.83, endFreq: 130.81, amp: 0.12, attack: 0.005, decay: 0.1, fStart: 520, fEnd: 180, q: 1.8, sawMix: 0.2, hall: 0.25 });
+                  playSub({ fStart: 94, fEnd: 62, dur: 0.125, amp: 0.3, delay: 0.115, chamber: 0.25, hall: 0.22 });
+                  playAnalog({
+                    freq: 130.81,
+                    endFreq: 110.0,
+                    amp: 0.11,
+                    attack: 0.005,
+                    decay: 0.14,
+                    delay: 0.115,
+                    fStart: 440,
+                    fEnd: 150,
+                    q: 1.8,
+                    sawMix: 0.2,
+                    hall: 0.3,
+                  });
+                },
+              },
+            },
+          },
+
+          // --- 03: Spatial Glass (Apple Vision Pro / PlayStation 5 Home — Crystal + Warm Sub) ---
+          {
+            id: "spatial-glass",
+            num: "03",
+            name: "Spatial Glass",
+            kind: "local",
+            tag: "local DSP · Vision Pro / PS5 spatial",
+            desc: "Floating stereo-detuned crystal harmonics anchored by a warm sub-octave cushion and luminous 2s hall shimmer. Effortlessly serene and modern.",
+            cues: {
+              hover: {
+                note: "Frosted glass whisper halo",
+                src: "523Hz whisper + silk air",
+                play: () => {
+                  playAir({ fStart: 1550, q: 2.2, amp: 0.04, dur: 0.02, chamber: 0.18, hall: 0.12 });
+                  playGlass({ freq: 523.25, amp: 0.035, attack: 0.006, decay: 0.055, subOctaveAmp: 0.2, shimmerAmp: 0.05, chamber: 0.15, hall: 0.2 });
+                },
+              },
+              nav: {
+                note: "Liquid crystal bead step",
+                src: "587Hz + 293Hz cushion",
+                play: () => {
+                  playSub({ fStart: 146, fEnd: 92, dur: 0.032, amp: 0.13, sat: false, chamber: 0.15 });
+                  playGlass({
+                    freq: 587.33,
+                    amp: 0.085,
+                    attack: 0.004,
+                    decay: 0.068,
+                    detuneCents: 3.5,
+                    subOctaveAmp: 0.38,
+                    shimmerAmp: 0.08,
+                    chamber: 0.22,
+                    hall: 0.18,
+                  });
+                },
+              },
+              click: {
+                note: "Crystal-on-velvet press + lift",
+                src: "125→66Hz + C5 stereo",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 124, fEnd: 62, dur: 0.075, amp: 0.24, chamber: 0.22, hall: 0.15 });
+                    playGlass({
+                      freq: 523.25,
+                      amp: 0.13,
+                      attack: 0.004,
+                      decay: 0.13,
+                      detuneCents: 4,
+                      subOctaveAmp: 0.42,
+                      shimmerAmp: 0.12,
+                      chamber: 0.28,
+                      hall: 0.32,
+                    });
+                    playAir({ fStart: 1900, q: 2.0, amp: 0.05, dur: 0.01, chamber: 0.2 });
+                  };
+                  const up = (delay = 0) =>
+                    playGlass({
+                      freq: 783.99,
+                      amp: 0.065,
+                      attack: 0.004,
+                      decay: 0.075,
+                      delay,
+                      detuneCents: 3,
+                      subOctaveAmp: 0.15,
+                      shimmerAmp: 0.1,
+                      chamber: 0.2,
+                      hall: 0.25,
+                    });
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.055);
+                },
+              },
+              toggle_on: {
+                note: "Luminous rising crystal 5th",
+                src: "C5 → G5 + C3 bed",
+                play: () => {
+                  playSub({ fStart: 130.8, fEnd: 65.4, dur: 0.085, amp: 0.2, chamber: 0.2, hall: 0.15 });
+                  playGlass({ freq: 523.25, amp: 0.1, attack: 0.005, decay: 0.18, subOctaveAmp: 0.35, hall: 0.45 });
+                  playGlass({ freq: 783.99, amp: 0.11, attack: 0.008, decay: 0.34, delay: 0.048, subOctaveAmp: 0.22, shimmerAmp: 0.16, hall: 0.68 });
+                },
+              },
+              toggle_off: {
+                note: "Settling frosted glass 4th",
+                src: "G5 → D5 soft cushion",
+                play: () => {
+                  playSub({ fStart: 98, fEnd: 58, dur: 0.075, amp: 0.18, chamber: 0.18 });
+                  playGlass({ freq: 783.99, amp: 0.085, attack: 0.005, decay: 0.14, subOctaveAmp: 0.25, shimmerAmp: 0.06, hall: 0.35 });
+                  playGlass({ freq: 587.33, amp: 0.095, attack: 0.008, decay: 0.26, delay: 0.048, subOctaveAmp: 0.35, shimmerAmp: 0.05, hall: 0.45 });
+                },
+              },
+              open: {
+                note: "Spatial glass aperture bloom",
+                src: "air inhale + C4·G4·D5",
+                play: () => {
+                  playAir({ fStart: 480, fEnd: 1750, q: 1.5, amp: 0.06, attack: 0.032, dur: 0.085, hall: 0.55 });
+                  playSub({ fStart: 98, fEnd: 65.4, dur: 0.16, amp: 0.2, delay: 0.015, hall: 0.3 });
+                  playGlass({ freq: 261.63, amp: 0.1, attack: 0.025, decay: 0.65, delay: 0.015, subOctaveAmp: 0.4, pan: -0.2, hall: 0.72 });
+                  playGlass({ freq: 392.0, amp: 0.095, attack: 0.032, decay: 0.72, delay: 0.045, subOctaveAmp: 0.2, pan: 0.1, hall: 0.78 });
+                  playGlass({ freq: 587.33, amp: 0.08, attack: 0.04, decay: 0.85, delay: 0.08, subOctaveAmp: 0, shimmerAmp: 0.16, pan: 0.25, hall: 0.88 });
+                },
+              },
+              close: {
+                note: "Folding glass veil downward",
+                src: "G4 → C4 glide + sub",
+                play: () => {
+                  playSub({ fStart: 92, fEnd: 52, dur: 0.11, amp: 0.2, hall: 0.25 });
+                  playGlass({ freq: 523.25, endFreq: 392.0, amp: 0.1, attack: 0.008, decay: 0.28, subOctaveAmp: 0.38, shimmerAmp: 0.06, hall: 0.52 });
+                  playAir({ fStart: 1200, fEnd: 380, q: 1.6, amp: 0.05, attack: 0.008, dur: 0.075, hall: 0.35 });
+                },
+              },
+              save: {
+                note: "Sculptural crystal seal",
+                src: "sub + C4·G4·B4 stereo",
+                play: () => {
+                  playSub({ fStart: 104, fEnd: 55, dur: 0.13, amp: 0.28, chamber: 0.22, hall: 0.25 });
+                  playGlass({ freq: 523.25, amp: 0.12, attack: 0.006, decay: 0.55, subOctaveAmp: 0.42, pan: -0.15, hall: 0.75 });
+                  playGlass({ freq: 783.99, amp: 0.11, attack: 0.014, decay: 0.72, delay: 0.05, subOctaveAmp: 0.2, shimmerAmp: 0.16, pan: 0.18, hall: 0.85 });
+                  playGlass({ freq: 987.77, amp: 0.075, attack: 0.022, decay: 0.85, delay: 0.095, subOctaveAmp: 0, shimmerAmp: 0.14, pan: 0, hall: 0.92 });
+                },
+              },
+              sync: {
+                note: "PS5-inspired serene halo",
+                src: "C3 bass + G4·B4·D5·G5",
+                play: () => {
+                  playSub({ fStart: 65.41, fEnd: 65.41, dur: 0.65, amp: 0.22, attack: 0.05, hall: 0.45 });
+                  playGlass({ freq: 392.0, amp: 0.09, attack: 0.035, decay: 0.9, delay: 0, subOctaveAmp: 0.35, pan: -0.28, hall: 0.88 });
+                  playGlass({ freq: 493.88, amp: 0.085, attack: 0.04, decay: 0.98, delay: 0.08, subOctaveAmp: 0.2, pan: -0.06, hall: 0.92 });
+                  playGlass({ freq: 587.33, amp: 0.085, attack: 0.045, decay: 1.05, delay: 0.16, subOctaveAmp: 0.15, pan: 0.14, hall: 0.96 });
+                  playGlass({ freq: 783.99, amp: 0.08, attack: 0.055, decay: 1.3, delay: 0.25, subOctaveAmp: 0, shimmerAmp: 0.18, pan: 0.3, hall: 1.05 });
+                },
+              },
+              error: {
+                note: "Muted frosted glass descent",
+                src: "Eb4 → D4 + 92Hz thud",
+                play: () => {
+                  playSub({ fStart: 96, fEnd: 58, dur: 0.095, amp: 0.26, chamber: 0.22, hall: 0.18 });
+                  playGlass({ freq: 311.13, amp: 0.1, attack: 0.005, decay: 0.16, subOctaveAmp: 0.35, shimmerAmp: 0.04, hall: 0.35 });
+                  playSub({ fStart: 86, fEnd: 52, dur: 0.12, amp: 0.24, delay: 0.11, chamber: 0.22, hall: 0.22 });
+                  playGlass({ freq: 293.66, amp: 0.095, attack: 0.005, decay: 0.24, delay: 0.11, subOctaveAmp: 0.4, shimmerAmp: 0.03, hall: 0.42 });
+                },
+              },
+            },
+          },
+
+          // --- 04: Leica & Brass (Close-Mic'd Cinema Mechanical Foley + Concert Bronze) ---
+          {
+            id: "leica-brass",
+            num: "04",
+            name: "Leica & Brass",
+            kind: "local",
+            tag: "local DSP · luxury camera / brass foley",
+            desc: "Close-mic'd cinema foley of oiled brass lenses, twin-curtain Leica shutters, and warm concert bronze chimes inside a live wood-and-stone room.",
+            cues: {
+              hover: {
+                note: "Oiled aperture-ring micro-detent",
+                src: "brass click 1.8k + 240Hz",
+                play: () => {
+                  playModal({
+                    modes: [
+                      [240, 0.055, 0.016],
+                      [1780, 0.032, 0.007],
+                    ],
+                    chamber: 0.16,
+                  });
+                  playAir({ fStart: 2200, q: 3.0, amp: 0.035, dur: 0.006, chamber: 0.14 });
+                },
+              },
+              nav: {
+                note: "Swiss escapement detent",
+                src: "145Hz body + 1.55k/2.9k",
+                play: () => {
+                  playSub({ fStart: 145, fEnd: 88, dur: 0.028, amp: 0.16, chamber: 0.18 });
+                  playModal({
+                    modes: [
+                      [1520, 0.07, 0.011],
+                      [2880, 0.032, 0.007],
+                    ],
+                    chamber: 0.22,
+                  });
+                  playAir({ fStart: 2500, q: 2.6, amp: 0.055, dur: 0.006, chamber: 0.18 });
+                },
+              },
+              click: {
+                note: "Twin-leaf Leica actuation + return",
+                src: "brass body + 9ms double leaf",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 118, fEnd: 56, dur: 0.072, amp: 0.3, chamber: 0.28, hall: 0.1 });
+                    playModal({
+                      modes: [
+                        [620, 0.09, 0.016],
+                        [1850, 0.08, 0.011],
+                        [3400, 0.03, 0.007],
+                      ],
+                      chamber: 0.3,
+                    });
+                    playAir({ fStart: 2400, q: 2.0, amp: 0.09, dur: 0.008, chamber: 0.26 });
+                    // Second micro-leaf stop 9ms later (signature precision shutter physics!)
+                    playModal({
+                      delay: 0.009,
+                      modes: [
+                        [340, 0.1, 0.022],
+                        [1340, 0.055, 0.01],
+                      ],
+                      chamber: 0.28,
+                    });
+                  };
+                  const up = (delay = 0) => {
+                    playSub({ fStart: 155, fEnd: 102, dur: 0.028, amp: 0.11, delay, chamber: 0.2 });
+                    playModal({
+                      delay,
+                      modes: [
+                        [1960, 0.055, 0.009],
+                        [3600, 0.02, 0.006],
+                      ],
+                      chamber: 0.22,
+                    });
+                  };
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.056);
+                },
+              },
+              toggle_on: {
+                note: "Oiled brass lever UP + bronze ping",
+                src: "snap + A4 warm bronze",
+                play: () => {
+                  playSub({ fStart: 122, fEnd: 64, dur: 0.06, amp: 0.24, chamber: 0.26 });
+                  playAir({ fStart: 2300, q: 2.2, amp: 0.085, dur: 0.008, chamber: 0.24 });
+                  playGlass({
+                    freq: 440.0,
+                    amp: 0.1,
+                    attack: 0.004,
+                    decay: 0.42,
+                    delay: 0.012,
+                    subOctaveAmp: 0.42,
+                    shimmerAmp: 0.16,
+                    chamber: 0.32,
+                    hall: 0.48,
+                  });
+                },
+              },
+              toggle_off: {
+                note: "Oiled brass lever DOWN + seat",
+                src: "damped clunk + E4 bronze",
+                play: () => {
+                  playSub({ fStart: 98, fEnd: 50, dur: 0.072, amp: 0.26, chamber: 0.26 });
+                  playAir({ fStart: 1700, q: 2.0, amp: 0.07, dur: 0.009, chamber: 0.22 });
+                  playGlass({
+                    freq: 329.63,
+                    amp: 0.09,
+                    attack: 0.004,
+                    decay: 0.3,
+                    delay: 0.012,
+                    subOctaveAmp: 0.45,
+                    shimmerAmp: 0.08,
+                    chamber: 0.28,
+                    hall: 0.36,
+                  });
+                },
+              },
+              open: {
+                note: "Lens-barrel glide + brass stop",
+                src: "oiled friction → lock",
+                play: () => {
+                  playAir({
+                    color: "pink",
+                    type: "bandpass",
+                    fStart: 420,
+                    fEnd: 1620,
+                    q: 2.0,
+                    amp: 0.08,
+                    attack: 0.016,
+                    dur: 0.075,
+                    chamber: 0.32,
+                    hall: 0.25,
+                  });
+                  playSub({ fStart: 112, fEnd: 64, dur: 0.068, amp: 0.22, delay: 0.056, chamber: 0.3, hall: 0.2 });
+                  playModal({
+                    delay: 0.056,
+                    modes: [
+                      [554.37, 0.085, 0.16],
+                      [1660, 0.04, 0.03],
+                    ],
+                    chamber: 0.35,
+                    hall: 0.45,
+                  });
+                },
+              },
+              close: {
+                note: "Precision vault seat closed",
+                src: "retract glide → 92→48Hz",
+                play: () => {
+                  playAir({
+                    color: "pink",
+                    type: "bandpass",
+                    fStart: 1350,
+                    fEnd: 360,
+                    q: 2.0,
+                    amp: 0.075,
+                    attack: 0.008,
+                    dur: 0.068,
+                    chamber: 0.28,
+                    hall: 0.2,
+                  });
+                  playSub({ fStart: 94, fEnd: 46, dur: 0.095, amp: 0.28, delay: 0.048, chamber: 0.32, hall: 0.25 });
+                  playModal({ delay: 0.048, modes: [[277.18, 0.09, 0.09]], chamber: 0.3 });
+                },
+              },
+              save: {
+                note: "Full Leica shutter + bronze ring",
+                src: "24ms curtain + B4 bronze",
+                play: () => {
+                  // Curtain 1
+                  playSub({ fStart: 108, fEnd: 52, dur: 0.08, amp: 0.3, chamber: 0.3 });
+                  playAir({ fStart: 2500, q: 1.9, amp: 0.1, dur: 0.009, chamber: 0.3 });
+                  // Curtain 2 + concert bronze chime
+                  playSub({ fStart: 88, fEnd: 44, dur: 0.15, amp: 0.34, delay: 0.026, chamber: 0.28, hall: 0.28 });
+                  playAir({ fStart: 1900, q: 1.8, amp: 0.08, dur: 0.011, delay: 0.026, chamber: 0.3 });
+                  playGlass({
+                    freq: 493.88,
+                    amp: 0.11,
+                    attack: 0.006,
+                    decay: 0.78,
+                    delay: 0.028,
+                    detuneCents: 3.5,
+                    subOctaveAmp: 0.48,
+                    shimmerAmp: 0.16,
+                    hall: 0.78,
+                  });
+                },
+              },
+              sync: {
+                note: "Concert bronze singing bowl",
+                src: "A2 sub + A3·E4·C#5 hall",
+                play: () => {
+                  playSub({ fStart: 110.0, fEnd: 110.0, dur: 0.65, amp: 0.24, attack: 0.03, chamber: 0.25, hall: 0.55 });
+                  playModal({
+                    modes: [
+                      [220.0, 0.11, 0.95],
+                      [608.0, 0.032, 0.45],
+                    ],
+                    chamber: 0.3,
+                    hall: 0.82,
+                  });
+                  playGlass({ freq: 329.63, amp: 0.1, attack: 0.03, decay: 1.05, delay: 0.075, subOctaveAmp: 0.25, shimmerAmp: 0.14, pan: -0.18, hall: 0.9 });
+                  playGlass({ freq: 554.37, amp: 0.09, attack: 0.04, decay: 1.25, delay: 0.155, subOctaveAmp: 0.15, shimmerAmp: 0.18, pan: 0.2, hall: 0.98 });
+                },
+              },
+              error: {
+                note: "Damped brass lock-out ×2",
+                src: "muted metal-on-felt stop",
+                play: () => {
+                  for (const [d, f] of [
+                    [0, 168],
+                    [0.098, 142],
+                  ]) {
+                    playSub({ fStart: f, fEnd: f * 0.55, dur: 0.075, amp: 0.28, delay: d, chamber: 0.28, hall: 0.15 });
+                    playModal({
+                      delay: d,
+                      modes: [
+                        [f * 4.4, 0.06, 0.022],
+                        [f * 2.1, 0.08, 0.038],
+                      ],
+                      chamber: 0.28,
+                    });
+                    playAir({ fStart: 1200, q: 1.8, amp: 0.065, dur: 0.01, delay: d, chamber: 0.24 });
+                  }
+                },
+              },
+            },
+          },
+
+          // --- 05: NASA-Punk Telemetry (Starfield / Apollo Avionics / Pressurized Cabin Switches) ---
+          {
+            id: "nasa-punk-telemetry",
+            num: "05",
+            name: "NASA-Punk Telemetry",
+            kind: "local",
+            tag: "local DSP · Starfield / Apollo avionics",
+            desc: "Tactile aluminum spacecraft rockers, crisp aerospace relays, pressurized cabin air-locks, and restrained crystal FM telemetry pips inside a tight hull.",
+            cues: {
+              hover: {
+                note: "Avionics hairline micro-tick",
+                src: "2.2k contact + 320Hz chassis",
+                play: () => {
+                  playModal({
+                    modes: [
+                      [320, 0.045, 0.012],
+                      [2180, 0.032, 0.006],
+                    ],
+                    chamber: 0.12,
+                  });
+                  playAir({ fStart: 2600, q: 2.8, amp: 0.03, dur: 0.006, chamber: 0.1 });
+                },
+              },
+              nav: {
+                note: "Starmap relay cursor step",
+                src: "160Hz panel + 1.75k FM pip",
+                play: () => {
+                  playSub({ fStart: 158, fEnd: 88, dur: 0.026, amp: 0.16, chamber: 0.14 });
+                  playFmPing({ carrier: 1480, modRatio: 1.5, modIndex: 0.9, amp: 0.06, decay: 0.024, chamber: 0.18, hall: 0.06, lpFreq: 3400 });
+                  playAir({ fStart: 2400, q: 2.5, amp: 0.045, dur: 0.006, chamber: 0.14 });
+                },
+              },
+              click: {
+                note: "Aluminum rocker press + spring return",
+                src: "118→56Hz + 7ms relay + pip",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 118, fEnd: 56, dur: 0.072, amp: 0.3, chamber: 0.22, hall: 0.08 });
+                    playModal({
+                      modes: [
+                        [540, 0.095, 0.018],
+                        [1920, 0.07, 0.01],
+                      ],
+                      chamber: 0.24,
+                    });
+                    playAir({ fStart: 2400, q: 2.0, amp: 0.095, dur: 0.008, chamber: 0.22 });
+                    // Secondary aerospace relay snap + whisper telemetry lock
+                    playModal({
+                      delay: 0.007,
+                      modes: [
+                        [360, 0.085, 0.02],
+                        [1420, 0.055, 0.011],
+                      ],
+                      chamber: 0.22,
+                    });
+                    playFmPing({ carrier: 880, modRatio: 1.5, modIndex: 0.8, amp: 0.055, decay: 0.045, delay: 0.008, chamber: 0.22, hall: 0.12 });
+                  };
+                  const up = (delay = 0) => {
+                    playSub({ fStart: 162, fEnd: 105, dur: 0.026, amp: 0.11, delay, chamber: 0.16 });
+                    playModal({
+                      delay,
+                      modes: [
+                        [2080, 0.055, 0.009],
+                        [3600, 0.022, 0.006],
+                      ],
+                      chamber: 0.18,
+                    });
+                  };
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.055);
+                },
+              },
+              toggle_on: {
+                note: "Breaker switch ON + telemetry duo",
+                src: "clunk + 660→990Hz FM",
+                play: () => {
+                  playSub({ fStart: 112, fEnd: 58, dur: 0.068, amp: 0.26, chamber: 0.2 });
+                  playAir({ fStart: 2500, q: 2.2, amp: 0.085, dur: 0.008, chamber: 0.22 });
+                  playFmPing({ carrier: 659.25, modRatio: 1.5, modIndex: 1.1, amp: 0.09, decay: 0.075, delay: 0.01, chamber: 0.26, hall: 0.28 });
+                  playFmPing({ carrier: 987.77, modRatio: 1.5, modIndex: 0.9, amp: 0.095, decay: 0.16, delay: 0.046, chamber: 0.28, hall: 0.42 });
+                },
+              },
+              toggle_off: {
+                note: "Breaker switch OFF + settle",
+                src: "seat + 660→440Hz down",
+                play: () => {
+                  playSub({ fStart: 96, fEnd: 48, dur: 0.076, amp: 0.26, chamber: 0.2 });
+                  playAir({ fStart: 1800, q: 2.0, amp: 0.075, dur: 0.009, chamber: 0.18 });
+                  playFmPing({
+                    carrier: 659.25,
+                    endCarrier: 440.0,
+                    modRatio: 1.5,
+                    modIndex: 0.8,
+                    amp: 0.085,
+                    decay: 0.12,
+                    delay: 0.01,
+                    chamber: 0.24,
+                    hall: 0.24,
+                  });
+                },
+              },
+              open: {
+                note: "Chronomark data menu deploy",
+                src: "cabin air + C5·G5 boot",
+                play: () => {
+                  playAir({ fStart: 480, fEnd: 1950, q: 1.9, amp: 0.075, attack: 0.014, dur: 0.058, chamber: 0.26, hall: 0.32 });
+                  playSub({ fStart: 118, fEnd: 62, dur: 0.11, amp: 0.24, delay: 0.02, chamber: 0.24, hall: 0.2 });
+                  playFmPing({ carrier: 523.25, modRatio: 2.0, modIndex: 1.2, amp: 0.09, decay: 0.16, delay: 0.025, pan: -0.14, chamber: 0.28, hall: 0.45 });
+                  playFmPing({ carrier: 783.99, modRatio: 1.5, modIndex: 0.9, amp: 0.095, decay: 0.28, delay: 0.068, pan: 0.14, chamber: 0.3, hall: 0.58 });
+                },
+              },
+              close: {
+                note: "Menu power-down air fold",
+                src: "air tuck + G4→E4 latch",
+                play: () => {
+                  playAir({ fStart: 1650, fEnd: 360, q: 1.9, amp: 0.07, attack: 0.006, dur: 0.058, chamber: 0.22, hall: 0.25 });
+                  playSub({ fStart: 92, fEnd: 46, dur: 0.095, amp: 0.26, delay: 0.028, chamber: 0.24, hall: 0.18 });
+                  playFmPing({
+                    carrier: 523.25,
+                    endCarrier: 329.63,
+                    modRatio: 1.5,
+                    modIndex: 0.7,
+                    amp: 0.08,
+                    decay: 0.14,
+                    delay: 0.01,
+                    chamber: 0.22,
+                    hall: 0.3,
+                  });
+                },
+              },
+              save: {
+                note: "Outpost telemetry lock-in",
+                src: "panel bolt + 3-pip D5",
+                play: () => {
+                  playSub({ fStart: 98, fEnd: 46, dur: 0.14, amp: 0.34, chamber: 0.24, hall: 0.22 });
+                  playAir({ fStart: 2200, q: 2.0, amp: 0.085, dur: 0.009, chamber: 0.24 });
+                  playFmPing({ carrier: 587.33, modRatio: 1.5, modIndex: 1.2, amp: 0.09, decay: 0.14, delay: 0.015, pan: -0.16, chamber: 0.28, hall: 0.42 });
+                  playFmPing({ carrier: 880.0, modRatio: 1.5, modIndex: 1.0, amp: 0.095, decay: 0.22, delay: 0.055, pan: 0, chamber: 0.3, hall: 0.56 });
+                  playFmPing({ carrier: 1174.66, modRatio: 2.0, modIndex: 0.7, amp: 0.085, decay: 0.42, delay: 0.098, pan: 0.16, chamber: 0.32, hall: 0.74 });
+                },
+              },
+              sync: {
+                note: "Grav-link telemetry complete",
+                src: "D2 cabin sub + D4·A4·D5·E5",
+                play: () => {
+                  playSub({ fStart: 73.42, fEnd: 73.42, dur: 0.65, amp: 0.24, attack: 0.05, hall: 0.42 });
+                  playFmPing({ carrier: 293.66, modRatio: 2.0, modIndex: 1.1, amp: 0.095, decay: 0.65, delay: 0, pan: -0.22, chamber: 0.26, hall: 0.78 });
+                  playFmPing({ carrier: 440.0, modRatio: 1.5, modIndex: 0.9, amp: 0.095, decay: 0.78, delay: 0.075, pan: -0.04, chamber: 0.28, hall: 0.86 });
+                  playFmPing({ carrier: 587.33, modRatio: 1.5, modIndex: 0.8, amp: 0.09, decay: 0.9, delay: 0.155, pan: 0.14, chamber: 0.3, hall: 0.94 });
+                  playGlass({ freq: 659.25, amp: 0.07, attack: 0.04, decay: 1.15, delay: 0.23, subOctaveAmp: 0.2, shimmerAmp: 0.12, pan: 0.26, hall: 1.0 });
+                },
+              },
+              error: {
+                note: "Apollo caution tone ×2",
+                src: "330Hz muted + 110Hz thump",
+                play: () => {
+                  for (const d of [0, 0.115]) {
+                    playSub({ fStart: 110, fEnd: 68, dur: 0.085, amp: 0.28, delay: d, chamber: 0.24, hall: 0.18 });
+                    playFmPing({ carrier: 329.63, modRatio: 1.41, modIndex: 0.85, amp: 0.11, decay: 0.09, delay: d, chamber: 0.24, hall: 0.24, lpFreq: 1150 });
+                  }
+                },
+              },
+            },
+          },
+
+          // --- 06: Frame Shift Cockpit (Elite Dangerous / Deep-Space Holographic Ship OS) ---
+          {
+            id: "frame-shift-cockpit",
+            num: "06",
+            name: "Frame Shift Cockpit",
+            kind: "local",
+            tag: "local DSP · Elite Dangerous / ship OS",
+            desc: "Holographic glass-canopy telemetry coupled to a resonant 500-ton ship hull: deep reactor sub-bass, sleek FM lock-ons, and expansive cockpit reverb.",
+            cues: {
+              hover: {
+                note: "HUD reticle shimmer brush",
+                src: "1.8→2.4k air + 260Hz hull",
+                play: () => {
+                  playAir({ fStart: 1750, fEnd: 2350, q: 2.6, amp: 0.036, dur: 0.02, chamber: 0.22, hall: 0.16 });
+                  playSub({ fStart: 165, fEnd: 110, dur: 0.022, amp: 0.075, sat: false, chamber: 0.14 });
+                },
+              },
+              nav: {
+                note: "Cockpit panel holographic chirp",
+                src: "740→880Hz FM + hull tap",
+                play: () => {
+                  playSub({ fStart: 128, fEnd: 70, dur: 0.032, amp: 0.18, chamber: 0.18 });
+                  playFmPing({
+                    carrier: 740,
+                    endCarrier: 880,
+                    modRatio: 2.0,
+                    modIndex: 1.3,
+                    amp: 0.075,
+                    decay: 0.034,
+                    chamber: 0.26,
+                    hall: 0.18,
+                    lpFreq: 3800,
+                  });
+                },
+              },
+              click: {
+                note: "Target-lock hull thump + HUD echo",
+                src: "92→48Hz hull + FM glass",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 94, fEnd: 46, dur: 0.092, amp: 0.34, chamber: 0.26, hall: 0.18 });
+                    playFmPing({ carrier: 523.25, modRatio: 3.0, modIndex: 1.5, amp: 0.11, decay: 0.085, chamber: 0.32, hall: 0.3, lpFreq: 3600 });
+                    playAir({ fStart: 1600, q: 1.8, amp: 0.06, dur: 0.012, chamber: 0.24 });
+                  };
+                  const up = (delay = 0) =>
+                    playFmPing({ carrier: 1046.5, modRatio: 1.5, modIndex: 0.6, amp: 0.055, decay: 0.05, delay, chamber: 0.24, hall: 0.28, lpFreq: 3200 });
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.058);
+                },
+              },
+              toggle_on: {
+                note: "Module online turbine + lock",
+                src: "sweep up + A4·E5 + sub",
+                play: () => {
+                  playSub({ fStart: 110, fEnd: 55, dur: 0.11, amp: 0.26, chamber: 0.22, hall: 0.22 });
+                  playServo({ fStart: 185, fEnd: 440, dur: 0.068, amp: 0.075, q: 3.0, chamber: 0.26, hall: 0.28 });
+                  playFmPing({ carrier: 440.0, modRatio: 2.0, modIndex: 1.4, amp: 0.1, decay: 0.22, delay: 0.042, pan: -0.1, chamber: 0.3, hall: 0.55 });
+                  playFmPing({ carrier: 659.25, modRatio: 1.5, modIndex: 0.9, amp: 0.095, decay: 0.34, delay: 0.078, pan: 0.12, chamber: 0.3, hall: 0.65 });
+                },
+              },
+              toggle_off: {
+                note: "Module power-down settle",
+                src: "turbine down + hull drop",
+                play: () => {
+                  playSub({ fStart: 96, fEnd: 46, dur: 0.13, amp: 0.26, chamber: 0.22, hall: 0.24 });
+                  playServo({ fStart: 390, fEnd: 135, dur: 0.088, amp: 0.085, q: 2.8, chamber: 0.26, hall: 0.28 });
+                  playFmPing({ carrier: 440.0, endCarrier: 220.0, modRatio: 1.5, modIndex: 0.8, amp: 0.08, decay: 0.16, chamber: 0.24, hall: 0.34 });
+                },
+              },
+              open: {
+                note: "Hologram panel swing deploy",
+                src: "L→R shimmer + E4·B4 hull",
+                play: () => {
+                  playAir({ fStart: 320, fEnd: 2250, q: 1.7, amp: 0.075, attack: 0.025, dur: 0.095, pan: -0.25, chamber: 0.28, hall: 0.62 });
+                  playSub({ fStart: 76, fEnd: 52, dur: 0.22, amp: 0.26, attack: 0.02, hall: 0.35 });
+                  playFmPing({ carrier: 329.63, modRatio: 2.0, modIndex: 1.4, amp: 0.095, decay: 0.45, delay: 0.02, pan: -0.2, chamber: 0.28, hall: 0.72 });
+                  playGlass({ freq: 493.88, amp: 0.09, attack: 0.03, decay: 0.65, delay: 0.055, subOctaveAmp: 0.3, shimmerAmp: 0.14, pan: 0.24, hall: 0.82 });
+                },
+              },
+              close: {
+                note: "Hologram retract + power tuck",
+                src: "R→L fold + 80→44Hz hull",
+                play: () => {
+                  playAir({ fStart: 1950, fEnd: 290, q: 1.7, amp: 0.07, attack: 0.008, dur: 0.085, pan: 0.2, chamber: 0.26, hall: 0.48 });
+                  playSub({ fStart: 82, fEnd: 44, dur: 0.14, amp: 0.26, delay: 0.02, chamber: 0.24, hall: 0.3 });
+                  playFmPing({ carrier: 329.63, endCarrier: 164.81, modRatio: 1.5, modIndex: 0.8, amp: 0.085, decay: 0.18, chamber: 0.24, hall: 0.42 });
+                },
+              },
+              save: {
+                note: "Nav route locked + hull pulse",
+                src: "twin FM lock + 82→44Hz",
+                play: () => {
+                  playSub({ fStart: 84, fEnd: 44, dur: 0.18, amp: 0.36, chamber: 0.24, hall: 0.32 });
+                  playFmPing({ carrier: 587.33, modRatio: 2.0, modIndex: 1.5, amp: 0.105, decay: 0.18, delay: 0, pan: -0.15, chamber: 0.3, hall: 0.56 });
+                  playFmPing({ carrier: 880.0, modRatio: 2.0, modIndex: 1.2, amp: 0.11, decay: 0.48, delay: 0.048, pan: 0.15, chamber: 0.32, hall: 0.82 });
+                  playGlass({ freq: 440.0, amp: 0.08, attack: 0.025, decay: 0.72, delay: 0.05, subOctaveAmp: 0.4, shimmerAmp: 0.1, hall: 0.85 });
+                },
+              },
+              sync: {
+                note: "Frame Shift drive sync bloom",
+                src: "E2 reactor + E4·B4·F#5·G#5",
+                play: () => {
+                  playSub({ fStart: 82.41, fEnd: 82.41, dur: 0.88, amp: 0.28, attack: 0.09, hall: 0.55 });
+                  playAnalog({ freq: 164.81, amp: 0.1, attack: 0.08, decay: 0.95, fStart: 1200, fEnd: 260, q: 1.5, sawMix: 0.22, pan: -0.2, hall: 0.85 });
+                  playFmPing({ carrier: 329.63, modRatio: 2.0, modIndex: 1.2, amp: 0.09, decay: 0.85, delay: 0.02, pan: -0.26, hall: 0.9 });
+                  playFmPing({ carrier: 493.88, modRatio: 2.0, modIndex: 1.0, amp: 0.09, decay: 0.98, delay: 0.11, pan: 0.04, hall: 0.96 });
+                  playGlass({ freq: 739.99, amp: 0.075, attack: 0.05, decay: 1.25, delay: 0.2, subOctaveAmp: 0.15, shimmerAmp: 0.14, pan: 0.28, hall: 1.05 });
+                  playGlass({ freq: 830.61, amp: 0.065, attack: 0.06, decay: 1.35, delay: 0.29, subOctaveAmp: 0, shimmerAmp: 0.14, pan: -0.1, hall: 1.1 });
+                },
+              },
+              error: {
+                note: "Ship OS warning — blocked ×2",
+                src: "dark FM 220/311 + 88Hz hull",
+                play: () => {
+                  for (const [d, f] of [
+                    [0, 220],
+                    [0.125, 196],
+                  ]) {
+                    playSub({ fStart: 90, fEnd: 52, dur: 0.11, amp: 0.32, delay: d, chamber: 0.28, hall: 0.28 });
+                    playFmPing({ carrier: f, modRatio: 1.414, modIndex: 1.6, amp: 0.11, decay: 0.12, delay: d, chamber: 0.3, hall: 0.32, lpFreq: 860 });
+                  }
+                },
+              },
+            },
+          },
+
+          // --- 07: Upstream Signature (Harmonized Curated Family — Cmaj9 Crystal, Oiled Brass & Velvet Sub) ---
+          {
+            id: "upstream-signature",
+            num: "07",
+            name: "Upstream Signature (Harmonized Mix)",
+            kind: "local",
+            tag: "local DSP · harmonized Cmaj9 family · tighter reverb",
+            desc: "Your 10 picks unified into one coherent Cmaj9 crystal-and-oiled-brass instrument: aligned harmonic roots (C/G/D/E/A/B), shared tactile surface, boosted dry clarity, and tighter reverb.",
+            cues: {
+              hover: {
+                note: "HUD glass-air reticle brush",
+                src: "1.8→2.4k + C3 hull + G5 hint",
+                play: () => {
+                  playAir({ fStart: 1750, fEnd: 2350, q: 2.5, amp: 0.048, dur: 0.02, chamber: 0.14, hall: 0.08 });
+                  playSub({ fStart: 130.81, fEnd: 98.0, dur: 0.022, amp: 0.09, sat: false, chamber: 0.1 });
+                  playGlass({ freq: 783.99, amp: 0.02, attack: 0.004, decay: 0.032, subOctaveAmp: 0, shimmerAmp: 0, chamber: 0.1, hall: 0.08 });
+                },
+              },
+              nav: {
+                note: "Liquid crystal bead step",
+                src: "D5 + D4 cushion · dry & crisp",
+                play: () => {
+                  playSub({ fStart: 146.83, fEnd: 98.0, dur: 0.03, amp: 0.16, sat: false, chamber: 0.1 });
+                  playAir({ fStart: 2050, q: 2.4, amp: 0.026, dur: 0.005, chamber: 0.1 });
+                  playGlass({
+                    freq: 587.33,
+                    amp: 0.11,
+                    attack: 0.003,
+                    decay: 0.062,
+                    detuneCents: 3.5,
+                    subOctaveAmp: 0.36,
+                    shimmerAmp: 0.07,
+                    chamber: 0.14,
+                    hall: 0.1,
+                  });
+                },
+              },
+              click: {
+                note: "Crystal-on-velvet press + lift",
+                src: "C3→C2 sub + C5/G5 + oiled snap",
+                play: (phase) => {
+                  const down = () => {
+                    playSub({ fStart: 130.81, fEnd: 65.41, dur: 0.072, amp: 0.29, chamber: 0.16, hall: 0.08 });
+                    playGlass({
+                      freq: 523.25,
+                      amp: 0.165,
+                      attack: 0.003,
+                      decay: 0.115,
+                      detuneCents: 3.8,
+                      subOctaveAmp: 0.4,
+                      shimmerAmp: 0.11,
+                      chamber: 0.18,
+                      hall: 0.16,
+                    });
+                    playAir({ fStart: 2050, q: 2.1, amp: 0.068, dur: 0.008, chamber: 0.15 });
+                  };
+                  const up = (delay = 0) =>
+                    playGlass({
+                      freq: 783.99,
+                      amp: 0.085,
+                      attack: 0.003,
+                      decay: 0.065,
+                      delay,
+                      detuneCents: 3.0,
+                      subOctaveAmp: 0.15,
+                      shimmerAmp: 0.09,
+                      chamber: 0.14,
+                      hall: 0.12,
+                    });
+                  if (phase === "press") return down();
+                  if (phase === "release") return up(0);
+                  down();
+                  up(0.054);
+                },
+              },
+              toggle_on: {
+                note: "Oiled brass lever UP + A4 crystal",
+                src: "C3→C2 snap + A4 glass-bronze",
+                play: () => {
+                  playSub({ fStart: 130.81, fEnd: 65.41, dur: 0.06, amp: 0.28, chamber: 0.18, hall: 0.06 });
+                  playAir({ fStart: 2250, q: 2.2, amp: 0.095, dur: 0.008, chamber: 0.18 });
+                  playGlass({
+                    freq: 440.0,
+                    amp: 0.135,
+                    attack: 0.004,
+                    decay: 0.34,
+                    delay: 0.011,
+                    detuneCents: 3.8,
+                    subOctaveAmp: 0.4,
+                    shimmerAmp: 0.14,
+                    chamber: 0.2,
+                    hall: 0.26,
+                  });
+                },
+              },
+              toggle_off: {
+                note: "Oiled brass lever DOWN + E4 seat",
+                src: "G2→G1 seat + E4 damped bronze",
+                play: () => {
+                  playSub({ fStart: 98.0, fEnd: 52.0, dur: 0.072, amp: 0.29, chamber: 0.18, hall: 0.05 });
+                  playAir({ fStart: 1700, q: 2.0, amp: 0.08, dur: 0.009, chamber: 0.16 });
+                  playGlass({
+                    freq: 329.63,
+                    amp: 0.12,
+                    attack: 0.004,
+                    decay: 0.25,
+                    delay: 0.011,
+                    detuneCents: 3.5,
+                    subOctaveAmp: 0.42,
+                    shimmerAmp: 0.07,
+                    chamber: 0.18,
+                    hall: 0.18,
+                  });
+                },
+              },
+              open: {
+                note: "Spatial glass aperture bloom",
+                src: "air inhale + C4·G4·D5 · upfront",
+                play: () => {
+                  playAir({ fStart: 480, fEnd: 1750, q: 1.5, amp: 0.075, attack: 0.028, dur: 0.082, chamber: 0.14, hall: 0.28 });
+                  playSub({ fStart: 98.0, fEnd: 65.41, dur: 0.15, amp: 0.24, delay: 0.014, chamber: 0.14, hall: 0.16 });
+                  playGlass({ freq: 261.63, amp: 0.13, attack: 0.02, decay: 0.52, delay: 0.014, subOctaveAmp: 0.4, pan: -0.18, chamber: 0.16, hall: 0.42 });
+                  playGlass({ freq: 392.0, amp: 0.12, attack: 0.026, decay: 0.58, delay: 0.042, subOctaveAmp: 0.2, pan: 0.1, chamber: 0.16, hall: 0.46 });
+                  playGlass({
+                    freq: 587.33,
+                    amp: 0.1,
+                    attack: 0.032,
+                    decay: 0.68,
+                    delay: 0.074,
+                    subOctaveAmp: 0,
+                    shimmerAmp: 0.14,
+                    pan: 0.22,
+                    chamber: 0.16,
+                    hall: 0.52,
+                  });
+                },
+              },
+              close: {
+                note: "Velvet air seal + D4→C4 rest",
+                src: "sweep down + 84→44Hz + glass",
+                play: () => {
+                  playAir({ color: "pink", type: "lowpass", fStart: 980, fEnd: 180, amp: 0.09, attack: 0.007, dur: 0.088, chamber: 0.16, hall: 0.2 });
+                  playSub({ fStart: 84, fEnd: 44, dur: 0.13, amp: 0.3, delay: 0.014, chamber: 0.16, hall: 0.14 });
+                  playGlass({
+                    freq: 293.66,
+                    endFreq: 261.63,
+                    amp: 0.072,
+                    attack: 0.008,
+                    decay: 0.19,
+                    delay: 0.012,
+                    subOctaveAmp: 0.3,
+                    shimmerAmp: 0.03,
+                    chamber: 0.14,
+                    hall: 0.22,
+                  });
+                },
+              },
+              save: {
+                note: "Sculptural crystal seal + detent",
+                src: "sub + oiled click + C5·G5·B5",
+                play: () => {
+                  playSub({ fStart: 108, fEnd: 55, dur: 0.125, amp: 0.32, chamber: 0.18, hall: 0.14 });
+                  playAir({ fStart: 2100, q: 2.1, amp: 0.06, dur: 0.007, chamber: 0.16 });
+                  playGlass({ freq: 523.25, amp: 0.15, attack: 0.005, decay: 0.46, subOctaveAmp: 0.4, pan: -0.14, chamber: 0.18, hall: 0.44 });
+                  playGlass({
+                    freq: 783.99,
+                    amp: 0.135,
+                    attack: 0.012,
+                    decay: 0.58,
+                    delay: 0.048,
+                    subOctaveAmp: 0.2,
+                    shimmerAmp: 0.14,
+                    pan: 0.16,
+                    chamber: 0.18,
+                    hall: 0.5,
+                  });
+                  playGlass({
+                    freq: 987.77,
+                    amp: 0.095,
+                    attack: 0.018,
+                    decay: 0.68,
+                    delay: 0.092,
+                    subOctaveAmp: 0,
+                    shimmerAmp: 0.12,
+                    pan: 0,
+                    chamber: 0.18,
+                    hall: 0.56,
+                  });
+                },
+              },
+              sync: {
+                note: "Serene Cmaj9 halo · focused",
+                src: "C2 bass + G4·B4·D5·G5",
+                play: () => {
+                  playSub({ fStart: 65.41, fEnd: 65.41, dur: 0.62, amp: 0.26, attack: 0.045, chamber: 0.14, hall: 0.26 });
+                  playGlass({ freq: 392.0, amp: 0.115, attack: 0.028, decay: 0.72, delay: 0, subOctaveAmp: 0.34, pan: -0.24, chamber: 0.18, hall: 0.52 });
+                  playGlass({ freq: 493.88, amp: 0.11, attack: 0.032, decay: 0.8, delay: 0.078, subOctaveAmp: 0.2, pan: -0.05, chamber: 0.18, hall: 0.56 });
+                  playGlass({ freq: 587.33, amp: 0.11, attack: 0.036, decay: 0.88, delay: 0.156, subOctaveAmp: 0.14, pan: 0.12, chamber: 0.18, hall: 0.6 });
+                  playGlass({
+                    freq: 783.99,
+                    amp: 0.1,
+                    attack: 0.044,
+                    decay: 1.05,
+                    delay: 0.24,
+                    subOctaveAmp: 0,
+                    shimmerAmp: 0.15,
+                    pan: 0.26,
+                    chamber: 0.18,
+                    hall: 0.66,
+                  });
+                },
+              },
+              error: {
+                note: "Harmonized brass lock-out ×2",
+                src: "Eb3→D3 metal-on-felt + muted glass",
+                play: () => {
+                  for (const [d, f, gf] of [
+                    [0, 155.56, 311.13],
+                    [0.098, 146.83, 293.66],
+                  ]) {
+                    playSub({ fStart: f, fEnd: f * 0.52, dur: 0.075, amp: 0.32, delay: d, chamber: 0.2, hall: 0.1 });
+                    playModal({
+                      delay: d,
+                      modes: [
+                        [f * 4.2, 0.068, 0.022],
+                        [f * 2.0, 0.09, 0.038],
+                      ],
+                      chamber: 0.2,
+                      hall: 0.08,
+                    });
+                    playGlass({ freq: gf, amp: 0.062, attack: 0.004, decay: 0.075, delay: d, subOctaveAmp: 0, shimmerAmp: 0, chamber: 0.16, hall: 0.12 });
+                    playAir({ fStart: 1250, q: 1.8, amp: 0.075, dur: 0.01, delay: d, chamber: 0.18 });
+                  }
+                },
+              },
+            },
+          },
+        ];
+
+        // =========================================================================
+        // 6. State, Triggering, Flow Demo & Clipboard Export
+        // =========================================================================
+        const byId = new Map(CONCEPTS.map((c) => [c.id, c]));
+        let activeConceptId = CONCEPTS[6].id;
+        const chosen = new Map();
+        const loadedBanks = new Set();
+
+        function triggerCue(conceptId, cueId, phase) {
+          const concept = byId.get(conceptId);
+          const def = concept?.cues[cueId];
+          if (!def) return;
+          if (cueId === "hover" && phase === "hover-auto") {
+            if (!hoverEnabled) return;
+            const now = performance.now();
+            if (now - lastHoverAt < 65) return;
+            lastHoverAt = now;
+          }
+          setActiveConcept(conceptId);
+          Promise.resolve(def.play(phase === "hover-auto" ? undefined : phase)).catch(() => {});
+        }
+
+        function setActiveConcept(id) {
+          if (activeConceptId === id) return;
+          activeConceptId = id;
+          const c = byId.get(id);
+          document.getElementById("active-concept-name").textContent = `${c.num} · ${c.name}`;
+          for (const el of document.querySelectorAll(".concept")) {
+            el.classList.toggle("is-active", el.dataset.id === id);
+          }
+        }
+
+        async function preloadBank(concept, statusEl) {
+          if (!concept.preloadUrls || loadedBanks.has(concept.id)) return;
+          statusEl.textContent = "loading…";
+          try {
+            await Promise.all(concept.preloadUrls.map((u) => loadBuffer(u)));
+            loadedBanks.add(concept.id);
+            statusEl.textContent = "ready";
+            statusEl.classList.add("is-ready");
+          } catch {
+            statusEl.textContent = "CDN error";
+          }
+        }
+
+        let flowTimerIds = [];
+        async function playFlow(concept, statusEl) {
+          for (const tid of flowTimerIds) clearTimeout(tid);
+          flowTimerIds = [];
+          setActiveConcept(concept.id);
+          if (concept.preloadUrls && !loadedBanks.has(concept.id)) {
+            await preloadBank(concept, statusEl);
+          }
+          const seq = [
+            [0, "nav"],
+            [230, "nav"],
+            [460, "nav"],
+            [800, "click"],
+            [1280, "open"],
+            [1880, "toggle_on"],
+            [2360, "toggle_off"],
+            [2860, "save"],
+            [3550, "close"],
+            [4050, "sync"],
+          ];
+          for (const [ms, cueId] of seq) {
+            flowTimerIds.push(
+              setTimeout(() => {
+                triggerCue(concept.id, cueId);
+                const btn = document.querySelector(`.pad-btn[data-concept="${concept.id}"][data-cue="${cueId}"]`);
+                if (btn) {
+                  btn.classList.add("is-firing");
+                  setTimeout(() => btn.classList.remove("is-firing"), 160);
+                }
+              }, ms),
+            );
+          }
+        }
+
+        function syncSelectionUi() {
+          const copyBtn = document.getElementById("copy-btn");
+          const clearBtn = document.getElementById("clear-btn");
+          copyBtn.textContent = `Copy Chosen (${chosen.size})`;
+          clearBtn.hidden = chosen.size === 0;
+
+          for (const box of document.querySelectorAll(".pick-box")) {
+            const on = chosen.has(box.dataset.key);
+            box.checked = on;
+            box.closest(".pad-cell")?.classList.toggle("is-picked", on);
+          }
+          for (const c of CONCEPTS) {
+            const allPicked = CUES.every((cue) => chosen.has(`${c.id}:${cue.id}`));
+            const btn = document.querySelector(`.pick-all-btn[data-concept="${c.id}"]`);
+            if (btn) btn.textContent = allPicked ? "Unpick Set" : "Pick Set";
+          }
+        }
+
+        function togglePick(key, entry) {
+          if (chosen.has(key)) chosen.delete(key);
+          else chosen.set(key, entry);
+          syncSelectionUi();
+        }
+
+        function buildCopyText() {
+          const mix = `Mix: Vol ${Math.round(masterVolume * 100)}% · Bass ${Math.round(bassLevel * 100)}% · Reverb ${Math.round(reverbLevel * 100)}%`;
+          if (chosen.size === 0) {
+            const c = byId.get(activeConceptId);
+            return [
+              `Upstream Sound Selection (active concept: ${c.num} ${c.name} — no individual picks)`,
+              mix,
+              ...CUES.map((cue) => `- ${cue.id}: ${c.id}/${cue.id} (${c.cues[cue.id].note} · ${c.cues[cue.id].src})`),
+            ].join("\n");
+          }
+
+          const cueOrder = new Map(CUES.map((c, i) => [c.id, i]));
+          const entries = [...chosen.values()].sort(
+            (a, b) => (cueOrder.get(a.cueId) ?? 99) - (cueOrder.get(b.cueId) ?? 99) || a.conceptId.localeCompare(b.conceptId),
+          );
+          const uniqueConcepts = [...new Set(entries.map((e) => e.conceptName))];
+          const header =
+            uniqueConcepts.length === 1 && entries.length === CUES.length
+              ? `Upstream Sound Selection — Full Concept: ${uniqueConcepts[0]} (${entries.length} cues)`
+              : `Upstream Sound Selection (${entries.length} chosen)`;
+          return [header, mix, ...entries.map((e) => `- ${e.cueId}: ${e.conceptId}/${e.cueId} (${e.note} · ${e.src})`)].join("\n");
+        }
+
+        // =========================================================================
+        // 7. Render Minimal Soundboard DOM
+        // =========================================================================
+        const root = document.getElementById("concepts");
+
+        for (const c of CONCEPTS) {
+          const sec = document.createElement("section");
+          sec.className = "concept" + (c.id === activeConceptId ? " is-active" : "");
+          sec.dataset.id = c.id;
+
+          const head = document.createElement("div");
+          head.className = "concept-head";
+          head.innerHTML = `
+            <div class="concept-meta">
+              <div class="concept-title">
+                <span class="num">${c.num}</span>
+                <h2>${c.name}</h2>
+                <span class="tag ${c.kind === "bank" ? "is-ref" : ""}">${c.tag}</span>
+              </div>
+              <p class="concept-desc">${c.desc}</p>
+            </div>
+            <div class="concept-actions">
+              ${c.kind === "bank" ? `<span class="bank-status" data-status="${c.id}">CDN lazy</span>` : `<span class="bank-status is-ready">local DSP</span>`}
+              <button type="button" class="btn btn-sm flow-btn">Play Flow</button>
+              <button type="button" class="btn btn-sm pick-all-btn" data-concept="${c.id}">Pick Set</button>
+            </div>
+          `;
+          const statusEl = head.querySelector(".bank-status");
+
+          head.querySelector(".flow-btn").addEventListener("click", () => void playFlow(c, statusEl));
+          head.querySelector(".pick-all-btn").addEventListener("click", () => {
+            const allPicked = CUES.every((cue) => chosen.has(`${c.id}:${cue.id}`));
+            for (const cue of CUES) {
+              const key = `${c.id}:${cue.id}`;
+              const def = c.cues[cue.id];
+              if (allPicked) chosen.delete(key);
+              else chosen.set(key, { conceptId: c.id, conceptName: c.name, cueId: cue.id, cueLabel: cue.label, note: def.note, src: def.src });
+            }
+            syncSelectionUi();
+          });
+
+          const pads = document.createElement("div");
+          pads.className = "pads";
+
+          for (const cue of CUES) {
+            const def = c.cues[cue.id];
+            const key = `${c.id}:${cue.id}`;
+            const cell = document.createElement("div");
+            cell.className = "pad-cell";
+            cell.innerHTML = `
+              <button type="button" class="pad-btn" data-concept="${c.id}" data-cue="${cue.id}" title="${cue.role}">
+                <span class="pad-cue">${cue.label}</span>
+                <span class="pad-note">${def.note}</span>
+                <span class="pad-src">${def.src}</span>
+              </button>
+              <input type="checkbox" class="pick-box" data-key="${key}" aria-label="Choose ${c.name} ${cue.label}" title="Include in Copy Chosen" />
+            `;
+
+            const btn = cell.querySelector(".pad-btn");
+            if (cue.pressRelease) {
+              let held = false;
+              btn.addEventListener("pointerdown", (e) => {
+                if (e.button !== 0) return;
+                held = true;
+                btn.classList.add("is-firing");
+                triggerCue(c.id, cue.id, "press");
+                const onUp = () => {
+                  if (!held) return;
+                  held = false;
+                  btn.classList.remove("is-firing");
+                  triggerCue(c.id, cue.id, "release");
+                };
+                window.addEventListener("pointerup", onUp, { once: true });
+                window.addEventListener("pointercancel", onUp, { once: true });
+              });
+              btn.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  triggerCue(c.id, cue.id, "tap");
+                }
+              });
+            } else {
+              btn.addEventListener("pointerdown", (e) => {
+                if (e.button !== 0) return;
+                btn.classList.add("is-firing");
+                setTimeout(() => btn.classList.remove("is-firing"), 150);
+                triggerCue(c.id, cue.id);
+              });
+              btn.addEventListener("keydown", (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  triggerCue(c.id, cue.id);
+                }
+              });
+            }
+
+            if (cue.id === "hover") {
+              btn.addEventListener("pointerenter", () => triggerCue(c.id, "hover", "hover-auto"));
+            }
+
+            cell
+              .querySelector(".pick-box")
+              .addEventListener("change", () =>
+                togglePick(key, { conceptId: c.id, conceptName: c.name, cueId: cue.id, cueLabel: cue.label, note: def.note, src: def.src }),
+              );
+            pads.appendChild(cell);
+          }
+
+          sec.appendChild(head);
+          sec.appendChild(pads);
+          root.appendChild(sec);
+        }
+
+        // =========================================================================
+        // 8. Wire Header & Live Sandbox Controls
+        // =========================================================================
+        const volSlider = document.getElementById("vol-slider");
+        const volReadout = document.getElementById("vol-readout");
+        volSlider.addEventListener("input", () => {
+          masterVolume = Number(volSlider.value) / 100;
+          volReadout.textContent = `${volSlider.value}%`;
+          if (masterGain && ctx) masterGain.gain.setTargetAtTime(masterVolume, ctx.currentTime, 0.015);
+        });
+
+        const bassSlider = document.getElementById("bass-slider");
+        const bassReadout = document.getElementById("bass-readout");
+        bassSlider.addEventListener("input", () => {
+          bassLevel = Number(bassSlider.value) / 100;
+          bassReadout.textContent = `${bassSlider.value}%`;
+          if (bassShelf && ctx) bassShelf.gain.setTargetAtTime(bassDbFromLevel(bassLevel), ctx.currentTime, 0.02);
+        });
+
+        const revSlider = document.getElementById("rev-slider");
+        const revReadout = document.getElementById("rev-readout");
+        revSlider.addEventListener("input", () => {
+          reverbLevel = Number(revSlider.value) / 100;
+          revReadout.textContent = `${revSlider.value}%`;
+          if (reverbMaster && ctx) reverbMaster.gain.setTargetAtTime(reverbLevel, ctx.currentTime, 0.02);
+        });
+
+        document.getElementById("hover-toggle").addEventListener("change", (e) => {
+          hoverEnabled = e.target.checked;
+        });
+
+        document.getElementById("theme-btn").addEventListener("click", () => {
+          const r = document.documentElement;
+          r.dataset.colorMode = r.dataset.colorMode === "dark" ? "light" : "dark";
+        });
+
+        document.getElementById("clear-btn").addEventListener("click", () => {
+          chosen.clear();
+          syncSelectionUi();
+        });
+
+        document.getElementById("copy-btn").addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          const text = buildCopyText();
+          try {
+            await navigator.clipboard.writeText(text);
+            btn.textContent = chosen.size > 0 ? `Copied ${chosen.size}!` : "Copied active set!";
+          } catch {
+            console.log(text);
+            btn.textContent = "Logged to console";
+          }
+          setTimeout(() => syncSelectionUi(), 1200);
+        });
+
+        // Live Sandbox wired to activeConceptId
+        const miniList = document.getElementById("mini-list");
+        const miniItems = [...miniList.querySelectorAll(".mini-item")];
+        let selIdx = 0;
+
+        function selectMini(idx, cue) {
+          selIdx = (idx + miniItems.length) % miniItems.length;
+          miniItems.forEach((el, i) => el.classList.toggle("is-sel", i === selIdx));
+          triggerCue(activeConceptId, cue);
+        }
+
+        miniList.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowRight" || e.key === "j") {
+            e.preventDefault();
+            selectMini(selIdx + 1, "nav");
+          } else if (e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "k") {
+            e.preventDefault();
+            selectMini(selIdx - 1, "nav");
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            triggerCue(activeConceptId, "click", "tap");
+          }
+        });
+
+        miniItems.forEach((el, i) => {
+          el.addEventListener("pointerenter", () => triggerCue(activeConceptId, "hover", "hover-auto"));
+          el.addEventListener("pointerdown", () => {
+            miniList.focus();
+            selIdx = i;
+            miniItems.forEach((n, j) => n.classList.toggle("is-sel", j === selIdx));
+            triggerCue(activeConceptId, "click", "press");
+            window.addEventListener("pointerup", () => triggerCue(activeConceptId, "click", "release"), { once: true });
+          });
+        });
+
+        document.getElementById("sb-check").addEventListener("change", (e) => {
+          triggerCue(activeConceptId, e.target.checked ? "toggle_on" : "toggle_off");
+        });
+
+        const sbModal = document.getElementById("sb-modal");
+        sbModal.addEventListener("pointerenter", () => triggerCue(activeConceptId, "hover", "hover-auto"));
+        sbModal.addEventListener("click", () => {
+          const isOpen = sbModal.dataset.open === "1";
+          sbModal.dataset.open = isOpen ? "0" : "1";
+          sbModal.textContent = isOpen ? "Open" : "Close";
+          triggerCue(activeConceptId, isOpen ? "close" : "open");
+        });
+
+        for (const [id, cue] of [
+          ["sb-save", "save"],
+          ["sb-sync", "sync"],
+          ["sb-err", "error"],
+        ]) {
+          const el = document.getElementById(id);
+          el.addEventListener("pointerenter", () => triggerCue(activeConceptId, "hover", "hover-auto"));
+          el.addEventListener("click", () => triggerCue(activeConceptId, cue));
+        }
+
+        document.getElementById("active-concept-name").textContent = `${byId.get(activeConceptId).num} · ${byId.get(activeConceptId).name}`;
+        syncSelectionUi();
+      })();
+    </script>
+  </body>
+</html>
