@@ -71,14 +71,25 @@ export interface SqlDriver {
 export function createSerializedDb(driver: SqlDriver): DatabasePort {
   const tableChanges$ = new Subject<readonly TableName[]>();
   let writeTail = Promise.resolve();
+  let writeDepth = 0;
 
   function serializeWrite<T>(work: () => Promise<T>): Promise<T> {
+    writeDepth += 1;
     const next = writeTail.then(work, work);
     writeTail = next.then(
-      () => undefined,
-      () => undefined,
+      () => {
+        writeDepth -= 1;
+      },
+      () => {
+        writeDepth -= 1;
+      },
     );
     return next;
+  }
+
+  async function waitForWrites(): Promise<void> {
+    await driver.ensureReady?.();
+    while (writeDepth > 0) await writeTail;
   }
 
   const notifyAll = () => tableChanges$.next([...ALL_TABLES]);
@@ -89,11 +100,10 @@ export function createSerializedDb(driver: SqlDriver): DatabasePort {
     storageBackend$: driver.storageBackend$.asObservable(),
     schemaError$: driver.schemaError$.asObservable(),
 
-    // Reads wait for any active write transaction to commit/rollback (preventing dirty interleaving)
+    // Reads wait until all queued write transactions finish (preventing dirty interleaving)
     // without serializing concurrent reads against each other.
     async query<T = Record<string, unknown>>(sql: string, params?: readonly SqlParam[]): Promise<T[]> {
-      await writeTail;
-      await driver.ensureReady?.();
+      await waitForWrites();
       return driver.rawQuery<T>(sql, params);
     },
 
@@ -137,7 +147,10 @@ export function createSerializedDb(driver: SqlDriver): DatabasePort {
       });
     },
 
-    exportBytes: () => driver.exportBytes(),
+    exportBytes: async () => {
+      await waitForWrites();
+      return driver.exportBytes();
+    },
 
     ...(driver.rawImport
       ? {

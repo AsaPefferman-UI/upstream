@@ -233,4 +233,74 @@ describe("Domain & SQLite Local Layer", () => {
     );
     expect((await getBacklinks(db, { localId: issue.localId, issueNumber: 42 })).incoming).toEqual([]);
   });
+
+  it("serializes reads behind queued second write transactions (no uncommitted-read race)", async () => {
+    db = createNodeSqliteDb();
+    let releaseTx1!: () => void;
+    let releaseTx2!: () => void;
+    const gate1 = new Promise<void>((r) => {
+      releaseTx1 = r;
+    });
+    const gate2 = new Promise<void>((r) => {
+      releaseTx2 = r;
+    });
+
+    const tx1 = db.transaction(["sync_meta"], async (tx) => {
+      await tx.exec("INSERT INTO sync_meta (key, value) VALUES ('a', '1')");
+      await gate1;
+    });
+
+    // Queue read while tx1 is active, then immediately queue tx2 which inserts & rolls back
+    const readDuringQueue = db.query<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'b'");
+    const tx2 = db.transaction(["sync_meta"], async (tx) => {
+      await tx.exec("INSERT INTO sync_meta (key, value) VALUES ('b', 'uncommitted')");
+      await gate2;
+      throw new Error("rollback tx2");
+    });
+
+    releaseTx1();
+    await tx1;
+    // Allow microtasks to settle so tx2 enters BEGIN IMMEDIATE before we release it
+    await new Promise((r) => setTimeout(r, 15));
+    releaseTx2();
+
+    await expect(tx2).rejects.toThrow("rollback tx2");
+    expect(await readDuringQueue).toEqual([]);
+  });
+
+  it("scopes FTS5 update trigger to searchable columns only", async () => {
+    db = createNodeSqliteDb();
+    const item = await createLocalItem(db, makeDraft({ title: "Alpha Searchable", body: "Initial body" }));
+
+    // Metadata-only update should not touch FTS5 shadow tables
+    const beforeDocsize = await db.query<{ total: number }>("SELECT COUNT(*) AS total FROM items_fts_data");
+    await db.execBatch(["items"], [{ sql: "UPDATE items SET comments_fetched_at = '2026-12-14T00:00:00Z' WHERE local_id = ?", params: [item.localId] }]);
+    const afterMetaDocsize = await db.query<{ total: number }>("SELECT COUNT(*) AS total FROM items_fts_data");
+    expect(afterMetaDocsize[0].total).toBe(beforeDocsize[0].total);
+
+    // Searchable column update still updates FTS5 index
+    await db.execBatch(["items"], [{ sql: "UPDATE items SET title = 'Beta Renamed' WHERE local_id = ?", params: [item.localId] }]);
+    expect((await searchItemsFts(db, "Beta", 5)).map((r) => r.localId)).toEqual([item.localId]);
+    expect(await searchItemsFts(db, "Alpha", 5)).toEqual([]);
+  });
+
+  it("never downgrades outbox depends_on_id when coalescing updates", async () => {
+    db = createNodeSqliteDb();
+    const a = await createLocalItem(db, makeDraft({ title: "Item A" }));
+    const b = await createLocalItem(db, makeDraft({ title: "Item B" }));
+    const c = await createLocalItem(db, makeDraft({ title: "Item C", body: `Refs #local:${b.localId}` }));
+
+    const jobsBefore = await getOutboxJobs(db);
+    const jobA = jobsBefore.find((j) => j.entityLocalId === a.localId)!;
+    const jobB = jobsBefore.find((j) => j.entityLocalId === b.localId)!;
+    const jobC = jobsBefore.find((j) => j.entityLocalId === c.localId)!;
+    expect(jobC.dependsOnId).toBe(jobB.id);
+    expect(jobB.id).toBeGreaterThan(jobA.id);
+
+    // Subsequent edit referencing only the earlier jobA must not downgrade depends_on_id from jobB.id to jobA.id
+    await updateLocalItem(db, c.localId, makeDraft({ title: "Item C edited", body: `Refs #local:${a.localId}` }));
+    const jobsAfter = await getOutboxJobs(db);
+    const updatedJobC = jobsAfter.find((j) => j.entityLocalId === c.localId)!;
+    expect(updatedJobC.dependsOnId).toBe(jobB.id);
+  });
 });

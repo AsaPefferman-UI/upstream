@@ -1,5 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { BehaviorSubject, map, type Observable } from "rxjs";
+import { BehaviorSubject, type Observable } from "rxjs";
 import {
   allMergeKeys,
   extractSnapshot,
@@ -151,5 +151,5 @@ export const ConflictPanelComponent = component((props: ConflictPanelProps) => {
     });
   });
 
-  return html`${observe(view$.pipe(map((v) => v)))}`;
+  return html`${observe(view$)}`;
 });

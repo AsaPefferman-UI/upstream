@@ -1,18 +1,26 @@
+import { BaseElement } from "../ui-kit";
 import type { KnowledgeItem } from "../domain/item";
 import type { MediaUrlResolver } from "../media/resolver";
 import type { MarkdownEditorHandle } from "./markdown-editor";
-
-const BaseElement = typeof HTMLElement !== "undefined" ? HTMLElement : (class {} as typeof HTMLElement);
 
 export class UpMarkdownEditorElement extends BaseElement {
   private handle: MarkdownEditorHandle | null = null;
   private mountSeq = 0;
   private _value = "";
   private _placeholder = "Description...";
+  private _mediaResolver: MediaUrlResolver | null = null;
 
   searchItems: (query: string) => Promise<KnowledgeItem[]> = async () => [];
-  mediaResolver: MediaUrlResolver | null = null;
   onAttachImage: (file: File) => Promise<string | null> = async () => null;
+
+  get mediaResolver(): MediaUrlResolver | null {
+    return this._mediaResolver;
+  }
+
+  set mediaResolver(next: MediaUrlResolver | null) {
+    this._mediaResolver = next;
+    if (next && this.isConnected && !this.handle) this.tryMount();
+  }
 
   get value(): string {
     return this._value;
@@ -42,15 +50,19 @@ export class UpMarkdownEditorElement extends BaseElement {
   }
 
   connectedCallback(): void {
+    this.tryMount();
+  }
+
+  private tryMount(): void {
     const seq = ++this.mountSeq;
     void import("./markdown-editor").then(({ mountMarkdownEditor }) => {
-      if (seq !== this.mountSeq || !this.isConnected || !this.mediaResolver) return;
+      if (seq !== this.mountSeq || !this.isConnected || !this._mediaResolver) return;
       this.handle?.destroy();
       this.handle = mountMarkdownEditor(this, {
         initialValue: this._value,
         placeholderText: this._placeholder,
         searchItems: (q) => this.searchItems(q),
-        mediaResolver: this.mediaResolver,
+        mediaResolver: this._mediaResolver,
         onAttachImage: (file) => this.onAttachImage(file),
         onChange: (next) => {
           this._value = next;

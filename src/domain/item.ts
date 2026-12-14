@@ -304,6 +304,8 @@ export function orderProjectFields(
   return primary.length > 0 ? { primary, extra } : { primary: writable, extra: [] };
 }
 
+export const MAX_COMMENT_BODY_LENGTH = 65_536;
+
 export function buildProjectItemUrl(projectUrl: string, fullDatabaseId: string | null, viewNumber?: number): string {
   const base = viewNumber != null ? `${projectUrl.replace(/\/+$/, "")}/views/${viewNumber}` : projectUrl.replace(/\/+$/, "");
   return fullDatabaseId ? `${base}?pane=issue&itemId=${encodeURIComponent(fullDatabaseId)}` : base;

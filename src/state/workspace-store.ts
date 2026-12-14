@@ -79,21 +79,31 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
   registerMediaUrlResolver(mediaResolver);
   const syncEngine = createSyncEngine({ db, mediaStore, getGateway });
 
-  db.lockState$
+  const lockSub = db.lockState$
     .pipe(
       distinctUntilChanged(),
       filter((s) => s === "ready" && !suppressAutoStart),
     )
     .subscribe(() => void syncEngine.start());
 
+  const onOnline = () => void syncEngine.handleReconnect();
+  const onOffline = () => syncEngine.handleOffline();
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") void syncEngine.handleVisibilityVisible();
+  };
+
   if (typeof window !== "undefined") {
-    window.addEventListener("online", () => void syncEngine.handleReconnect());
-    window.addEventListener("offline", () => syncEngine.handleOffline());
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
   }
   if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") void syncEngine.handleVisibilityVisible();
-    });
+    document.addEventListener("visibilitychange", onVisibility);
+  }
+
+  function applyConfig(next: GitHubConfig): void {
+    saveGitHubConfig(next);
+    cachedGateway = null;
+    config$.next(next);
   }
 
   const watch = <T>(tables: readonly TableName[], load: () => Promise<T>): Observable<T> =>
@@ -116,7 +126,7 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
   const projectInfo$ = derive([watch(["sync_meta"], () => getAllSyncMeta(db)), config$], (meta, cfg) => ({
     title: meta.project_title || (cfg.projectNumber > 0 ? `#${cfg.projectNumber}` : ""),
     url: meta.project_url || (cfg.owner && cfg.projectNumber > 0 ? `https://github.com/users/${cfg.owner}/projects/${cfg.projectNumber}` : ""),
-  }));
+  })).pipe(distinctUntilChanged((a, b) => a.title === b.title && a.url === b.url));
 
   const projectUrl$ = slice(projectInfo$, (p) => p.url || "https://github.com");
   const isConfigured$ = slice(config$, isConfigReady);
@@ -141,7 +151,6 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
     schemaError$: db.schemaError$,
     storageBackend$: db.storageBackend$,
     allItems$,
-    itemsById$,
     labels$,
     labelMap$,
     fields$,
@@ -159,7 +168,7 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
           if (item) return of(item);
           return from(getItemByLocalId(db, id).then((found) => (found ? { ...found, outgoingCount: 0, incomingCount: 0 } : null)));
         }),
-        distinctUntilChanged(),
+        distinctUntilChanged(isSameItemSummary),
         shareReplay({ bufferSize: 1, refCount: true }),
       ),
 
@@ -268,15 +277,11 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
           }
         }
 
-        saveGitHubConfig(next);
-        cachedGateway = null;
-        config$.next(next);
+        applyConfig(next);
 
         if (strategy === "pull_replace_local") await resetLocalStorage();
       } else {
-        saveGitHubConfig(next);
-        cachedGateway = null;
-        config$.next(next);
+        applyConfig(next);
       }
 
       if (isConfigReady(next)) await syncEngine.syncNow({ forceFullCold: Boolean(strategy) });
@@ -313,10 +318,7 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
         await db.importBytes(bytes);
         await mediaStore.clear();
         mediaResolver.revokeAll();
-        const next: GitHubConfig = { token: config$.value.token, owner: "", repo: "", projectNumber: 0 };
-        saveGitHubConfig(next);
-        cachedGateway = null;
-        config$.next(next);
+        applyConfig({ token: config$.value.token, owner: "", repo: "", projectNumber: 0 });
       } finally {
         suppressAutoStart = false;
       }
@@ -325,10 +327,7 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
 
     async wipeLocalDatabase() {
       await syncEngine.waitForIdle();
-      const next: GitHubConfig = { token: config$.value.token, owner: "", repo: "", projectNumber: 0 };
-      saveGitHubConfig(next);
-      cachedGateway = null;
-      config$.next(next);
+      applyConfig({ token: config$.value.token, owner: "", repo: "", projectNumber: 0 });
       await resetLocalStorage();
     },
 
@@ -337,5 +336,41 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
       await resetLocalStorage();
       if (isConfigReady(config$.value)) await syncEngine.syncNow({ forceFullCold: true });
     },
+
+    dispose() {
+      lockSub.unsubscribe();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      syncEngine.dispose();
+    },
   };
+}
+
+function isSameItemSummary(a: KnowledgeItemSummary | null, b: KnowledgeItemSummary | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.localId === b.localId &&
+    a.localUpdatedAt === b.localUpdatedAt &&
+    a.remoteUpdatedAt === b.remoteUpdatedAt &&
+    a.syncStatus === b.syncStatus &&
+    a.syncError === b.syncError &&
+    a.commentsCount === b.commentsCount &&
+    a.commentsFetchedAt === b.commentsFetchedAt &&
+    a.isLocked === b.isLocked &&
+    a.outgoingCount === b.outgoingCount &&
+    a.incomingCount === b.incomingCount &&
+    a.issueNumber === b.issueNumber &&
+    a.isArchived === b.isArchived &&
+    a.title === b.title &&
+    a.body === b.body &&
+    a.state === b.state &&
+    a.dirtyFields.length === b.dirtyFields.length &&
+    Boolean(a.conflictRemote) === Boolean(b.conflictRemote)
+  );
 }

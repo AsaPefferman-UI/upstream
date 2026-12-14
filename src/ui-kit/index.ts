@@ -1,4 +1,5 @@
 export { component } from "./component";
+export { BaseElement, lazySheet, onShadowRootConnect } from "./element";
 export { icon, type IconName } from "./icon";
 export { onIntersect } from "./intersect";
 export { observe, withEffect } from "./observe";
@@ -14,5 +15,4 @@ export {
   type PillSpec,
 } from "./primitives";
 export { createAsyncTask, derive, slice, type AsyncTask, type AsyncTaskState } from "./state";
-export { UpDialogElement } from "./up-dialog";
-export { UpSplitPaneElement } from "./up-split-pane";
+export { UpSplitPaneElement, type ResizeEventDetail } from "./up-split-pane";

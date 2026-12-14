@@ -1,21 +1,13 @@
+import { BaseElement, lazySheet } from "../ui-kit";
 import mediaImgCss from "./media-img.element.css?inline";
 import type { MediaUrlResolver } from "./resolver";
 
-let sheet: CSSStyleSheet | null = null;
-function getSheet(): CSSStyleSheet {
-  if (!sheet) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(mediaImgCss);
-  }
-  return sheet;
-}
+const getSheet = lazySheet(mediaImgCss);
 
 let defaultResolver: MediaUrlResolver | null = null;
 export function registerMediaUrlResolver(resolver: MediaUrlResolver): void {
   defaultResolver = resolver;
 }
-
-const BaseElement = typeof HTMLElement !== "undefined" ? HTMLElement : (class {} as typeof HTMLElement);
 
 export class UpMediaImgElement extends BaseElement {
   static observedAttributes = ["src", "alt"];

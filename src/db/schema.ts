@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS outbox (
 );
 
 CREATE INDEX IF NOT EXISTS idx_outbox_ready ON outbox(status, id);
+CREATE INDEX IF NOT EXISTS idx_outbox_entity ON outbox(entity_local_id, op_type, status);
+CREATE INDEX IF NOT EXISTS idx_outbox_depends ON outbox(depends_on_id);
 
 CREATE TABLE IF NOT EXISTS media_assets (
   asset_id     TEXT PRIMARY KEY,
@@ -130,6 +132,8 @@ CREATE TABLE IF NOT EXISTS media_assets (
   upload_state TEXT NOT NULL DEFAULT 'local_only',
   created_at   TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_media_filename ON media_assets(filename);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
   title,
@@ -152,7 +156,8 @@ CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
   VALUES ('delete', old.rowid, old.title, old.body, old.labels_text, old.fields_text);
 END;
 
-CREATE TRIGGER IF NOT EXISTS items_au AFTER UPDATE ON items BEGIN
+DROP TRIGGER IF EXISTS items_au;
+CREATE TRIGGER items_au AFTER UPDATE OF title, body, labels_text, fields_text ON items BEGIN
   INSERT INTO items_fts(items_fts, rowid, title, body, labels_text, fields_text)
   VALUES ('delete', old.rowid, old.title, old.body, old.labels_text, old.fields_text);
   INSERT INTO items_fts(rowid, title, body, labels_text, fields_text)

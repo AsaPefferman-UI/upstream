@@ -2,6 +2,7 @@ import { html } from "lit";
 import { BehaviorSubject, firstValueFrom } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { component } from "./component";
+import { activeManagedShadowCount, connectManagedShadow, disconnectManagedShadow, onShadowRootConnect } from "./element";
 import { createAsyncTask, derive, slice } from "./state";
 
 describe("ui-kit reactive state primitives", () => {
@@ -88,5 +89,33 @@ describe("ui-kit reactive state primitives", () => {
     resolvers[0]("stale-result");
     await slow;
     expect(latest.getState().value).toBe("fast-result");
+  });
+
+  it("managed shadow root hooks clean up on disconnect without leaking", () => {
+    let binds = 0;
+    let unbinds = 0;
+    const unhook = onShadowRootConnect(() => {
+      binds += 1;
+      return () => {
+        unbinds += 1;
+      };
+    });
+
+    const fakeShadowA = {} as ShadowRoot;
+    const fakeShadowB = {} as ShadowRoot;
+    connectManagedShadow(fakeShadowA);
+    connectManagedShadow(fakeShadowB);
+    expect(activeManagedShadowCount()).toBe(2);
+    expect(binds).toBe(2);
+
+    disconnectManagedShadow(fakeShadowA);
+    expect(activeManagedShadowCount()).toBe(1);
+    expect(unbinds).toBe(1);
+
+    disconnectManagedShadow(fakeShadowB);
+    expect(activeManagedShadowCount()).toBe(0);
+    expect(unbinds).toBe(2);
+
+    unhook();
   });
 });

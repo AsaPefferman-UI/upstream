@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <style>
+    path { fill: #24292e; }
+    @media (prefers-color-scheme: dark) { path { fill: #ffffff; } }
+  </style>
   <path
     fill-rule="evenodd"
     clip-rule="evenodd"
-    fill="#24292e"
     d="M16 .5a15.5 15.5 0 1 1 0 31 15.5 15.5 0 1 1 0-31ZM9.4 7.5h3.2v9.7h3.2L11 24.5l-4.8-7.3h3.2ZM21 7.5l4.8 7.3h-3.2v9.7h-3.2v-9.7h-3.2Z"
   />
 </svg>

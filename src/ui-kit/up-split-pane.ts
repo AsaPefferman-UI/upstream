@@ -1,20 +1,17 @@
-import { bindShadowSfx, type ResizeEventDetail } from "../audio/sfx";
+import { BaseElement, connectManagedShadow, disconnectManagedShadow, lazySheet } from "./element";
 import splitPaneCss from "./up-split-pane.css?inline";
 
-let sheet: CSSStyleSheet | null = null;
-function getSheet(): CSSStyleSheet {
-  if (!sheet) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(splitPaneCss);
-  }
-  return sheet;
-}
+export type ResizeEventDetail =
+  | { kind: "grab"; x: number; pct: number }
+  | { kind: "move"; x: number; prevPct: number; pct: number; home: number; changed: boolean }
+  | { kind: "release" }
+  | { kind: "home" }
+  | { kind: "nav" };
 
-const BaseElement = typeof HTMLElement !== "undefined" ? HTMLElement : (class {} as typeof HTMLElement);
+const getSheet = lazySheet(splitPaneCss);
 
 export class UpSplitPaneElement extends BaseElement {
-  static observedAttributes = ["storage-key", "default-pct"];
-
+  private readonly shadow: ShadowRoot;
   private readonly dividerEl: HTMLDivElement;
   private pct = 56;
   private dragLeft = 0;
@@ -23,6 +20,7 @@ export class UpSplitPaneElement extends BaseElement {
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
+    this.shadow = shadow;
     shadow.adoptedStyleSheets = [getSheet()];
 
     shadow.innerHTML = `
@@ -31,20 +29,19 @@ export class UpSplitPaneElement extends BaseElement {
         class="divider"
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize master and detail panels (double-click to reset)"
+        aria-label="Resize panels (double-click to reset)"
         tabindex="0"
       ></div>
       <div class="pane-secondary"><slot name="secondary"></slot></div>
     `;
 
     this.dividerEl = shadow.querySelector(".divider")!;
-    bindShadowSfx(shadow);
     this.dividerEl.addEventListener("pointerdown", (e) => this.onPointerDown(e));
     this.dividerEl.addEventListener("pointermove", (e) => this.onPointerMove(e));
     this.dividerEl.addEventListener("pointerup", (e) => this.onPointerEnd(e));
     this.dividerEl.addEventListener("pointercancel", (e) => this.onPointerEnd(e));
     this.dividerEl.addEventListener("dblclick", () => {
-      if (this.setPct(this.defaultPct)) this.emitResize({ kind: "home" });
+      if (this.setPct(this.defaultPct, true)) this.emitResize({ kind: "home" });
     });
     this.dividerEl.addEventListener("keydown", (e) => this.onKeyDown(e));
   }
@@ -59,8 +56,13 @@ export class UpSplitPaneElement extends BaseElement {
   }
 
   connectedCallback(): void {
+    connectManagedShadow(this.shadow);
     this.pct = this.loadPct();
     this.style.setProperty("--split-pct", `${this.pct}%`);
+  }
+
+  disconnectedCallback(): void {
+    disconnectManagedShadow(this.shadow);
   }
 
   private emitResize(detail: ResizeEventDetail): void {
@@ -83,19 +85,22 @@ export class UpSplitPaneElement extends BaseElement {
     return this.defaultPct;
   }
 
-  private setPct(next: number): boolean {
+  private savePct(): void {
+    const key = this.storageKey;
+    if (!key) return;
+    try {
+      localStorage.setItem(key, String(Math.round(this.pct * 10) / 10));
+    } catch {
+      // Ignore storage write failure
+    }
+  }
+
+  private setPct(next: number, persist = false): boolean {
     const clamped = Math.max(0, Math.min(100, next));
     const changed = Math.abs(clamped - this.pct) > 0.05;
     this.pct = clamped;
     this.style.setProperty("--split-pct", `${this.pct}%`);
-    const key = this.storageKey;
-    if (key) {
-      try {
-        localStorage.setItem(key, String(Math.round(this.pct * 10) / 10));
-      } catch {
-        // Ignore storage write failure
-      }
-    }
+    if (persist) this.savePct();
     return changed;
   }
 
@@ -120,19 +125,22 @@ export class UpSplitPaneElement extends BaseElement {
     const wasDragging = this.hasAttribute("dragging");
     if (this.dividerEl.hasPointerCapture(e.pointerId)) this.dividerEl.releasePointerCapture(e.pointerId);
     this.removeAttribute("dragging");
-    if (wasDragging) this.emitResize({ kind: "release" });
+    if (wasDragging) {
+      this.savePct();
+      this.emitResize({ kind: "release" });
+    }
   }
 
   private onKeyDown(e: KeyboardEvent): void {
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      if (this.setPct(this.pct - 3)) this.emitResize({ kind: "nav" });
+      if (this.setPct(this.pct - 3, true)) this.emitResize({ kind: "nav" });
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
-      if (this.setPct(this.pct + 3)) this.emitResize({ kind: "nav" });
+      if (this.setPct(this.pct + 3, true)) this.emitResize({ kind: "nav" });
     } else if (e.key === "Enter" || e.key === "0") {
       e.preventDefault();
-      if (this.setPct(this.defaultPct)) this.emitResize({ kind: "home" });
+      if (this.setPct(this.defaultPct, true)) this.emitResize({ kind: "home" });
     }
   }
 }

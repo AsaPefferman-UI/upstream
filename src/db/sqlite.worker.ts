@@ -223,12 +223,14 @@ function runQuery(sql: string, params?: readonly SqlParam[]): Record<string, Sql
   return rows;
 }
 
+const INSERT_SQL_RE = /^\s*INSERT\b/i;
+
 function runExec(sql: string, params?: readonly SqlParam[]): { changes: number; lastInsertRowid: number } {
   if (!db) throw new Error("SQLite database is not open");
   db.exec({ sql, bind: bindParams(params) });
   return {
     changes: db.changes(),
-    lastInsertRowid: Number(db.selectValue("SELECT last_insert_rowid()") ?? 0),
+    lastInsertRowid: INSERT_SQL_RE.test(sql) ? Number(db.selectValue("SELECT last_insert_rowid()") ?? 0) : 0,
   };
 }
 
@@ -264,7 +266,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         if (!db) throw new Error("SQLite database is not open");
         db.exec("BEGIN IMMEDIATE");
         try {
-          for (const st of msg.statements) runExec(st.sql, st.params);
+          for (const st of msg.statements) db.exec({ sql: st.sql, bind: bindParams(st.params) });
           db.exec("COMMIT");
         } catch (err) {
           try {

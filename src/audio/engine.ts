@@ -117,6 +117,13 @@ export function deactivate(): void {
   shadowAcs.clear();
   draggingScrollbarEl = null;
   hoveredEl = null;
+  if (idleSuspendTimer) {
+    clearTimeout(idleSuspendTimer);
+    idleSuspendTimer = null;
+  }
+  if (bus && bus.ctx.state === "running") {
+    void bus.ctx.suspend().catch(() => {});
+  }
 }
 
 export function bindShadow(shadow: ShadowRoot): void {
@@ -639,6 +646,19 @@ function playResize(phase: ResizePhase, speedNorm = 0, dir: 1 | -1 = 1, pctNorm 
 // Mastering Bus & Synthesis Primitives
 // =========================================================================
 
+let idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+const AUDIO_IDLE_SUSPEND_MS = 4000;
+
+function scheduleIdleSuspend(): void {
+  if (idleSuspendTimer) clearTimeout(idleSuspendTimer);
+  idleSuspendTimer = setTimeout(() => {
+    idleSuspendTimer = null;
+    if (bus && bus.ctx.state === "running") {
+      void bus.ctx.suspend().catch(() => {});
+    }
+  }, AUDIO_IDLE_SUSPEND_MS);
+}
+
 const jitter = (amt: number): number => 1 + (Math.random() * 2 - 1) * amt;
 
 function ensureAudio(): AudioBus | null {
@@ -678,6 +698,7 @@ function ensureAudio(): AudioBus | null {
     bus = { ctx, dryIn: subHp, chamberSend, hallSend, satCurveSub: makeSaturationCurve(2.1, 0.12), pinkBuf: buildPinkNoiseBuffer(ctx, 1.2) };
   }
   if (bus.ctx.state === "suspended") void bus.ctx.resume().catch(() => {});
+  scheduleIdleSuspend();
   return bus;
 }
 

@@ -1,4 +1,5 @@
 import type { GitHubConfig } from "../github/types";
+export { isSameRemote } from "../github/types";
 
 const CONFIG_STORAGE_KEY = "github.config.v1";
 const COLOR_MODE_STORAGE_KEY = "ui.colorMode.v1";
@@ -32,7 +33,11 @@ export function loadGitHubConfig(): GitHubConfig {
 }
 
 export function saveGitHubConfig(config: GitHubConfig): void {
-  localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+  try {
+    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage write failure
+  }
 }
 
 export function clearGitHubToken(): GitHubConfig {
@@ -43,14 +48,6 @@ export function clearGitHubToken(): GitHubConfig {
 
 export function isConfigReady(config: GitHubConfig): boolean {
   return Boolean(config.token.trim() && config.owner.trim() && config.repo.trim() && config.projectNumber > 0);
-}
-
-export function isSameRemote(a: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">, b: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">): boolean {
-  return (
-    a.owner.trim().toLowerCase() === b.owner.trim().toLowerCase() &&
-    a.repo.trim().toLowerCase() === b.repo.trim().toLowerCase() &&
-    a.projectNumber === b.projectNumber
-  );
 }
 
 export function loadColorMode(): ColorMode {
@@ -65,7 +62,7 @@ export function loadColorMode(): ColorMode {
 }
 
 export function saveColorMode(mode: ColorMode): void {
-  document.documentElement.dataset.colorMode = mode;
+  if (typeof document !== "undefined") document.documentElement.dataset.colorMode = mode;
   try {
     localStorage.setItem(COLOR_MODE_STORAGE_KEY, mode);
   } catch {

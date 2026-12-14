@@ -1,4 +1,5 @@
-import type { CommentRecord, CommentSyncStatus } from "../domain/item";
+import { MAX_COMMENT_BODY_LENGTH, type CommentRecord, type CommentSyncStatus } from "../domain/item";
+export { MAX_COMMENT_BODY_LENGTH };
 import type { RemoteComment } from "../github/types";
 import {
   buildOutboxDeleteStmt,
@@ -10,8 +11,6 @@ import {
   insertOutbox,
 } from "./outbox";
 import type { DatabasePort, SqlStatement, SqlTx, TableName } from "./port";
-
-export const MAX_COMMENT_BODY_LENGTH = 65_536;
 
 export interface RawCommentRow {
   local_id: string;

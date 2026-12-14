@@ -1,8 +1,7 @@
 import { html, nothing } from "lit";
 import { BehaviorSubject, distinctUntilChanged, Observable } from "rxjs";
 import { playSfx } from "../audio/sfx";
-import { MAX_COMMENT_BODY_LENGTH } from "../db/comments";
-import type { CommentRecord, KnowledgeItem } from "../domain/item";
+import { MAX_COMMENT_BODY_LENGTH, type CommentRecord, type KnowledgeItem } from "../domain/item";
 import type { WorkspaceStore } from "../state/workspace-store";
 import { component, derive, icon, observe, slice, withEffect } from "../ui-kit";
 import "./comment-thread.component.css";
@@ -211,7 +210,13 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
     `;
   });
 
-  const listView$ = derive([props.item$, comments$, fetchState$], (item, comments, fs) => {
+  const listMeta$ = slice(
+    props.item$,
+    (it) => (it ? { localId: it.localId, issueId: it.issueId, commentsCount: it.commentsCount, url: it.url } : null),
+    (a, b) => a?.localId === b?.localId && a?.issueId === b?.issueId && a?.commentsCount === b?.commentsCount && a?.url === b?.url,
+  );
+
+  const listView$ = derive([listMeta$, comments$, fetchState$], (item, comments, fs) => {
     if (!item) return nothing;
     if (comments.length === 0) {
       const expectRemote = Boolean(item.issueId && item.commentsCount > 0);
@@ -234,7 +239,13 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
     `;
   });
 
-  const composerView$ = derive([props.item$, sending$], (item, sending) => {
+  const composerMeta$ = slice(
+    props.item$,
+    (it) => (it ? { localId: it.localId, isLocked: it.isLocked } : null),
+    (a, b) => a?.localId === b?.localId && a?.isLocked === b?.isLocked,
+  );
+
+  const composerView$ = derive([composerMeta$, sending$], (item, sending) => {
     if (!item) return nothing;
     if (item.isLocked) {
       return html`<div class="ct-locked">Conversation is locked on GitHub.</div>`;

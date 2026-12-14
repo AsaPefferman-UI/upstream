@@ -4,9 +4,8 @@ import { getOutboxCounts } from "../db/outbox";
 import type { DatabasePort } from "../db/port";
 import { getAllSyncMeta } from "../db/queries";
 import type { SyncEvent, SyncStatus } from "../domain/item";
-import { GitHubApiError, type GitHubGateway } from "../github/types";
+import { GitHubApiError, isSameRemote, type GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
-import { isSameRemote } from "../state/config";
 import { pullIssueComments, type PullCommentsResult } from "./comments";
 import { drainOutbox } from "./outbox";
 import { pullColdStreaming, pullWarmDelta, syncMetadata } from "./pull";
@@ -197,7 +196,8 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     const configChanged =
       !meta.owner || !isSameRemote({ owner: meta.owner, repo: meta.repo || "", projectNumber: Number(meta.project_number) || 0 }, gateway.config);
 
-    if (!meta.repo_id || !meta.project_id || configChanged || forceFullCold || !meta.last_schema_sync_at) {
+    const syncedMeta = !meta.repo_id || !meta.project_id || configChanged || forceFullCold || !meta.last_schema_sync_at;
+    if (syncedMeta) {
       patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
       const boot = await syncMetadata(opts.db, gateway);
       if (isAborted()) return;
@@ -208,7 +208,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       }));
     }
 
-    const latestMeta = await getAllSyncMeta(opts.db);
+    const latestMeta = syncedMeta ? await getAllSyncMeta(opts.db) : meta;
     const shouldCold = Boolean(forceFullCold || !latestMeta.last_items_sync_at || configChanged);
 
     patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_items", incoming: { ...p.incoming, active: true, fetchedCount: 0 } }));

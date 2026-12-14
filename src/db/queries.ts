@@ -17,7 +17,7 @@ import type {
 import { buildFtsQuery, extractNormalizedUrls } from "../domain/text";
 import type { DatabasePort } from "./port";
 
-export { getOutboxCounts, getOutboxJobs, hydrateOutbox } from "./outbox";
+export { getOutboxCounts, getOutboxJobs } from "./outbox";
 
 export interface RawItemRow {
   local_id: string;
@@ -118,11 +118,6 @@ export function hydrateMediaAsset(r: RawMediaAssetRow): MediaAssetRecord {
     uploadState: r.upload_state as MediaUploadState,
     createdAt: r.created_at,
   };
-}
-
-export async function getSyncMeta(db: DatabasePort, key: string): Promise<string | null> {
-  const rows = await db.query<{ value: string }>("SELECT value FROM sync_meta WHERE key = ?", [key]);
-  return rows[0]?.value ?? null;
 }
 
 export async function getAllSyncMeta(db: DatabasePort): Promise<Record<string, string>> {

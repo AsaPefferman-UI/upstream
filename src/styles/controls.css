@@ -390,13 +390,6 @@
   }
 }
 
-.dlg-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  flex-wrap: wrap;
-}
-
 .confirm-box {
   display: flex;
   flex-direction: column;

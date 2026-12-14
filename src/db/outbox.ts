@@ -106,8 +106,16 @@ export async function enqueueOrCoalesceItemOutbox(
   );
   if (queued[0]) {
     await tx.exec(
-      "UPDATE outbox SET payload_json = ?, depends_on_id = COALESCE(?, depends_on_id), status = 'queued', next_retry_at = NULL, last_error = '', updated_at = ? WHERE id = ?",
-      [JSON.stringify(payload), depId, now, queued[0].id],
+      `UPDATE outbox
+       SET payload_json = ?,
+           depends_on_id = CASE
+             WHEN ? IS NULL THEN depends_on_id
+             WHEN depends_on_id IS NULL THEN ?
+             ELSE MAX(depends_on_id, ?)
+           END,
+           status = 'queued', next_retry_at = NULL, last_error = '', updated_at = ?
+       WHERE id = ?`,
+      [JSON.stringify(payload), depId, depId, depId, now, queued[0].id],
     );
     return;
   }
@@ -134,18 +142,26 @@ export async function requeueOrInsertUpdateOutbox(tx: SqlTx, localId: string, di
 
 export async function findHighestDependencyId(tx: SqlTx, body: string, labelDepId: number | null, excludeSelfId?: number): Promise<number | null> {
   const depIds: number[] = labelDepId != null ? [labelDepId] : [];
-  for (const targetLocalId of extractLocalRefs(body)) {
-    const id = await findLatestOutboxId(tx, "CREATE_ITEM", targetLocalId);
-    if (id != null && (excludeSelfId == null || id < excludeSelfId)) depIds.push(id);
-  }
-  for (const filename of extractOpfsMediaFilenames(body)) {
-    const rows = await tx.query<{ id: number }>(
-      `SELECT o.id FROM outbox o JOIN media_assets m ON m.asset_id = o.entity_local_id
-       WHERE o.op_type = 'UPLOAD_MEDIA' AND m.filename = ? AND o.status IN ('queued', 'in_flight')
-       ORDER BY o.id DESC LIMIT 1`,
-      [filename],
+  const refs = extractLocalRefs(body);
+  if (refs.length > 0) {
+    const ph = refs.map(() => "?").join(",");
+    const rows = await tx.query<{ max_id: number | null }>(
+      excludeSelfId != null
+        ? `SELECT MAX(id) AS max_id FROM outbox WHERE op_type = 'CREATE_ITEM' AND entity_local_id IN (${ph}) AND id < ?`
+        : `SELECT MAX(id) AS max_id FROM outbox WHERE op_type = 'CREATE_ITEM' AND entity_local_id IN (${ph})`,
+      excludeSelfId != null ? [...refs, excludeSelfId] : refs,
     );
-    if (rows[0]) depIds.push(Number(rows[0].id));
+    if (rows[0]?.max_id != null) depIds.push(Number(rows[0].max_id));
+  }
+  const mediaFiles = extractOpfsMediaFilenames(body);
+  if (mediaFiles.length > 0) {
+    const ph = mediaFiles.map(() => "?").join(",");
+    const rows = await tx.query<{ max_id: number | null }>(
+      `SELECT MAX(o.id) AS max_id FROM outbox o JOIN media_assets m ON m.asset_id = o.entity_local_id
+       WHERE o.op_type = 'UPLOAD_MEDIA' AND m.filename IN (${ph}) AND o.status IN ('queued', 'in_flight')`,
+      mediaFiles,
+    );
+    if (rows[0]?.max_id != null) depIds.push(Number(rows[0].max_id));
   }
   return depIds.length > 0 ? Math.max(...depIds) : null;
 }

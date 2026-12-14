@@ -26,6 +26,7 @@ export function createWorkerSqliteDb(opts?: { demoUrl?: string }): DatabasePort 
   worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
     const msg = event.data;
     if (msg.type === "lock-lost") {
+      resetReady();
       lockState$.next("locked-by-other-tab");
       return;
     }
@@ -55,20 +56,31 @@ export function createWorkerSqliteDb(opts?: { demoUrl?: string }): DatabasePort 
   }
 
   let readyResolve!: () => void;
-  let readyPromise = new Promise<void>((res) => {
-    readyResolve = res;
-  });
+  let readyPromise!: Promise<void>;
+  let isReadyResolved = false;
+
+  function resetReady(): void {
+    if (!readyPromise || isReadyResolved) {
+      isReadyResolved = false;
+      readyPromise = new Promise<void>((res) => {
+        readyResolve = res;
+      });
+    }
+  }
+  resetReady();
 
   function markReady(backend?: StorageBackend): void {
     if (backend) storageBackend$.next(backend);
     schemaError$.next("");
     lockState$.next("ready");
+    isReadyResolved = true;
     readyResolve();
     readyPromise = Promise.resolve();
   }
 
   function applyOpenResult(res: { locked: boolean; backend?: StorageBackend; schemaError?: string }): boolean {
     if (res.locked) {
+      resetReady();
       lockState$.next("locked-by-other-tab");
       return false;
     }

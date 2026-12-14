@@ -1,25 +1,21 @@
-import {
-  getCommentByLocalId,
-  getKnownRemoteCommentIds,
-  getPendingCommentBodiesMatching,
-  markCommentErrorStmt,
-  promoteCreatedComment,
-  rewritePendingCommentBodiesInTx,
-  updateCommentBody,
-} from "../db/comments";
-import { syncItemIndexes, updateItemRow } from "../db/item-writer";
-import {
-  buildOutboxDeleteStmt,
-  buildOutboxUpdateStmt,
-  execOutboxStmt,
-  findLatestOutboxId,
-  getOutboxJobs,
-  hasFollowUpOutboxJob,
-  requeueOrInsertUpdateOutbox,
-} from "../db/outbox";
-import type { DatabasePort, TableName } from "../db/port";
+import { getCommentByLocalId, getKnownRemoteCommentIds, getPendingCommentBodiesMatching, promoteCreatedComment, updateCommentBody } from "../db/comments";
+import { updateItemRow } from "../db/item-writer";
+import { buildOutboxDeleteStmt, buildOutboxUpdateStmt, execOutboxStmt, findLatestOutboxId, getOutboxJobs, hasFollowUpOutboxJob } from "../db/outbox";
+import type { DatabasePort } from "../db/port";
 import { getAllSyncMeta, getItemByLocalId, getLabels, getMediaAssetByFilename, getProjectFields } from "../db/queries";
-import { allMergeKeys, extractSnapshot, fieldIdFromKey, type FieldValue, type KnowledgeItem, type MergeableField, type OutboxRecord } from "../domain/item";
+import {
+  applyResolvedLocalRefPropagation,
+  checkpointItemAttached,
+  checkpointItemIssueCreated,
+  finalizeCreatedItem,
+  finalizeMediaAssetUpload,
+  getItemsMatchingBody,
+  markMediaAssetUploading,
+  persistResolvedItemBody,
+  promoteCreatedLabel,
+  recordPermanentOutboxFailure,
+} from "../db/sync-store";
+import { allMergeKeys, extractSnapshot, fieldIdFromKey, type KnowledgeItem, type MergeableField, type OutboxRecord } from "../domain/item";
 import { threeWayMerge } from "../domain/merge";
 import { extractLocalRefs, extractOpfsMediaFilenames, rewriteLocalRef, rewriteOpfsMediaUrl } from "../domain/text";
 import { buildFieldMutationOps } from "../github/mapper";
@@ -76,59 +72,17 @@ async function resolveAndPersistBody(
 ): Promise<string> {
   const body = await resolveMarkdownBody(db, github, mediaStore, defaultBranch, item.body);
   if (body !== item.body) {
-    await db.transaction(["items", "item_links", "item_urls"], async (tx) => {
-      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [body, item.localId]);
-      await syncItemIndexes(tx, item.localId, body, item.fields);
-    });
+    await persistResolvedItemBody(db, item.localId, body, item.fields);
   }
   return body;
 }
 
 async function propagateResolvedLocalRef(db: DatabasePort, targetLocalId: string, issueNumber: number): Promise<void> {
   const likePattern = `%#local:${targetLocalId}%`;
-  const [referencing, commentRows] = await Promise.all([
-    db.query<{
-      local_id: string;
-      body: string;
-      fields_json: string;
-      issue_id: string | null;
-      dirty_fields_json: string;
-      sync_status: string;
-    }>("SELECT local_id, body, fields_json, issue_id, dirty_fields_json, sync_status FROM items WHERE body LIKE ?", [likePattern]),
-    getPendingCommentBodiesMatching(db, likePattern),
-  ]);
+  const [referencing, commentRows] = await Promise.all([getItemsMatchingBody(db, likePattern), getPendingCommentBodiesMatching(db, likePattern)]);
   if (referencing.length === 0 && commentRows.length === 0) return;
 
-  const tables: TableName[] = [
-    ...(referencing.length > 0 ? (["items", "item_links", "item_urls", "outbox"] as const) : []),
-    ...(commentRows.length > 0 ? (["item_comments"] as const) : []),
-  ];
-  const now = new Date().toISOString();
-  await db.transaction(tables, async (tx) => {
-    for (const row of referencing) {
-      const updatedBody = rewriteLocalRef(row.body, targetLocalId, issueNumber);
-      if (updatedBody === row.body) continue;
-
-      const fields = JSON.parse(row.fields_json || "{}") as Record<string, FieldValue>;
-      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [updatedBody, row.local_id]);
-      await syncItemIndexes(tx, row.local_id, updatedBody, fields);
-
-      if (row.issue_id && row.sync_status !== "pending_create") {
-        const dirty = [...new Set<MergeableField>([...(JSON.parse(row.dirty_fields_json || "[]") as MergeableField[]), "body"])];
-        if (row.sync_status !== "conflict") {
-          await tx.exec("UPDATE items SET dirty_fields_json = ?, sync_status = 'pending_update', local_updated_at = ? WHERE local_id = ?", [
-            JSON.stringify(dirty),
-            now,
-            row.local_id,
-          ]);
-        }
-        await requeueOrInsertUpdateOutbox(tx, row.local_id, dirty, now);
-      }
-    }
-    if (commentRows.length > 0) {
-      await rewritePendingCommentBodiesInTx(tx, likePattern, (body) => rewriteLocalRef(body, targetLocalId, issueNumber), commentRows);
-    }
-  });
+  await applyResolvedLocalRefPropagation(db, referencing, commentRows, likePattern, (body) => rewriteLocalRef(body, targetLocalId, issueNumber));
 }
 
 async function uploadSingleMediaAsset(
@@ -145,7 +99,7 @@ async function uploadSingleMediaAsset(
   const bytes = await mediaStore.read(asset.filename);
   if (!bytes) throw new GitHubApiError(`Local media blob missing in OPFS: ${asset.filename}`, { status: 404, transient: false });
 
-  await db.execBatch(["media_assets"], [{ sql: "UPDATE media_assets SET upload_state = 'uploading' WHERE asset_id = ?", params: [asset.assetId] }]);
+  await markMediaAssetUploading(db, asset.assetId);
 
   const { remoteUrl } = await github.uploadMediaAsset({
     repoPath: asset.repoPath,
@@ -154,20 +108,7 @@ async function uploadSingleMediaAsset(
     message: `Add media asset ${asset.filename}`,
   });
 
-  await db.transaction(["media_assets", "items", "item_comments", "item_links", "item_urls", "outbox"], async (tx) => {
-    await tx.exec("UPDATE media_assets SET remote_url = ?, upload_state = 'uploaded' WHERE asset_id = ?", [remoteUrl, asset.assetId]);
-    const rows = await tx.query<{ local_id: string; body: string; fields_json: string }>("SELECT local_id, body, fields_json FROM items WHERE body LIKE ?", [
-      `%opfs://${asset.filename}%`,
-    ]);
-    for (const row of rows) {
-      const nextBody = rewriteOpfsMediaUrl(row.body, asset.filename, remoteUrl);
-      await tx.exec("UPDATE items SET body = ? WHERE local_id = ?", [nextBody, row.local_id]);
-      await syncItemIndexes(tx, row.local_id, nextBody, JSON.parse(row.fields_json || "{}") as Record<string, FieldValue>);
-    }
-    await rewritePendingCommentBodiesInTx(tx, `%opfs://${asset.filename}%`, (body) => rewriteOpfsMediaUrl(body, asset.filename, remoteUrl));
-    await execOutboxStmt(tx, buildOutboxDeleteStmt({ entityLocalId: asset.assetId, opType: "UPLOAD_MEDIA" }));
-  });
-
+  await finalizeMediaAssetUpload(db, asset.assetId, asset.filename, remoteUrl, (body) => rewriteOpfsMediaUrl(body, asset.filename, remoteUrl));
   return remoteUrl;
 }
 
@@ -191,16 +132,7 @@ async function executeCreateLabel(db: DatabasePort, github: GitHubGateway, job: 
     }
   }
 
-  await db.transaction(["labels", "outbox"], async (tx) => {
-    await tx.exec("DELETE FROM labels WHERE id = ?", [job.entityLocalId]);
-    await tx.exec(
-      `INSERT INTO labels (id, name, color, description) VALUES (?, ?, ?, ?)
-       ON CONFLICT(name) DO UPDATE SET id = excluded.id, color = excluded.color, description = excluded.description`,
-      [created.id, created.name, created.color, created.description],
-    );
-    await execOutboxStmt(tx, buildOutboxDeleteStmt({ id: job.id }));
-  });
-
+  await promoteCreatedLabel(db, job.entityLocalId, job.id, created);
   return `Created label "${created.name}"`;
 }
 
@@ -250,16 +182,7 @@ async function executeCreateItem(
 
     Object.assign(checkpoint, { issueId, issueNumber, url });
     step = "ISSUE_CREATED";
-    await db.execBatch(
-      ["items", "outbox"],
-      [
-        {
-          sql: "UPDATE items SET issue_id = ?, issue_number = ?, url = ?, item_type = 'ISSUE' WHERE local_id = ?",
-          params: [issueId!, issueNumber!, url!, item.localId],
-        },
-        buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }),
-      ],
-    );
+    await checkpointItemIssueCreated(db, item.localId, job.id, { issueId: issueId!, issueNumber: issueNumber!, url: url! }, step, checkpoint);
     if (issueNumber != null) await propagateResolvedLocalRef(db, item.localId, issueNumber);
   }
 
@@ -282,38 +205,18 @@ async function executeCreateItem(
     }
     Object.assign(checkpoint, { projectItemId: attached.projectItemId, fullDatabaseId: attached.fullDatabaseId, updatedAt });
     step = "ITEM_ATTACHED";
-    await db.execBatch(
-      ["items", "outbox"],
-      [
-        {
-          sql: "UPDATE items SET project_item_id = ?, full_database_id = ? WHERE local_id = ?",
-          params: [attached.projectItemId, attached.fullDatabaseId, item.localId],
-        },
-        buildOutboxUpdateStmt({ id: job.id }, { step, checkpoint }),
-      ],
-    );
+    await checkpointItemAttached(db, item.localId, job.id, attached.projectItemId, attached.fullDatabaseId, step, checkpoint);
   }
 
   const projectItemId = checkpoint.projectItemId as string;
-  const freshItem = (await getItemByLocalId(db, item.localId)) ?? item;
-  const snapshot = extractSnapshot({ ...freshItem, body });
+  const freshItem = (await getItemByLocalId(db, item.localId)) ?? { ...item, body };
+  const snapshot = extractSnapshot(freshItem);
   const fieldOps = buildFieldMutationOps(await getProjectFields(db), snapshot, allMergeKeys(snapshot), true);
 
   let updatedAt = (checkpoint.updatedAt as string) || new Date().toISOString();
   if (fieldOps.length > 0) updatedAt = (await github.batchUpdateItemFields(projectId, projectItemId, fieldOps)).updatedAt;
 
-  await db.transaction(["items", "outbox"], async (tx) => {
-    const follow = (await hasFollowUpOutboxJob(tx, item.localId, job.id)) ? 1 : 0;
-    await tx.exec(
-      `UPDATE items SET
-        remote_updated_at = ?, base_snapshot_json = ?,
-        dirty_fields_json = CASE WHEN ? THEN dirty_fields_json ELSE '[]' END,
-        sync_status = CASE WHEN ? THEN 'pending_update' ELSE 'synced' END, sync_error = ''
-       WHERE local_id = ?`,
-      [updatedAt, JSON.stringify(snapshot), follow, follow, item.localId],
-    );
-    await execOutboxStmt(tx, buildOutboxDeleteStmt({ id: job.id }));
-  });
+  await finalizeCreatedItem(db, item.localId, job.id, updatedAt, snapshot);
 
   return `Created #${checkpoint.issueNumber} "${snapshot.title}"`;
 }
@@ -563,17 +466,7 @@ export async function drainOutbox(
       }
 
       failed += 1;
-      await db.transaction(["outbox", "items", "item_comments", "media_assets"], async (tx) => {
-        await execOutboxStmt(tx, buildOutboxUpdateStmt({ id: ready.id }, { status: "failed", incrementAttempts: true, lastError: errMsg }));
-        if (ready.opType === "CREATE_ITEM" || ready.opType === "UPDATE_ITEM") {
-          await tx.exec("UPDATE items SET sync_status = 'error', sync_error = ? WHERE local_id = ?", [errMsg, ready.entityLocalId]);
-        } else if (ready.opType === "CREATE_COMMENT") {
-          const stmt = markCommentErrorStmt(ready.entityLocalId, errMsg);
-          await tx.exec(stmt.sql, stmt.params);
-        } else if (ready.opType === "UPLOAD_MEDIA") {
-          await tx.exec("UPDATE media_assets SET upload_state = 'error' WHERE asset_id = ?", [ready.entityLocalId]);
-        }
-      });
+      await recordPermanentOutboxFailure(db, ready.id, ready.opType, ready.entityLocalId, errMsg);
       hooks.onPermanentError?.(ready, errMsg);
     }
   }

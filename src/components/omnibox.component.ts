@@ -141,7 +141,7 @@ export const OmniboxComponent = component((props: OmniboxProps) => {
 
         return html`
           <li
-            class=${isCreate ? "qm-opt is-create" : "qm-opt"}
+            class="qm-opt"
             role="option"
             aria-selected=${String(idx === activeIdx)}
             @mouseenter=${() => setActiveIdx$.next(idx)}

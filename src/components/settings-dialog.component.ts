@@ -8,7 +8,7 @@ import { resolveProjectRepoCandidates } from "../github/discovery";
 import type { DiscoveredProject, GitHubConfig, WorkspaceDiscovery } from "../github/types";
 import { isConfigReady, isSameRemote } from "../state/config";
 import type { DbStats, RemoteSwitchStrategy, SaveConfigOptions, WorkspaceStore } from "../state/workspace-store";
-import { component, createAsyncTask, derive, icon, observe, renderConfirmBox, renderKvTable, withEffect } from "../ui-kit";
+import { component, createAsyncTask, derive, icon, observe, renderConfirmBox, renderKvTable, slice, withEffect } from "../ui-kit";
 import "./settings-dialog.component.css";
 
 type ConfirmKind = "wipe_local" | "overwrite_local" | "push_remote" | "overwrite_remote" | "import_local" | null;
@@ -270,9 +270,11 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
     `;
   }
 
+  const busyLabel$ = slice(ws.syncStatus$, busyLabelFor);
+
   const bodyView$ = derive(
-    [form$, discoverTask.state$, urlTask.state$, actionTask.state$, maintTask.state$, ws.syncStatus$, ws.storageBackend$, ws.schemaError$],
-    (st, disc, urlSt, act, maint, syncStatus, backend, schemaError) => {
+    [form$, discoverTask.state$, urlTask.state$, actionTask.state$, maintTask.state$, ws.storageBackend$, ws.schemaError$],
+    (st, disc, urlSt, act, maint, backend, schemaError) => {
       const bound = st.binding?.bound ?? null;
       const localCount = st.binding?.totalItems ?? st.dbStats?.itemCount ?? 0;
       const unsynced = (st.binding?.unsyncedItems ?? 0) || (st.binding?.outboxCount ?? 0);
@@ -344,7 +346,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
           <div class="summary-line mono tabular">
             ${
               act.pending
-                ? html`<span>${busyLabelFor(syncStatus)}</span>`
+                ? html`<span>${observe(busyLabel$)}</span>`
                 : html`
                     ${bound ? html`Connected to <strong>${bound.owner}/${bound.repo} #${bound.projectNumber}</strong>` : html`Local only`} ·
                     ${plural(localCount)}${unsynced > 0 ? html` <span class="dirty-tag">(${unsynced} unsynced)</span>` : nothing}

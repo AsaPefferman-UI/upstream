@@ -1,5 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { map } from "rxjs";
+import { distinctUntilChanged, map } from "rxjs";
 import {
   buildProjectItemUrl,
   formatFieldValue,
@@ -64,6 +64,8 @@ function renderBacklinkGroup(title: string, items: readonly KnowledgeItem[], onJ
   `;
 }
 
+const EMPTY_DRAFT_TITLES: ReadonlyMap<string, string> = new Map();
+
 export const DetailReaderComponent = component(({ ws, ui }: { ws: WorkspaceStore; ui: UiStore }) => {
   const hasItem$ = slice(ui.selectedItem$, Boolean);
   const jumpLocal = (id: string) => ui.selectItem(id, true);
@@ -121,14 +123,28 @@ export const DetailReaderComponent = component(({ ws, ui }: { ws: WorkspaceStore
     item ? renderKvTable(buildMetaRows(item, labelMap, fields, fieldMap, activeView)) : nothing,
   );
 
-  const bodyView$ = derive([ui.selectedItem$, ui.backlinks$], (item, backlinks) =>
-    item
-      ? renderMarkdownBlocks(item.body, {
-          draftTitles: new Map(backlinks.outgoing.map((o) => [o.localId, o.title])),
-          onJumpIssueNumber: (num) => void ui.jumpIssueNumber(num),
-          onJumpLocalId: jumpLocal,
-        })
-      : nothing,
+  const bodyInput$ = derive([slice(ui.selectedItem$, (it) => (it ? it.body : null)), ui.backlinks$], (body, backlinks) => ({
+    body,
+    draftTitles: body && body.includes("#local:") ? new Map(backlinks.outgoing.map((o) => [o.localId, o.title])) : null,
+  })).pipe(
+    distinctUntilChanged(
+      (a, b) =>
+        a.body === b.body &&
+        a.draftTitles?.size === b.draftTitles?.size &&
+        (!a.draftTitles || [...a.draftTitles].every(([k, v]) => b.draftTitles?.get(k) === v)),
+    ),
+  );
+
+  const bodyView$ = bodyInput$.pipe(
+    map(({ body, draftTitles }) =>
+      body != null
+        ? renderMarkdownBlocks(body, {
+            draftTitles: draftTitles ?? EMPTY_DRAFT_TITLES,
+            onJumpIssueNumber: (num) => void ui.jumpIssueNumber(num),
+            onJumpLocalId: jumpLocal,
+          })
+        : nothing,
+    ),
   );
 
   const backlinksView$ = ui.backlinks$.pipe(

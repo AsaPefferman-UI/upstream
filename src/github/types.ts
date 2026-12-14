@@ -9,6 +9,14 @@ export interface GitHubConfig {
   projectNumber: number;
 }
 
+export function isSameRemote(a: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">, b: Pick<GitHubConfig, "owner" | "repo" | "projectNumber">): boolean {
+  return (
+    a.owner.trim().toLowerCase() === b.owner.trim().toLowerCase() &&
+    a.repo.trim().toLowerCase() === b.repo.trim().toLowerCase() &&
+    a.projectNumber === b.projectNumber
+  );
+}
+
 export interface GitHubRateLimit {
   cost: number;
   remaining: number;

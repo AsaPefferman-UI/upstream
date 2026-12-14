@@ -6,7 +6,6 @@ import { FacetbarComponent } from "./components/facetbar.component";
 import { LockBannerComponent } from "./components/lock-banner.component";
 import { MasterTableComponent } from "./components/master-table.component";
 import { TopbarComponent } from "./components/topbar.component";
-import { initFavicon } from "./favicon";
 import { createUiStore, type DialogName } from "./state/ui-store";
 import { getWorkspaceStore, type WorkspaceStore } from "./state/workspace-store";
 import "./style.css";
@@ -31,10 +30,12 @@ const AppComponent = component(({ ws, demoExitUrl }: { ws: WorkspaceStore; demoE
   const dialogView$ = ui.activeDialog$.pipe(
     switchMap((active) => {
       if (!active) return of(nothing);
-      const loadBody =
+      const loadBody = Promise.all([
+        import("./ui-kit/up-dialog"),
         active === "settings"
           ? import("./components/settings-dialog.component").then(({ SettingsDialogComponent }) => SettingsDialogComponent({ ws }))
-          : import("./components/preview-dialog.component").then(({ PreviewDialogComponent }) => PreviewDialogComponent({ ws, ui }));
+          : import("./components/preview-dialog.component").then(({ PreviewDialogComponent }) => PreviewDialogComponent({ ws, ui })),
+      ]).then(([, body]) => body);
 
       return from(loadBody).pipe(
         map(
@@ -117,7 +118,6 @@ const AppComponent = component(({ ws, demoExitUrl }: { ws: WorkspaceStore; demoE
   return withEffect(template, ui.lifecycleEffect$);
 });
 
-initFavicon();
 const rootEl = document.querySelector<HTMLDivElement>("#app")!;
 if (new URLSearchParams(location.search).get("demo") === "true") {
   void import("./demo/bootstrap").then(({ createDemoBootstrap }) => render(AppComponent(createDemoBootstrap()), rootEl));

@@ -1,16 +1,7 @@
-import { bindShadowSfx } from "../audio/sfx";
+import { BaseElement, connectManagedShadow, disconnectManagedShadow, lazySheet } from "./element";
 import dialogCss from "./up-dialog.css?inline";
 
-let sheet: CSSStyleSheet | null = null;
-function getSheet(): CSSStyleSheet {
-  if (!sheet) {
-    sheet = new CSSStyleSheet();
-    sheet.replaceSync(dialogCss);
-  }
-  return sheet;
-}
-
-const BaseElement = typeof HTMLElement !== "undefined" ? HTMLElement : (class {} as typeof HTMLElement);
+const getSheet = lazySheet(dialogCss);
 
 const X_PATH =
   "M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z";
@@ -18,6 +9,7 @@ const X_PATH =
 export class UpDialogElement extends BaseElement {
   static observedAttributes = ["open", "heading"];
 
+  private readonly shadow: ShadowRoot;
   private readonly dialogEl: HTMLDialogElement;
   private readonly titleEl: HTMLHeadingElement;
   private readonly footEl: HTMLDivElement;
@@ -26,6 +18,7 @@ export class UpDialogElement extends BaseElement {
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
+    this.shadow = shadow;
     shadow.adoptedStyleSheets = [getSheet()];
 
     shadow.innerHTML = `
@@ -45,7 +38,6 @@ export class UpDialogElement extends BaseElement {
     this.titleEl = shadow.querySelector("h2")!;
     this.footEl = shadow.querySelector(".dlg-foot")!;
     this.footSlot = shadow.querySelector('slot[name="footer"]')!;
-    bindShadowSfx(shadow);
 
     shadow.querySelector(".close-btn")!.addEventListener("click", () => this.requestClose());
 
@@ -80,12 +72,14 @@ export class UpDialogElement extends BaseElement {
   }
 
   connectedCallback(): void {
+    connectManagedShadow(this.shadow);
     this.titleEl.textContent = this.heading;
     this.syncFooterVisibility();
     this.syncOpen();
   }
 
   disconnectedCallback(): void {
+    disconnectManagedShadow(this.shadow);
     if (this.dialogEl.open) this.dialogEl.close();
   }
 

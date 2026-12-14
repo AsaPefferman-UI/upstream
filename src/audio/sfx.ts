@@ -3,15 +3,11 @@
  * Default OFF: 0 listeners, 0 DSP chunk, 0 AudioContext, 0 hover/scroll work.
  */
 
+import { onShadowRootConnect } from "../ui-kit";
+export type { ResizeEventDetail } from "../ui-kit";
+
 export type SfxCue = "hover" | "nav" | "click" | "toggle_on" | "toggle_off" | "open" | "close" | "save" | "sync" | "error";
 export type SfxClickPhase = "press" | "release" | "tap";
-
-export type ResizeEventDetail =
-  | { kind: "grab"; x: number; pct: number }
-  | { kind: "move"; x: number; prevPct: number; pct: number; home: number; changed: boolean }
-  | { kind: "release" }
-  | { kind: "home" }
-  | { kind: "nav" };
 
 type EngineModule = typeof import("./engine");
 
@@ -35,11 +31,16 @@ function loadSfxEnabled(): boolean {
 }
 
 function loadEngine(): Promise<EngineModule> {
-  return (loading ??= import("./engine").then((m) => {
-    engine = m;
-    if (enabled) m.activate(activeDoc, shadows, unlocked);
-    return m;
-  }));
+  return (loading ??= import("./engine")
+    .then((m) => {
+      engine = m;
+      if (enabled) m.activate(activeDoc, shadows, unlocked);
+      return m;
+    })
+    .catch((err) => {
+      loading = null;
+      throw err;
+    }));
 }
 
 function syncEngine(): void {
@@ -86,8 +87,10 @@ export function bindShadowSfx(shadow: ShadowRoot): () => void {
 
 export function installSfxDelegation(doc: Document = document): () => void {
   activeDoc = doc;
+  const unhookShadows = onShadowRootConnect(bindShadowSfx);
   syncEngine();
   return () => {
+    unhookShadows();
     if (activeDoc === doc) activeDoc = null;
     engine?.deactivate();
   };
