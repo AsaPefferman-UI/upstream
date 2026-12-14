@@ -1,8 +1,9 @@
 import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
+import { repeat } from "lit/directives/repeat.js";
 import { BehaviorSubject, debounceTime, distinctUntilChanged, from, map, Observable, switchMap } from "rxjs";
 import { playSfx } from "../audio/sfx";
-import { orderProjectFields, type FieldValue, type ItemDraft } from "../domain/item";
+import { orderProjectFields, type FieldValue, type ItemDraft, type ProjectFieldRecord } from "../domain/item";
 import "../editor/markdown-editor.element";
 import type { UpMarkdownEditorElement } from "../editor/markdown-editor.element";
 import type { UiStore } from "../state/ui-store";
@@ -85,7 +86,11 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
   const draftTitle$ = slice(ui.activeFormSession$, (s) => s.draft.title);
   const draftBody$ = slice(ui.activeFormSession$, (s) => s.draft.body);
   const formMode$ = slice(ui.activeFormSession$, (s) => s.mode);
-  const sessionKey$ = slice(ui.activeFormSession$, (s) => `${s.mode}:${s.editingLocalId ?? "new"}`);
+  const sessionStart$ = slice(
+    ui.activeFormSession$,
+    (s) => s,
+    (a, b) => a.mode === b.mode && a.editingLocalId === b.editingLocalId,
+  );
 
   const labelsView$ = derive([ws.labels$, ws.labelMap$, draftLabels$], (repoLabels, labelMap, draftLabels) => {
     const names = [...new Set([...repoLabels.map((l) => l.name), ...draftLabels])];
@@ -96,17 +101,20 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
     });
   });
 
-  const dynamicFieldsView$ = derive([draftFields$, ws.fields$, ui.activeView$], (draftFields, fields, activeView) => {
-    const { primary, extra } = orderProjectFields(fields, activeView, draftFields);
+  const renderField = (f: ProjectFieldRecord) =>
+    observe(slice(draftFields$, (vals) => vals[f.id]).pipe(map((val) => renderFieldControl(f, val, (next) => setFieldValue(f.id, next)))));
+
+  const dynamicFieldsView$ = derive([sessionStart$, ws.fields$, ui.activeView$], (session, fields, activeView) => {
+    const { primary, extra } = orderProjectFields(fields, activeView, session.draft.fields);
     if (primary.length === 0 && extra.length === 0) return nothing;
     return html`
-      ${primary.map((f) => renderFieldControl(f, draftFields[f.id], (val) => setFieldValue(f.id, val)))}
+      ${repeat(primary, (f) => f.id, renderField)}
       ${
         extra.length > 0
           ? html`
               <details class="more-fields">
                 <summary>More fields (${extra.length})</summary>
-                <div class="more-fields-body">${extra.map((f) => renderFieldControl(f, draftFields[f.id], (val) => setFieldValue(f.id, val)))}</div>
+                <div class="more-fields-body">${repeat(extra, (f) => f.id, renderField)}</div>
               </details>
             `
           : nothing
@@ -115,7 +123,7 @@ export const DetailFormComponent = component(({ ws, ui }: { ws: WorkspaceStore; 
   });
 
   const focusEffect$ = new Observable<void>(() => {
-    const sub = sessionKey$.subscribe(() => queueMicrotask(() => titleInputEl?.focus()));
+    const sub = sessionStart$.subscribe(() => queueMicrotask(() => titleInputEl?.focus()));
     return () => sub.unsubscribe();
   });
 

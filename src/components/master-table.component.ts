@@ -2,7 +2,15 @@ import { html, nothing } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { repeat } from "lit/directives/repeat.js";
 import { combineLatest, map, Observable } from "rxjs";
-import { fieldKey, formatFieldValue, formatItemNum, type KnowledgeItemSummary, type LabelRecord, type ProjectFieldRecord } from "../domain/item";
+import {
+  fieldKey,
+  formatFieldValue,
+  formatItemNum,
+  getItemUpdatedAt,
+  type KnowledgeItemSummary,
+  type LabelRecord,
+  type ProjectFieldRecord,
+} from "../domain/item";
 import type { SortDir, SortKey, SortState } from "../domain/view-filter";
 import { component, derive, icon, observe, onIntersect, withEffect } from "../ui-kit";
 import "./master-table.component.css";
@@ -28,6 +36,21 @@ function formatNumCell(it: KnowledgeItemSummary): string {
   if (it.syncStatus === "error") return `${base}×`;
   if (it.syncStatus === "pending_create" || it.syncStatus === "pending_update") return `${base}*`;
   return base;
+}
+
+function formatRelativeTime(iso: string, nowMs: number): { label: string; full: string } {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return { label: "—", full: "" };
+  const sec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  let label: string;
+  if (sec < 60) label = "now";
+  else if (sec < 3600) label = `${Math.floor(sec / 60)}m`;
+  else if (sec < 86400) label = `${Math.floor(sec / 3600)}h`;
+  else if (sec < 2592000) label = `${Math.floor(sec / 86400)}d`;
+  else if (sec < 31536000) label = `${Math.floor(sec / 2592000)}mo`;
+  else label = `${Math.floor(sec / 31536000)}y`;
+  const full = new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return { label, full };
 }
 
 export const MasterTableComponent = component((props: MasterTableProps) => {
@@ -85,7 +108,7 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
         ${columns.map((col, i) =>
           renderHeaderCell(`col-f${i}`, col.name, fieldKey(col.id), col.dataType === "NUMBER" || col.dataType === "DATE" ? "desc" : "asc", sort, col.dataType),
         )}
-        ${renderHeaderCell("col-links", "Links", "links", "desc", sort)}
+        ${renderHeaderCell("col-updated", "Updated", "updated", "desc", sort)}
       </tr>
     `,
   );
@@ -94,6 +117,7 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     map(([{ items, totalCount }, columns, labelMap]) => {
       const hasMore = items.length < totalCount;
       const sentinelIdx = hasMore ? Math.max(0, items.length - 18) : -1;
+      const nowMs = Date.now();
 
       return repeat(
         items,
@@ -102,6 +126,8 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
           const firstColVal = columns[0] ? formatFieldValue(it.fields[columns[0].id]) : "";
           const compactMeta = [it.labels.join(", "), firstColVal].filter(Boolean).join(" · ") || "—";
           const isSentinel = idx === sentinelIdx;
+          const updatedIso = getItemUpdatedAt(it);
+          const updated = formatRelativeTime(updatedIso, nowMs);
           return html`
             <tr
               data-local-id=${it.localId}
@@ -130,7 +156,9 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
                 }
               </td>
               ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${renderFieldValue(col, it.fields[col.id], { compact: true })}</td>`)}
-              <td class="col-links tabular">${it.outgoingCount}↗ ${it.incomingCount}↙</td>
+              <td class="col-updated tabular" title=${updated.full || nothing}>
+                ${updated.full ? html`<time datetime=${updatedIso}>${updated.label}</time>` : html`<span class="empty-val">—</span>`}
+              </td>
             </tr>
           `;
         },

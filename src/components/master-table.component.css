@@ -100,9 +100,9 @@
         }
       }
 
-      &.col-links {
+      &.col-updated {
         padding-right: var(--s4);
-        width: 68px;
+        width: 92px;
         text-align: right;
 
         & .sort-btn {
@@ -182,7 +182,7 @@
           }
         }
 
-        &.col-links {
+        &.col-updated {
           padding-right: var(--s4);
           text-align: right;
           font-size: var(--text-xs);
@@ -255,7 +255,7 @@
   }
 
   @container master (max-width: 620px) {
-    & table .col-links,
+    & table .col-updated,
     & table .col-f0 {
       display: none;
     }

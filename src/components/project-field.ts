@@ -138,7 +138,9 @@ export function renderFieldControl(
           step=${type === "number" ? "any" : nothing}
           .value=${strVal}
           @input=${(e: InputEvent) => {
-            const raw = (e.currentTarget as HTMLInputElement).value;
+            const el = e.currentTarget as HTMLInputElement;
+            if (type === "number" && el.validity.badInput) return;
+            const raw = el.value;
             onChange(type === "number" ? (raw.trim() === "" ? null : Number(raw)) : raw || null);
           }}
         />

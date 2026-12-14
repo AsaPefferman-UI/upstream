@@ -273,6 +273,11 @@ export function formatItemNum(item: Pick<KnowledgeItem, "issueNumber">, draftLab
   return item.issueNumber != null ? `#${item.issueNumber}` : draftLabel;
 }
 
+export function getItemUpdatedAt(item: Pick<KnowledgeItem, "remoteUpdatedAt" | "localUpdatedAt" | "syncStatus">): string {
+  if (item.syncStatus !== "synced" && item.localUpdatedAt > item.remoteUpdatedAt) return item.localUpdatedAt;
+  return item.remoteUpdatedAt || item.localUpdatedAt;
+}
+
 export function orderProjectFields(
   fields: readonly ProjectFieldRecord[],
   activeView: ProjectViewRecord | null,

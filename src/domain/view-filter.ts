@@ -1,5 +1,6 @@
 import {
   flattenFieldsText,
+  getItemUpdatedAt,
   orderProjectFields,
   type FieldValue,
   type ItemDraft,
@@ -200,7 +201,7 @@ export function createDraftFromContext(
 }
 
 export type SortDir = "asc" | "desc";
-export type SortKey = "num" | "title" | "labels" | "links" | `field:${string}`;
+export type SortKey = "num" | "title" | "labels" | "updated" | `field:${string}`;
 export interface SortState {
   key: SortKey;
   dir: SortDir;
@@ -229,7 +230,10 @@ export function sortItems<T extends KnowledgeItemSummary>(items: readonly T[], s
     if (sort.key === "num") return it.issueNumber;
     if (sort.key === "title") return it.title.trim() || null;
     if (sort.key === "labels") return it.labels.length ? it.labels.join(", ") : null;
-    if (sort.key === "links") return it.outgoingCount + it.incomingCount;
+    if (sort.key === "updated") {
+      const ms = Date.parse(getItemUpdatedAt(it));
+      return Number.isNaN(ms) ? null : ms;
+    }
     if (!fid) return null;
 
     const val = it.fields[fid];

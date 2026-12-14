@@ -132,8 +132,7 @@ describe("Dynamic GitHub ProjectV2 View Filter Engine", () => {
       title: "Paper 10",
       labels: ["Tech"],
       fields: { F_STATUS: "Done", F_PRIORITY: 2 },
-      outgoingCount: 1,
-      incomingCount: 2,
+      remoteUpdatedAt: "2026-12-12T10:00:00Z",
     });
     const b = makeItem({
       localId: "b",
@@ -141,8 +140,8 @@ describe("Dynamic GitHub ProjectV2 View Filter Engine", () => {
       title: "paper 2",
       labels: [],
       fields: { F_STATUS: "Todo", F_PRIORITY: 10 },
-      outgoingCount: 0,
-      incomingCount: 0,
+      remoteUpdatedAt: "",
+      localUpdatedAt: "",
     });
     const c = makeItem({
       localId: "c",
@@ -150,8 +149,8 @@ describe("Dynamic GitHub ProjectV2 View Filter Engine", () => {
       title: "Alpha",
       labels: ["Idea"],
       fields: { F_STATUS: "In Progress" },
-      outgoingCount: 5,
-      incomingCount: 0,
+      syncStatus: "pending_create",
+      localUpdatedAt: "2026-12-14T12:00:00Z",
     });
     const rows = [a, b, c];
 
@@ -165,8 +164,9 @@ describe("Dynamic GitHub ProjectV2 View Filter Engine", () => {
     // Empty labels pinned to bottom even on descending sort
     expect(sortItems(rows, { key: "labels", dir: "desc" }, FIELDS).map((i) => i.localId)).toEqual(["a", "c", "b"]);
 
-    // Links: total outgoing + incoming (0 is a valid number, not empty)
-    expect(sortItems(rows, { key: "links", dir: "desc" }, FIELDS).map((i) => i.localId)).toEqual(["c", "a", "b"]);
+    // Updated: newest first on desc, oldest first on asc, empty timestamps pinned to bottom
+    expect(sortItems(rows, { key: "updated", dir: "desc" }, FIELDS).map((i) => i.localId)).toEqual(["c", "a", "b"]);
+    expect(sortItems(rows, { key: "updated", dir: "asc" }, FIELDS).map((i) => i.localId)).toEqual(["a", "c", "b"]);
 
     // SINGLE_SELECT sorts by GitHub option order (Todo < In Progress < Done), not alphabetically
     expect(sortItems(rows, { key: fieldKey("F_STATUS"), dir: "asc" }, FIELDS).map((i) => i.localId)).toEqual(["b", "c", "a"]);
