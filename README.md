@@ -4,7 +4,7 @@
 
 # Upstream
 
-GitHub Projects is a great database and a painfully slow UI. **Upstream** is a tiny, frontend-only web app that mirrors a GitHub ProjectV2 into SQLite-WASM in your browser so searching, filtering, editing, and triaging feel instant while GitHub stays your source of truth. Works offline too!
+GitHub Projects is a great database trapped behind a painfully slow UI. **Upstream** is a tiny, frontend-only web app that mirrors a GitHub ProjectV2 into SQLite-WASM in your browser so searching, filtering, editing, and triaging feel instant while GitHub stays your source of truth. Works offline too!
 
 No backend server. No hosted sync service. Authenticate with GitHub PAT.
 
