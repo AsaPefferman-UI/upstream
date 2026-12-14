@@ -25,6 +25,9 @@ export interface ItemRowWriteExtras {
   conflictRemote?: ItemSnapshot | null;
   syncStatus?: SyncItemStatus;
   syncError?: string;
+  commentsCount?: number;
+  commentsFetchedAt?: string;
+  isLocked?: boolean;
 }
 
 export function buildSyncItemIndexStmts(localId: string, body: string, fields: Record<string, FieldValue>): SqlStatement[] {
@@ -59,8 +62,9 @@ export function buildInsertItemStmts(localId: string, snap: ItemSnapshot, extras
         item_type, state, is_archived,
         title, body, url, labels_json, labels_text, fields_json, fields_text,
         remote_updated_at, local_updated_at, base_snapshot_json,
-        dirty_fields_json, conflict_remote_json, sync_status, sync_error
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        dirty_fields_json, conflict_remote_json, sync_status, sync_error,
+        comments_count, comments_fetched_at, is_locked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         localId,
         extras.projectItemId ?? null,
@@ -84,6 +88,9 @@ export function buildInsertItemStmts(localId: string, snap: ItemSnapshot, extras
         extras.conflictRemote ? JSON.stringify(extras.conflictRemote) : null,
         extras.syncStatus ?? "synced",
         extras.syncError ?? "",
+        extras.commentsCount ?? 0,
+        extras.commentsFetchedAt ?? "",
+        extras.isLocked ? 1 : 0,
       ],
     },
     ...buildSyncItemIndexStmts(localId, snap.body, fields),
@@ -122,6 +129,9 @@ export function buildUpdateItemStmts(localId: string, snap: ItemSnapshot, extras
   if (extras.conflictRemote !== undefined) pushCol("conflict_remote_json", extras.conflictRemote ? JSON.stringify(extras.conflictRemote) : null);
   if (extras.syncStatus !== undefined) pushCol("sync_status", extras.syncStatus);
   if (extras.syncError !== undefined) pushCol("sync_error", extras.syncError);
+  if (extras.commentsCount !== undefined) pushCol("comments_count", extras.commentsCount);
+  if (extras.commentsFetchedAt !== undefined) pushCol("comments_fetched_at", extras.commentsFetchedAt);
+  if (extras.isLocked !== undefined) pushCol("is_locked", extras.isLocked ? 1 : 0);
 
   params.push(localId);
   return [{ sql: `UPDATE items SET ${sets.join(", ")} WHERE local_id = ?`, params }, ...buildSyncItemIndexStmts(localId, snap.body, fields)];

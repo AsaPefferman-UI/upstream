@@ -25,6 +25,8 @@ export interface RawGraphQLItemNode {
     state?: string;
     url?: string;
     updatedAt?: string;
+    locked?: boolean;
+    comments?: { totalCount?: number } | null;
     labels?: { nodes?: Array<{ name?: string }> };
   } | null;
   fieldValues?: {
@@ -95,6 +97,8 @@ export function mapRemoteNodeToItem(node: RawGraphQLItemNode): RemoteMappedItem 
     isArchived: Boolean(node.isArchived),
     url: content.url || "",
     remoteUpdatedAt: maxIsoDate(node.updatedAt, content.updatedAt),
+    commentsCount: typeof content.comments?.totalCount === "number" ? content.comments.totalCount : 0,
+    isLocked: Boolean(content.locked),
     snapshot,
   };
 }

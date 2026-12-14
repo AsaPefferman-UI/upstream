@@ -1,6 +1,7 @@
 import type { LabelRecord, ProjectFieldOption, ProjectFieldRecord, ProjectViewRecord } from "../domain/item";
 import { mapRemoteNodeToItem, type RawGraphQLItemNode } from "./mapper";
 import {
+  ADD_COMMENT_MUTATION,
   ADD_PROJECT_ITEM_MUTATION,
   BOOTSTRAP_QUERY,
   buildBatchFieldMutation,
@@ -10,7 +11,10 @@ import {
   DELETE_ISSUE_MUTATION,
   DELETE_LABEL_MUTATION,
   DELETE_PROJECT_ITEM_MUTATION,
+  ISSUE_COMMENTS_PAGE_QUERY,
   ITEM_IDS_PAGE_QUERY,
+  NODE_BODY_HTML_QUERY,
+  RECENT_ISSUE_COMMENTS_QUERY,
   RECENT_REPO_ISSUES_QUERY,
   SINGLE_ITEM_QUERY,
   UPDATE_ISSUE_MUTATION,
@@ -25,6 +29,8 @@ import {
   type GitHubRateLimit,
   type ItemIdsPage,
   type RecentRepoIssue,
+  type RemoteComment,
+  type RemoteCommentsPage,
   type RemoteItemsPage,
   type WarmDeltaPage,
 } from "./types";
@@ -72,7 +78,7 @@ export async function githubGraphql<T>(
   token: string,
   query: string,
   variables: Record<string, unknown>,
-  opts?: { allowPartialData?: boolean; fetchImpl?: typeof fetch },
+  opts?: { allowPartialData?: boolean; fetchImpl?: typeof fetch; signal?: AbortSignal },
 ): Promise<{ data: T; headers: Headers }> {
   const fetchImpl = opts?.fetchImpl ?? fetch;
   let response: Response;
@@ -81,8 +87,10 @@ export async function githubGraphql<T>(
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),
+      signal: opts?.signal,
     });
   } catch (err) {
+    if ((err as { name?: string })?.name === "AbortError") throw err;
     throw new GitHubApiError(err instanceof Error ? err.message : "Network request failed", { status: 0, transient: true });
   }
 
@@ -121,14 +129,32 @@ function requireProject<T>(data: ProjectOwnerPayload<T>): T {
   return proj;
 }
 
+interface RawCommentNode {
+  id: string;
+  body: string;
+  url: string;
+  createdAt: string;
+  isMinimized?: boolean;
+  author?: { login?: string } | null;
+}
+
+const mapRawComment = (n: RawCommentNode): RemoteComment => ({
+  id: n.id,
+  authorLogin: n.author?.login || "ghost",
+  body: n.body || "",
+  url: n.url || "",
+  createdAt: n.createdAt || "",
+  isMinimized: Boolean(n.isMinimized),
+});
+
 const mapNodes = (nodes: RawGraphQLItemNode[]) => nodes.map(mapRemoteNodeToItem).filter((i): i is NonNullable<typeof i> => i !== null);
 
 export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch = fetch): GitHubGateway {
   const restContentsUrl = (repoPath: string) =>
     `${REST_ENDPOINT}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${repoPath.split("/").map(encodeURIComponent).join("/")}`;
 
-  const graphql = <T>(query: string, variables: Record<string, unknown>, allowPartialData = false) =>
-    githubGraphql<T>(config.token, query, variables, { allowPartialData, fetchImpl });
+  const graphql = <T>(query: string, variables: Record<string, unknown>, opts?: { allowPartialData?: boolean; signal?: AbortSignal }) =>
+    githubGraphql<T>(config.token, query, variables, { ...opts, fetchImpl });
 
   const projectVars = (extra: Record<string, unknown>) => ({ owner: config.owner, projectNumber: config.projectNumber, ...extra });
 
@@ -158,7 +184,7 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
       const { data, headers } = await graphql<ProjectOwnerPayload<RawProj> & { viewer: BootstrapData["viewer"]; repository: RawRepo | null }>(
         BOOTSTRAP_QUERY,
         projectVars({ repo: config.repo }),
-        true,
+        { allowPartialData: true },
       );
       const repo = data.repository;
       const proj = data.repositoryOwner?.projectV2 ?? null;
@@ -245,6 +271,39 @@ export function createGitHubClient(config: GitHubConfig, fetchImpl: typeof fetch
         url,
         updatedAt,
       }));
+    },
+
+    async fetchIssueCommentsPage(issueId, after, signal): Promise<RemoteCommentsPage> {
+      const { data } = await graphql<{
+        rateLimit: GitHubRateLimit | null;
+        node: { locked?: boolean; comments?: { totalCount: number; pageInfo: PageInfo; nodes: RawCommentNode[] } } | null;
+      }>(ISSUE_COMMENTS_PAGE_QUERY, { issueId, after }, { signal });
+      if (!data.node?.comments) {
+        return { exists: false, isLocked: false, comments: [], totalCount: 0, hasNextPage: false, endCursor: null, rateLimit: data.rateLimit };
+      }
+      return {
+        exists: true,
+        isLocked: Boolean(data.node.locked),
+        comments: data.node.comments.nodes.map(mapRawComment),
+        totalCount: data.node.comments.totalCount,
+        ...data.node.comments.pageInfo,
+        rateLimit: data.rateLimit,
+      };
+    },
+
+    async fetchRecentIssueComments(issueId, last = 10): Promise<RemoteComment[]> {
+      const { data } = await graphql<{ node: { comments?: { nodes: RawCommentNode[] } } | null }>(RECENT_ISSUE_COMMENTS_QUERY, { issueId, last });
+      return (data.node?.comments?.nodes ?? []).map(mapRawComment);
+    },
+
+    async fetchNodeBodyHtml(nodeId: string): Promise<string | null> {
+      const { data } = await graphql<{ node: { bodyHTML?: string } | null }>(NODE_BODY_HTML_QUERY, { id: nodeId });
+      return data.node?.bodyHTML ?? null;
+    },
+
+    async addComment(input): Promise<RemoteComment> {
+      const { data } = await graphql<{ addComment: { commentEdge: { node: RawCommentNode } } }>(ADD_COMMENT_MUTATION, { input });
+      return mapRawComment(data.addComment.commentEdge.node);
     },
 
     async createLabel(input): Promise<LabelRecord> {

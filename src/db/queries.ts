@@ -42,6 +42,9 @@ export interface RawItemRow {
   conflict_remote_json: string | null;
   sync_status: string;
   sync_error: string;
+  comments_count: number;
+  comments_fetched_at: string;
+  is_locked: number;
   outgoing_count?: number;
   incoming_count?: number;
 }
@@ -89,6 +92,9 @@ export function hydrateItem(row: RawItemRow): KnowledgeItem {
     conflictRemote: safeJsonParse<ItemSnapshot | null>(row.conflict_remote_json, null),
     syncStatus: (row.sync_status as SyncItemStatus) || "synced",
     syncError: row.sync_error || "",
+    commentsCount: Number(row.comments_count ?? 0),
+    commentsFetchedAt: row.comments_fetched_at || "",
+    isLocked: Boolean(row.is_locked),
   };
 }
 
@@ -169,10 +175,12 @@ export async function queryAllItems(db: DatabasePort): Promise<KnowledgeItemSumm
     `SELECT i.*,
       (SELECT COUNT(*) FROM item_links l WHERE l.source_local_id = i.local_id) AS outgoing_count,
       (SELECT COUNT(*) FROM item_links l
-        WHERE (i.issue_number IS NOT NULL AND l.target_issue_number = i.issue_number)
-           OR l.target_local_id = i.local_id) AS incoming_count
+        JOIN items s ON s.local_id = l.source_local_id
+        WHERE ((i.issue_number IS NOT NULL AND l.target_issue_number = i.issue_number)
+           OR l.target_local_id = i.local_id)
+          AND s.is_archived = 0 AND s.item_type != 'DRAFT_ISSUE') AS incoming_count
      FROM items i
-     WHERE i.is_archived = 0
+     WHERE i.is_archived = 0 AND i.item_type != 'DRAFT_ISSUE'
      ORDER BY
        CASE WHEN i.sync_status = 'pending_create' THEN 0 ELSE 1 END ASC,
        COALESCE(i.issue_number, 999999999) DESC,
@@ -186,7 +194,7 @@ export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit =
   const trimmed = rawQuery.trim();
   if (!trimmed) {
     const rows = await db.query<RawItemRow>(
-      `SELECT * FROM items WHERE is_archived = 0
+      `SELECT * FROM items WHERE is_archived = 0 AND item_type != 'DRAFT_ISSUE'
        ORDER BY CASE WHEN sync_status = 'pending_create' THEN 0 ELSE 1 END ASC, remote_updated_at DESC, local_updated_at DESC LIMIT ?`,
       [limit],
     );
@@ -198,7 +206,7 @@ export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit =
     return q
       ? db.query<RawItemRow>(
           `SELECT i.* FROM items_fts f JOIN items i ON i.rowid = f.rowid
-           WHERE items_fts MATCH ? AND i.is_archived = 0 ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC LIMIT ?`,
+           WHERE items_fts MATCH ? AND i.is_archived = 0 AND i.item_type != 'DRAFT_ISSUE' ORDER BY bm25(items_fts) ASC, i.remote_updated_at DESC LIMIT ?`,
           [q, limit],
         )
       : Promise.resolve([]);
@@ -207,7 +215,7 @@ export async function searchItemsFts(db: DatabasePort, rawQuery: string, limit =
   const digits = trimmed.replace(/^#/, "");
   if (/^\d+$/.test(digits)) {
     const numRows = await db.query<RawItemRow>(
-      "SELECT * FROM items WHERE is_archived = 0 AND CAST(issue_number AS TEXT) LIKE ? ORDER BY issue_number DESC LIMIT ?",
+      "SELECT * FROM items WHERE is_archived = 0 AND item_type != 'DRAFT_ISSUE' AND CAST(issue_number AS TEXT) LIKE ? ORDER BY issue_number DESC LIMIT ?",
       [`${digits}%`, limit],
     );
     if (numRows.length >= limit) return numRows.map(hydrateItem);
@@ -238,7 +246,7 @@ export async function findPotentialDuplicates(
     const rows = await db.query<RawItemRow>(
       `SELECT DISTINCT i.* FROM item_urls u
        JOIN items i ON i.local_id = u.item_local_id
-       WHERE i.is_archived = 0 AND u.normalized_url IN (${placeholders})`,
+       WHERE i.is_archived = 0 AND i.item_type != 'DRAFT_ISSUE' AND u.normalized_url IN (${placeholders})`,
       list,
     );
     for (const row of rows) {
@@ -276,7 +284,7 @@ export async function getBacklinks(
       `SELECT DISTINCT 'out' AS _dir, i.* FROM item_links l
        JOIN items i ON (l.target_issue_number > 0 AND i.issue_number = l.target_issue_number)
                     OR (l.target_local_id != '' AND i.local_id = l.target_local_id)
-       WHERE l.source_local_id = ? AND i.local_id != ?`,
+       WHERE l.source_local_id = ? AND i.local_id != ? AND i.is_archived = 0 AND i.item_type != 'DRAFT_ISSUE'`,
     );
     params.push(item.localId, item.localId);
   }
@@ -285,7 +293,7 @@ export async function getBacklinks(
       `SELECT DISTINCT 'in' AS _dir, i.* FROM item_links l
        JOIN items i ON i.local_id = l.source_local_id
        WHERE ((? > 0 AND l.target_issue_number = ?) OR l.target_local_id = ?)
-         AND i.local_id != ?`,
+         AND i.local_id != ? AND i.is_archived = 0 AND i.item_type != 'DRAFT_ISSUE'`,
     );
     params.push(item.issueNumber ?? 0, item.issueNumber ?? 0, item.localId, item.localId);
   }

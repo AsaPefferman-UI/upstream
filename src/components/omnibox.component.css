@@ -2,6 +2,7 @@
   anchor-name: --omnibox-anchor;
   width: 100%;
   min-width: 0;
+  overflow: hidden;
   height: 28px;
   padding: 0 6px 0 9px;
   display: flex;
@@ -129,11 +130,13 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .omnibox-component .shortcut {
     display: none;
   }
+}
 
+@media (max-width: 640px) {
   [popover].quick-menu-popover {
     left: var(--s2);
     width: calc(100vw - var(--s4));

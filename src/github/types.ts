@@ -121,7 +121,28 @@ export interface RemoteMappedItem {
   isArchived: boolean;
   url: string;
   remoteUpdatedAt: string;
+  commentsCount?: number;
+  isLocked?: boolean;
   snapshot: ItemSnapshot;
+}
+
+export interface RemoteComment {
+  id: string;
+  authorLogin: string;
+  body: string;
+  url: string;
+  createdAt: string;
+  isMinimized: boolean;
+}
+
+export interface RemoteCommentsPage {
+  exists: boolean;
+  isLocked: boolean;
+  comments: RemoteComment[];
+  totalCount: number;
+  hasNextPage: boolean;
+  endCursor: string | null;
+  rateLimit: GitHubRateLimit | null;
 }
 
 export interface RemoteItemsPage {
@@ -188,6 +209,10 @@ export interface GitHubGateway {
   fetchProjectItemIdsPage(after: string | null): Promise<ItemIdsPage>;
   fetchSingleProjectItem(projectItemId: string): Promise<{ item: RemoteMappedItem | null; rateLimit: GitHubRateLimit | null }>;
   fetchRecentRepoIssues(limit?: number): Promise<RecentRepoIssue[]>;
+  fetchIssueCommentsPage(issueId: string, after: string | null, signal?: AbortSignal): Promise<RemoteCommentsPage>;
+  fetchRecentIssueComments(issueId: string, last?: number): Promise<RemoteComment[]>;
+  fetchNodeBodyHtml?(nodeId: string): Promise<string | null>;
+  addComment(input: { subjectId: string; body: string }): Promise<RemoteComment>;
   createLabel(input: { repositoryId: string; name: string; color: string; description?: string }): Promise<LabelRecord>;
   createIssue(input: { repositoryId: string; title: string; body: string; labelIds: string[] }): Promise<CreatedIssueResult>;
   updateIssue(input: { id: string; title?: string; body?: string; state?: "OPEN" | "CLOSED"; labelIds?: string[] }): Promise<{ updatedAt: string }>;

@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { createLocalComment, discardLocalComment, getCommentsForItem, retryFailedComment } from "../db/comments";
 import { createLocalItem, createLocalLabel, resolveItemConflict, retryFailedItem, revertItemToServerState, updateLocalItem } from "../db/mutations";
 import { createNodeSqliteDb } from "../db/node-db";
 import type { DatabasePort } from "../db/port";
-import { getItemByLocalId, getOutboxJobs, getProjectViews, getSyncBindingState } from "../db/queries";
+import { getItemByLocalId, getOutboxJobs, getProjectViews, getSyncBindingState, queryAllItems } from "../db/queries";
 import { fieldKey, type ItemDraft, type ItemSnapshot, type LabelRecord, type ProjectFieldRecord, type ProjectViewRecord } from "../domain/item";
-import { GitHubApiError, type BootstrapData, type GitHubGateway, type RemoteMappedItem } from "../github/types";
+import { GitHubApiError, type BootstrapData, type GitHubGateway, type RemoteComment, type RemoteMappedItem } from "../github/types";
 import { createMemoryMediaStore } from "../media/opfs-store";
 import { saveLocalMedia } from "../media/resolver";
 import { isSameRemote } from "../state/config";
+import { COMMENT_SWR_TTL_MS, isCommentsStale, pullIssueComments } from "./comments";
 import { createSyncEngine } from "./engine";
 import { threeWayMerge } from "../domain/merge";
 import { drainOutbox } from "./outbox";
@@ -16,13 +18,17 @@ import { clearRemoteProjectItems, rehomeLocalForRemote } from "./rehome";
 
 interface FakeGitHubState {
   items: RemoteMappedItem[];
+  commentsByIssueId: Map<string, RemoteComment[]>;
+  commentPageSize: number;
   labels: LabelRecord[];
   fields: ProjectFieldRecord[];
   views: ProjectViewRecord[];
   uploadedMedia: Map<string, string>;
   nextIssueNumber: number;
+  nextCommentId: number;
   calls: string[];
   failOnceOn?: string;
+  failAfterCommitOnceOn?: string;
   permanentFailOn?: string;
 }
 
@@ -40,6 +46,8 @@ function makeDraft(overrides: Partial<ItemDraft> = {}): ItemDraft {
 function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: GitHubGateway; state: FakeGitHubState } {
   const state: FakeGitHubState = {
     items: structuredClone(initialItems),
+    commentsByIssueId: new Map(),
+    commentPageSize: 100,
     labels: [
       { id: "LA_Idea", name: "Idea", color: "ffffff", description: "" },
       { id: "LA_UROP", name: "UROP", color: "ffffff", description: "" },
@@ -98,6 +106,7 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
     ],
     uploadedMedia: new Map(),
     nextIssueNumber: 500,
+    nextCommentId: 100,
     calls: [],
   };
 
@@ -198,6 +207,67 @@ function createFakeGitHub(initialItems: RemoteMappedItem[] = []): { gateway: Git
     async fetchRecentRepoIssues() {
       state.calls.push("recentIssues");
       return [];
+    },
+
+    async fetchIssueCommentsPage(issueId, after, signal) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      state.calls.push(`comments:${issueId}:${after ?? "0"}`);
+      maybeFail("fetchIssueCommentsPage");
+      const item = state.items.find((i) => i.issueId === issueId);
+      if (!item) {
+        return {
+          exists: false,
+          isLocked: false,
+          comments: [],
+          totalCount: 0,
+          hasNextPage: false,
+          endCursor: null,
+          rateLimit: { cost: 1, remaining: 4985, resetAt: "2026-12-12T04:00:00Z" },
+        };
+      }
+      const list = state.commentsByIssueId.get(issueId) ?? [];
+      const start = after ? Number(after) : 0;
+      const slice = list.slice(start, start + state.commentPageSize);
+      const next = start + state.commentPageSize;
+      return {
+        exists: true,
+        isLocked: Boolean(item.isLocked),
+        comments: structuredClone(slice),
+        totalCount: list.length,
+        hasNextPage: next < list.length,
+        endCursor: next < list.length ? String(next) : null,
+        rateLimit: { cost: 1, remaining: 4985, resetAt: "2026-12-12T04:00:00Z" },
+      };
+    },
+
+    async fetchRecentIssueComments(issueId, last = 10) {
+      state.calls.push(`recentComments:${issueId}`);
+      const list = state.commentsByIssueId.get(issueId) ?? [];
+      return structuredClone(list.slice(-last));
+    },
+
+    async addComment(input) {
+      state.calls.push(`addComment:${input.subjectId}`);
+      maybeFail("addComment");
+      const list = state.commentsByIssueId.get(input.subjectId) ?? [];
+      const id = `IC_${state.nextCommentId++}`;
+      const created: RemoteComment = {
+        id,
+        authorLogin: "chuanqisun",
+        body: input.body.replace(/\n/g, "\r\n"),
+        url: `https://github.com/chuanqisun/paper-db-dev/issues/1#issuecomment-${id}`,
+        createdAt: new Date().toISOString(),
+        isMinimized: false,
+      };
+      list.push(created);
+      state.commentsByIssueId.set(input.subjectId, list);
+      const item = state.items.find((i) => i.issueId === input.subjectId);
+      if (item) item.commentsCount = list.length;
+      if (state.failAfterCommitOnceOn === "addComment") {
+        state.failAfterCommitOnceOn = undefined;
+        throw new GitHubApiError("Network dropped after commit", { status: 0, transient: true });
+      }
+      return structuredClone(created);
     },
 
     async createLabel(input) {
@@ -857,5 +927,180 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(attached.snapshot.title).toBe("Shared Issue Updated Offline");
     expect(attached.snapshot.fields).toEqual({ F10_STATUS: "Reference" });
     engine10.dispose();
+  });
+
+  it("persists remote DRAFT_ISSUEs for rehome/overwrite without surfacing them in queryAllItems", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    const draftRemote: RemoteMappedItem = {
+      projectItemId: "PVTI_DRAFT_9",
+      fullDatabaseId: "9009",
+      issueId: null,
+      issueNumber: null,
+      itemType: "DRAFT_ISSUE",
+      isArchived: false,
+      url: "",
+      remoteUpdatedAt: "2026-12-01T00:00:00Z",
+      snapshot: { title: "Remote Draft Card", body: "", state: "OPEN", labels: [], fields: { F_STATUS: "Reference" } },
+    };
+    const remoteA = createFakeGitHub([makeRemoteItem(10, { title: "Real Issue", fields: { F_STATUS: "Todo" } }), draftRemote]);
+    const engineA = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteA.gateway, isNavigatorOnline: () => true });
+    await engineA.start();
+    engineA.dispose();
+
+    // Hidden from UI list, but persisted in DB
+    expect((await queryAllItems(db)).map((i) => i.title)).toEqual(["Real Issue"]);
+    expect((await getItemByLocalId(db, "PVTI_DRAFT_9"))?.itemType).toBe("DRAFT_ISSUE");
+
+    // Rehome / overwrite writes both the issue and the persisted draft to target remote
+    const remoteB = createFakeGitHub([]);
+    remoteB.gateway.config.repo = "paper-db-target";
+    remoteB.gateway.config.projectNumber = 12;
+    const bootB = await remoteB.gateway.bootstrap();
+    await rehomeLocalForRemote(db, media, bootB, { sameRepo: false });
+
+    const engineB = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteB.gateway, isNavigatorOnline: () => true });
+    await engineB.syncNow({ forceFullCold: true });
+    expect(remoteB.state.items.map((i) => i.snapshot.title).sort()).toEqual(["Real Issue", "Remote Draft Card"]);
+    engineB.dispose();
+  });
+
+  it("handles lazy SWR comment caching, safe multi-page pruning, and retry-dedup without double-posting", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    const item = makeRemoteItem(350, { title: "Advisory" });
+    item.commentsCount = 3;
+    const { gateway, state } = createFakeGitHub([item]);
+    state.commentPageSize = 2;
+    state.commentsByIssueId.set("I_350", [
+      { id: "IC_1", authorLogin: "alice", body: "Done", url: "https://gh/1", createdAt: "2026-12-01T10:00:00Z", isMinimized: false },
+      { id: "IC_2", authorLogin: "bob", body: "Second", url: "https://gh/2", createdAt: "2026-12-02T10:00:00Z", isMinimized: true },
+      { id: "IC_3", authorLogin: "ghost", body: "Third", url: "https://gh/3", createdAt: "2026-12-03T10:00:00Z", isMinimized: false },
+    ]);
+
+    const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
+    await engine.start();
+
+    // 1. Lazy SWR pulls all 2 pages and caches all 3 comments
+    const res1 = await engine.ensureCommentsFresh("PVTI_350");
+    expect(res1?.fetched).toBe(true);
+    expect((await getCommentsForItem(db, "PVTI_350")).map((c) => c.remoteCommentId)).toEqual(["IC_1", "IC_2", "IC_3"]);
+
+    // 2. Fresh cache skips redundant fetch (even after a ProjectV2 field edit!)
+    const callsBefore = state.calls.length;
+    const freshItem = (await getItemByLocalId(db, "PVTI_350"))!;
+    expect(isCommentsStale(freshItem, 3, new Date().toISOString())).toBe(false);
+    expect((await engine.ensureCommentsFresh("PVTI_350"))?.fetched).toBe(false);
+    expect(state.calls.length).toBe(callsBefore);
+
+    // 3. Soft 60s TTL picks up silent remote edit + deletion (even when Issue.updatedAt did not change)
+    state.commentsByIssueId.set("I_350", [
+      { id: "IC_1", authorLogin: "alice", body: "Done (edited)", url: "https://gh/1", createdAt: "2026-12-01T10:00:00Z", isMinimized: false },
+      { id: "IC_3", authorLogin: "ghost", body: "Third", url: "https://gh/3", createdAt: "2026-12-03T10:00:00Z", isMinimized: false },
+    ]);
+    const resTtl = await pullIssueComments(db, gateway, "PVTI_350", { nowMs: Date.now() + COMMENT_SWR_TTL_MS + 1000 });
+    expect(resTtl.fetched).toBe(true);
+    const afterPrune = await getCommentsForItem(db, "PVTI_350");
+    expect(afterPrune.map((c) => [c.remoteCommentId, c.body])).toEqual([
+      ["IC_1", "Done (edited)"],
+      ["IC_3", "Third"],
+    ]);
+
+    // 4. Aborting mid-pagination preserves already-cached comments (never prunes on incomplete fetch)
+    const ac = new AbortController();
+    const origFetch = gateway.fetchIssueCommentsPage.bind(gateway);
+    gateway.fetchIssueCommentsPage = async (id, after, sig) => {
+      const p = await origFetch(id, after, sig);
+      if (!after) ac.abort();
+      return p;
+    };
+    state.commentPageSize = 1;
+    await pullIssueComments(db, gateway, "PVTI_350", { force: true, signal: ac.signal });
+    gateway.fetchIssueCommentsPage = origFetch;
+    state.commentPageSize = 100;
+    expect((await getCommentsForItem(db, "PVTI_350")).map((c) => c.remoteCommentId)).toEqual(["IC_1", "IC_3"]);
+
+    // 5. Retry after network drop AFTER GitHub commit deduplicates without double-posting (including CRLF normalization)
+    state.failAfterCommitOnceOn = "addComment";
+    await createLocalComment(db, "PVTI_350", "Line 1\nLine 2");
+    await engine.syncNow(); // commits on fake GitHub, then throws status 0
+    expect(state.calls.filter((c) => c === "addComment:I_350")).toHaveLength(1);
+    expect((await getCommentsForItem(db, "PVTI_350")).some((c) => c.syncStatus === "pending_create")).toBe(true);
+
+    // Next drain recovers via fetchRecentIssueComments without calling addComment a second time!
+    await engine.syncNow();
+    expect(state.calls.filter((c) => c === "addComment:I_350")).toHaveLength(1);
+    expect(state.calls).toContain("recentComments:I_350");
+    expect((await getCommentsForItem(db, "PVTI_350")).every((c) => c.syncStatus === "synced")).toBe(true);
+    expect(state.commentsByIssueId.get("I_350")).toHaveLength(3);
+
+    // 6. Permanent error -> inline retry recovers cleanly
+    state.permanentFailOn = "addComment";
+    const cFail = await createLocalComment(db, "PVTI_350", "Will fail once");
+    await engine.syncNow();
+    expect((await getCommentsForItem(db, "PVTI_350")).find((c) => c.localId === cFail.localId)?.syncStatus).toBe("error");
+    state.permanentFailOn = undefined;
+    await retryFailedComment(db, cFail.localId);
+    await engine.syncNow();
+    expect((await getCommentsForItem(db, "PVTI_350")).find((c) => c.localId === cFail.localId)?.syncStatus).toBe("synced");
+
+    engine.dispose();
+  });
+
+  it("chains offline comment dependencies, repoints on discard, cleans on revert, and rehomes across repos", async () => {
+    db = createNodeSqliteDb();
+    const media = createMemoryMediaStore();
+    const remoteA = createFakeGitHub([makeRemoteItem(10, { title: "Existing A" })]);
+    remoteA.state.commentsByIssueId.set("I_10", [
+      { id: "IC_A1", authorLogin: "alice", body: "Synced on A", url: "https://gh/a1", createdAt: "2026-12-01T00:00:00Z", isMinimized: false },
+    ]);
+    remoteA.state.items[0].commentsCount = 1;
+
+    const engineA = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteA.gateway, isNavigatorOnline: () => true });
+    await engineA.start();
+    await engineA.ensureCommentsFresh("PVTI_10");
+    engineA.dispose();
+
+    // Create offline item + 2 offline replies -> discard reply 1 -> reply 2 must stay chained to CREATE_ITEM!
+    const localDraft = await createLocalItem(db, makeDraft({ title: "Offline Parent" }));
+    const c1 = await createLocalComment(db, localDraft.localId, "First reply");
+    const c2 = await createLocalComment(db, localDraft.localId, `Second reply referencing #10`);
+    const jobsBefore = await getOutboxJobs(db);
+    const parentJob = jobsBefore.find((j) => j.opType === "CREATE_ITEM" && j.entityLocalId === localDraft.localId)!;
+    const c1Job = jobsBefore.find((j) => j.entityLocalId === c1.localId)!;
+    const c2Job = jobsBefore.find((j) => j.entityLocalId === c2.localId)!;
+    expect(c1Job.dependsOnId).toBe(parentJob.id);
+    expect(c2Job.dependsOnId).toBe(c1Job.id);
+
+    await discardLocalComment(db, c1.localId);
+    const c2AfterDiscard = (await getOutboxJobs(db)).find((j) => j.entityLocalId === c2.localId)!;
+    expect(c2AfterDiscard.dependsOnId).toBe(parentJob.id);
+
+    // Reverting another unsynced item also cleans its queued comment outbox jobs
+    const doomed = await createLocalItem(db, makeDraft({ title: "Will Revert" }));
+    await createLocalComment(db, doomed.localId, "Orphan candidate");
+    await revertItemToServerState(db, doomed.localId);
+    expect((await getOutboxJobs(db)).some((j) => j.payload.itemLocalId === doomed.localId)).toBe(false);
+
+    // Cross-repo rehome drops synced Repo A comments, resets commentsCount, and preserves + re-queues pending reply onto Repo B
+    const remoteB = createFakeGitHub([]);
+    remoteB.gateway.config.repo = "paper-db-target";
+    remoteB.gateway.config.projectNumber = 12;
+    const bootB = await remoteB.gateway.bootstrap();
+    await rehomeLocalForRemote(db, media, bootB, { sameRepo: false });
+
+    expect(await getCommentsForItem(db, "PVTI_10")).toEqual([]);
+    expect((await getItemByLocalId(db, "PVTI_10"))?.commentsCount).toBe(0);
+    expect((await getCommentsForItem(db, localDraft.localId)).map((c) => c.localId)).toEqual([c2.localId]);
+
+    const engineB = createSyncEngine({ db, mediaStore: media, getGateway: () => remoteB.gateway, isNavigatorOnline: () => true });
+    await engineB.syncNow({ forceFullCold: true });
+
+    const createdParentB = remoteB.state.items.find((i) => i.snapshot.title === "Offline Parent")!;
+    const createdExistingB = remoteB.state.items.find((i) => i.snapshot.title === "Existing A")!;
+    const commentsOnParentB = remoteB.state.commentsByIssueId.get(createdParentB.issueId!) ?? [];
+    expect(commentsOnParentB).toHaveLength(1);
+    expect(commentsOnParentB[0].body).toContain(`#${createdExistingB.issueNumber}`);
+    engineB.dispose();
   });
 });

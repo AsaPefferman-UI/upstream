@@ -1,6 +1,6 @@
 .topbar-component {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 560px) minmax(0, 1fr);
+  grid-template-columns: minmax(140px, 1fr) minmax(240px, 560px) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--s3);
   padding: 0 var(--s4);
@@ -20,6 +20,7 @@
     white-space: nowrap;
     min-width: 0;
     max-width: 100%;
+    overflow: hidden;
 
     & > span {
       overflow: hidden;
@@ -82,11 +83,26 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .topbar-component {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--s2);
     padding: 0 var(--s3);
+
+    & .brand > span {
+      display: none;
+    }
+
+    & .topbar-center {
+      max-width: 560px;
+      justify-self: center;
+    }
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-component {
+    grid-template-columns: minmax(0, 1fr) auto;
 
     & .brand {
       display: none;
@@ -94,6 +110,7 @@
 
     & .topbar-center {
       grid-column: 1;
+      max-width: none;
     }
 
     & .topbar-right {

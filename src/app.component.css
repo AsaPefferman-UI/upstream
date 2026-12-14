@@ -1,6 +1,6 @@
 .app-component {
   display: grid;
-  grid-template-rows: auto var(--topbar-h) var(--facetbar-h) 1fr;
+  grid-template-rows: auto var(--topbar-h) auto 1fr;
   height: 100dvh;
   overflow: hidden;
   background: var(--bgColor-default);

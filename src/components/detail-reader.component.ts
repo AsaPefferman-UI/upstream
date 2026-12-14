@@ -14,6 +14,7 @@ import { matchesViewFilter } from "../domain/view-filter";
 import type { UiStore } from "../state/ui-store";
 import type { WorkspaceStore } from "../state/workspace-store";
 import { component, derive, icon, observe, renderFlash, renderKvTable, slice } from "../ui-kit";
+import { CommentThreadComponent } from "./comment-thread.component";
 import { ConflictPanelComponent } from "./conflict-panel.component";
 import "./detail-reader.component.css";
 import { renderMarkdownBlocks } from "./markdown-view";
@@ -141,6 +142,12 @@ export const DetailReaderComponent = component(({ ws, ui }: { ws: WorkspaceStore
                   ${observe(errorView$)} ${observe(metaView$)}
                   <div class="md-body">${observe(bodyView$)}</div>
                   <div class="backlinks">${observe(backlinksView$)}</div>
+                  ${CommentThreadComponent({
+                    item$: ui.selectedItem$,
+                    ws,
+                    onJumpIssueNumber: (num) => void ui.jumpIssueNumber(num),
+                    onJumpLocalId: jumpLocal,
+                  })}
                 `,
           ),
         ),

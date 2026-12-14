@@ -1,8 +1,10 @@
 import { html, type TemplateResult } from "lit";
 import "../media/media-img.element";
 
-const INLINE_TOKEN_RE = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)<>]+|#local:[a-zA-Z0-9-]+|#\d+\b)/g;
+const INLINE_TOKEN_RE =
+  /(!\[[^\]]*\]\([^)]+\)|<img\b[^>]*>|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|https?:\/\/[^\s)<>]+|\*\*[^*\n]+\*\*|\*[^*\n]+\*|#local:[a-zA-Z0-9-]+|#\d+\b)/g;
 const TEXT_LINK_RE = /(https?:\/\/[^\s<>]+|\b10\.\d{4,9}\/[^\s<>]+)/g;
+const BLOCK_SPLIT_RE = /(```[\s\S]*?```|<details\b[^>]*>[\s\S]*?<\/details>)/gi;
 
 export function renderTextWithLinks(text: string): Array<string | TemplateResult> {
   if (!text) return [""];
@@ -35,6 +37,14 @@ function renderInlineMarkdown(text: string, handlers: MarkdownRenderHandlers): A
       return html`<up-media-img class="att" alt=${imgMatch[1] || "attachment"} src=${imgMatch[2]}></up-media-img>`;
     }
 
+    if (/^<img\b/i.test(part)) {
+      const src = part.match(/\bsrc=["']([^"']+)["']/i)?.[1];
+      if (src) {
+        const alt = part.match(/\balt=["']([^"']*)["']/i)?.[1] || "attachment";
+        return html`<up-media-img class="att" alt=${alt} src=${src}></up-media-img>`;
+      }
+    }
+
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
       return html`<code class="inline-code">${part.slice(1, -1)}</code>`;
     }
@@ -45,7 +55,16 @@ function renderInlineMarkdown(text: string, handlers: MarkdownRenderHandlers): A
     }
 
     if (/^https?:\/\//.test(part)) {
-      return html`<a href=${part} target="_blank" rel="noreferrer">${part}</a>`;
+      const clean = part.replace(/[),.;]+$/, "");
+      return html`<a href=${clean} target="_blank" rel="noreferrer">${clean}</a>${part.slice(clean.length)}`;
+    }
+
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return html`<strong>${renderInlineMarkdown(part.slice(2, -2), handlers)}</strong>`;
+    }
+
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return html`<em>${renderInlineMarkdown(part.slice(1, -1), handlers)}</em>`;
     }
 
     const localRef = part.match(/^#local:([a-zA-Z0-9-]+)$/);
@@ -66,28 +85,66 @@ function renderInlineMarkdown(text: string, handlers: MarkdownRenderHandlers): A
   });
 }
 
-export function renderMarkdownBlocks(body: string, handlers: MarkdownRenderHandlers): TemplateResult[] {
+export function renderMarkdownBlocks(body: string, handlers: MarkdownRenderHandlers, emptyText = "No description."): TemplateResult[] {
   if (!body.trim()) {
-    return [html`<span class="empty-body">No description.</span>`];
+    return emptyText ? [html`<span class="empty-body">${emptyText}</span>`] : [];
   }
 
   const blocks: TemplateResult[] = [];
-  for (const chunk of body.split(/(```[\s\S]*?```)/g)) {
+  for (const chunk of body.split(BLOCK_SPLIT_RE)) {
     if (!chunk) continue;
+
     if (chunk.startsWith("```") && chunk.endsWith("```")) {
       const inner = chunk.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "");
       blocks.push(html`<pre class="code-block"><code>${inner}</code></pre>`);
       continue;
     }
 
-    for (const para of chunk.split(/\n{2,}/)) {
+    const detailsMatch = chunk.match(/^<details\b[^>]*>([\s\S]*?)<\/details>$/i);
+    if (detailsMatch) {
+      let inner = detailsMatch[1];
+      const summaryMatch = inner.match(/<summary\b[^>]*>([\s\S]*?)<\/summary>/i);
+      const summary = summaryMatch ? summaryMatch[1].trim() : "Details";
+      if (summaryMatch) inner = inner.replace(summaryMatch[0], "");
+      blocks.push(
+        html`<details class="md-details">
+          <summary>${summary}</summary>
+          <div class="md-details-body">${renderMarkdownBlocks(inner, handlers, "")}</div>
+        </details>`,
+      );
+      continue;
+    }
+
+    const paras = chunk.split(/\r?\n\s*\r?\n/);
+    let listItems: string[] = [];
+    const flushList = () => {
+      if (listItems.length === 0) return;
+      const items = listItems;
+      listItems = [];
+      blocks.push(
+        html`<ul class="md-list">
+          ${items.map((item) => html`<li>${renderInlineMarkdown(item, handlers)}</li>`)}
+        </ul>`,
+      );
+    };
+
+    for (const para of paras) {
       const trimmed = para.trim();
       if (!trimmed) continue;
+
+      const lines = trimmed.split(/\r?\n/);
+      if (lines.every((l) => /^[-*]\s+/.test(l.trim()))) {
+        for (const l of lines) listItems.push(l.trim().replace(/^[-*]\s+/, ""));
+        continue;
+      }
+
+      flushList();
       if (trimmed.startsWith("### ")) blocks.push(html`<h3>${renderInlineMarkdown(trimmed.slice(4), handlers)}</h3>`);
       else if (trimmed.startsWith("## ")) blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(3), handlers)}</h2>`);
       else if (trimmed.startsWith("# ")) blocks.push(html`<h2>${renderInlineMarkdown(trimmed.slice(2), handlers)}</h2>`);
       else blocks.push(html`<p>${renderInlineMarkdown(trimmed, handlers)}</p>`);
     }
+    flushList();
   }
 
   return blocks;

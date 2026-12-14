@@ -49,7 +49,9 @@ export const TopbarComponent = component((props: TopbarProps) => {
     map(({ title, url }) => {
       if (!title) return nothing;
       const inner = html`${icon("mark-github", 24)}<span>${title}</span>`;
-      return url ? html`<a class="brand" href=${url} target="_blank" rel="noopener">${inner}</a>` : html`<span class="brand">${inner}</span>`;
+      return url
+        ? html`<a class="brand" href=${url} target="_blank" rel="noopener" title=${title}>${inner}</a>`
+        : html`<span class="brand" title=${title}>${inner}</span>`;
     }),
   );
 

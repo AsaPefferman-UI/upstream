@@ -182,6 +182,36 @@
       background: var(--bgColor-inset);
     }
 
+    & ul.md-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    & details.md-details {
+      border: 1px solid var(--borderColor-subtle);
+      border-radius: var(--radius-md);
+      background: var(--bgColor-muted);
+
+      & > summary {
+        padding: 6px 10px;
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--fgColor-muted);
+        cursor: pointer;
+      }
+
+      & .md-details-body {
+        padding: 8px 10px 10px;
+        border-top: 1px solid var(--borderColor-subtle);
+        display: flex;
+        flex-direction: column;
+        gap: var(--s2);
+      }
+    }
+
     & .empty-body {
       color: var(--fgColor-subtle);
       font-size: var(--text-sm);

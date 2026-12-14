@@ -1,6 +1,17 @@
 import { Subject, type BehaviorSubject, type Observable } from "rxjs";
 
-export const ALL_TABLES = ["sync_meta", "labels", "project_fields", "project_views", "items", "item_links", "item_urls", "outbox", "media_assets"] as const;
+export const ALL_TABLES = [
+  "sync_meta",
+  "labels",
+  "project_fields",
+  "project_views",
+  "items",
+  "item_comments",
+  "item_links",
+  "item_urls",
+  "outbox",
+  "media_assets",
+] as const;
 
 export type TableName = (typeof ALL_TABLES)[number];
 

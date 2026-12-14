@@ -1,14 +1,15 @@
 import type { BatchFieldMutationOp } from "./types";
 
 const FIELD_META = `field { ... on ProjectV2FieldCommon { id name dataType } }`;
+const COMMENT_NODE_FRAGMENT = `id body url createdAt isMinimized author { login }`;
 
 const ITEM_NODE_FRAGMENT = `
   id fullDatabaseId type isArchived updatedAt
   content {
     __typename
-    ... on Issue { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
+    ... on Issue { id number title body state url updatedAt locked comments(first: 1) { totalCount } labels(first: 20) { nodes { name } } }
     ... on DraftIssue { id title body updatedAt }
-    ... on PullRequest { id number title body state url updatedAt labels(first: 20) { nodes { name } } }
+    ... on PullRequest { id number title body state url updatedAt locked comments(first: 1) { totalCount } labels(first: 20) { nodes { name } } }
   }
   fieldValues(first: 25) {
     nodes {
@@ -118,6 +119,54 @@ query RecentRepoIssues($owner: String!, $repo: String!, $first: Int!) {
     issues(first: $first, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { id number title body url updatedAt }
     }
+  }
+}`;
+
+export const ISSUE_COMMENTS_PAGE_QUERY = `
+query IssueCommentsPage($issueId: ID!, $after: String) {
+  rateLimit { cost remaining resetAt }
+  node(id: $issueId) {
+    __typename
+    ... on Issue {
+      locked
+      comments(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ${COMMENT_NODE_FRAGMENT} }
+      }
+    }
+    ... on PullRequest {
+      locked
+      comments(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { ${COMMENT_NODE_FRAGMENT} }
+      }
+    }
+  }
+}`;
+
+export const RECENT_ISSUE_COMMENTS_QUERY = `
+query RecentIssueComments($issueId: ID!, $last: Int!) {
+  node(id: $issueId) {
+    ... on Issue { comments(last: $last) { nodes { ${COMMENT_NODE_FRAGMENT} } } }
+    ... on PullRequest { comments(last: $last) { nodes { ${COMMENT_NODE_FRAGMENT} } } }
+  }
+}`;
+
+export const ADD_COMMENT_MUTATION = `
+mutation AddComment($input: AddCommentInput!) {
+  addComment(input: $input) {
+    commentEdge { node { ${COMMENT_NODE_FRAGMENT} } }
+  }
+}`;
+
+export const NODE_BODY_HTML_QUERY = `
+query NodeBodyHtml($id: ID!) {
+  node(id: $id) {
+    ... on Issue { bodyHTML }
+    ... on PullRequest { bodyHTML }
+    ... on IssueComment { bodyHTML }
   }
 }`;
 

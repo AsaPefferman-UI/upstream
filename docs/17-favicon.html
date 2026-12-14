@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Upstream — Favicon Explorations</title>
+    <link id="live-favicon" rel="icon" type="image/svg+xml" href="" />
+    <style>
+      :root {
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+        --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      }
+
+      :root[data-color-mode="dark"] {
+        color-scheme: dark;
+        --bg-inset: #010409;
+        --bg-default: #0d1117;
+        --bg-muted: #151b23;
+        --fg-default: #f0f6fc;
+        --fg-muted: #9198a1;
+        --fg-accent: #4493f8;
+        --border-default: #3d444d;
+        --border-subtle: #262c36;
+        --btn-bg: #212830;
+        --btn-hover: #2a313c;
+      }
+
+      :root[data-color-mode="light"] {
+        color-scheme: light;
+        --bg-inset: #f6f8fa;
+        --bg-default: #ffffff;
+        --bg-muted: #f6f8fa;
+        --fg-default: #1f2328;
+        --fg-muted: #59636e;
+        --fg-accent: #0969da;
+        --border-default: #d1d9e0;
+        --border-subtle: #e5ebf1;
+        --btn-bg: #f6f8fa;
+        --btn-hover: #eff2f5;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg-default);
+        color: var(--fg-default);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+        padding: 12px 24px;
+        background: var(--bg-inset);
+        border-bottom: 1px solid var(--border-default);
+      }
+
+      header h1 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      header .sub {
+        color: var(--fg-muted);
+        font-size: 12px;
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--btn-bg);
+        color: var(--fg-default);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--btn-hover);
+      }
+
+      .btn[aria-pressed="true"] {
+        border-color: var(--fg-accent);
+        color: var(--fg-accent);
+      }
+
+      main {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 20px 24px 48px;
+      }
+
+      .tip {
+        margin: 0 0 18px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        background: var(--bg-muted);
+        color: var(--fg-muted);
+        font-size: 12px;
+      }
+
+      .tip strong {
+        color: var(--fg-default);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        background: var(--bg-muted);
+        overflow: hidden;
+      }
+
+      .card.is-active {
+        border-color: var(--fg-accent);
+        outline: 1px solid var(--fg-accent);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 12px 14px 8px;
+      }
+
+      .card-title {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .num {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--fg-muted);
+      }
+
+      .card-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .tag {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        padding: 2px 6px;
+        border: 1px solid var(--border-default);
+        border-radius: 999px;
+        color: var(--fg-muted);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .desc {
+        margin: 0;
+        padding: 0 14px 12px;
+        font-size: 12px;
+        color: var(--fg-muted);
+      }
+
+      /* Dual Dark / Light Stage */
+      .stages {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        border-top: 1px solid var(--border-subtle);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .stage {
+        min-width: 0;
+        padding: 14px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .stage.dark {
+        background: #0d1117;
+        color: #f0f6fc;
+        border-right: 1px solid var(--border-subtle);
+      }
+
+      .stage.light {
+        background: #ffffff;
+        color: #1f2328;
+      }
+
+      .sizes {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .sz {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .sz span {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        opacity: 0.6;
+      }
+
+      /* Realistic Browser Tab Mockup */
+      .tab-bar {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        padding: 6px 6px 0;
+        border-radius: 6px;
+        font-size: 11px;
+        overflow: hidden;
+      }
+
+      .stage.dark .tab-bar {
+        background: #1c1f24;
+      }
+
+      .stage.light .tab-bar {
+        background: #dfe3e8;
+      }
+
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 7px;
+        border-radius: 6px 6px 0 0;
+        min-width: 0;
+        white-space: nowrap;
+      }
+
+      .tab svg {
+        flex-shrink: 0;
+      }
+
+      .tab.active {
+        flex: 1 1 auto;
+        font-weight: 500;
+      }
+
+      .stage.dark .tab.active {
+        background: #2d333b;
+        color: #f0f6fc;
+      }
+
+      .stage.light .tab.active {
+        background: #ffffff;
+        color: #1f2328;
+      }
+
+      .tab.inactive {
+        opacity: 0.85;
+        flex: 0 0 auto;
+      }
+
+      .tab .lbl {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 14px;
+      }
+
+      .bytes {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--fg-muted);
+      }
+
+      .foot-actions {
+        display: flex;
+        gap: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Upstream — Monochrome Opposing-Arrow Favicons</h1>
+        <div class="sub">Iterating on opposing arrows in monochrome to pair cleanly beside GitHub's icon · 16px, 24px, 32px, 48px</div>
+      </div>
+      <div class="controls">
+        <button id="toggle-page-theme" class="btn" type="button">Toggle Page Light/Dark</button>
+      </div>
+    </header>
+
+    <main>
+      <p class="tip">
+        <strong>Tip:</strong> <strong>01</strong> keeps the original color opposing-arrow baseline for comparison; <strong>02–08</strong> explore monochromatic
+        designs tuned to match GitHub's Invertocat scale and adaptive dark/light chrome. Click <strong>Preview in Tab</strong> on any card to test live.
+      </p>
+      <div id="grid" class="grid"></div>
+    </main>
+
+    <script>
+      const GH_ICON = `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`;
+
+      function adaptiveFill(mode) {
+        if (mode === "dark") return { style: "", attr: 'fill="#f0f6fc"' };
+        if (mode === "light") return { style: "", attr: 'fill="#1f2328"' };
+        return {
+          style: "<style>.u{fill:#1f2328}@media(prefers-color-scheme:dark){.u{fill:#f0f6fc}}</style>",
+          attr: 'class="u"',
+        };
+      }
+
+      function adaptiveStroke(mode) {
+        if (mode === "dark") return { style: "", attr: 'stroke="#f0f6fc"' };
+        if (mode === "light") return { style: "", attr: 'stroke="#1f2328"' };
+        return {
+          style: "<style>.u{stroke:#1f2328}@media(prefers-color-scheme:dark){.u{stroke:#f0f6fc}}</style>",
+          attr: 'class="u"',
+        };
+      }
+
+      const CONCEPTS = [
+        {
+          id: "dual-stream-baseline",
+          num: "01",
+          name: "Baseline — Local ↔ Remote",
+          tag: "baseline · color",
+          desc: "Your kept reference from round one: green upward push and blue downward pull inside a dark Primer squircle.",
+          svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <path d="M11 8v15m0 0-4-4m4 4 4-4" fill="none" stroke="#4493f8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21 24V9m0 0-4 4m4-4 4 4" fill="none" stroke="#3fb950" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`,
+        },
+        {
+          id: "mono-floating-pair",
+          num: "02",
+          name: "Floating Opposing Arrows",
+          tag: "adaptive · no box",
+          desc: "Direct monochromatic descendant freed from the box. Full-bleed Octicon stroke weight that adapts to dark & light tabs just like GitHub's icon.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveStroke(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path d="M10 4.5v22m0 0L4.5 21M10 26.5l5.5-5.5M22 27.5v-22m0 0L16.5 11M22 5.5l5.5 5.5" fill="none" ${attr} stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-cutout-disc",
+          num: "03",
+          name: "Invertocat Twin — Cutout Disc",
+          tag: "adaptive · disc",
+          desc: "Matches GitHub's exact solid circular silhouette with opposing geometric arrows punched cleanly through in transparent negative space.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveFill(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path fill-rule="evenodd" ${attr} d="M16 .5a15.5 15.5 0 1 1 0 31 15.5 15.5 0 1 1 0-31ZM9.4 7.5h3.2v9.7h3.2L11 24.5l-4.8-7.3h3.2ZM21 7.5l4.8 7.3h-3.2v9.7h-3.2v-9.7h-3.2Z"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-upstream-disc",
+          num: "04",
+          name: "Upstream-First Disc",
+          tag: "adaptive · asymmetric",
+          desc: "Same GitHub-matched circular cutout, but gives visual priority to the bold upward 'Upstream' arrow alongside a compact opposing pull arrow.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveFill(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path fill-rule="evenodd" ${attr} d="M16 .5a15.5 15.5 0 1 1 0 31 15.5 15.5 0 1 1 0-31ZM8.6 11.5H11v7.3h2.4l-3.6 5.4-3.6-5.4h2.4ZM20.5 6.5l6 8h-4.1V25h-3.8V14.5h-4.1Z"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-weighted-floating",
+          num: "05",
+          name: "Weighted Staggered Stream",
+          tag: "adaptive · two-tone",
+          desc: "Strictly monochrome single-ink floating mark using opacity & vertical offset: crisp 100% upstream push rising above a muted 45% pull.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveStroke(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path d="M9.2 10v17m0 0-4.8-4.8M9.2 27l4.8-4.8" fill="none" ${attr} opacity=".45" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21.8 22.5v-18m0 0-5.6 5.6M21.8 4.5l5.6 5.6" fill="none" ${attr} stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-sync-ring",
+          num: "06",
+          name: "Opposing Sync Ring",
+          tag: "adaptive · circular",
+          desc: "Two opposing curved arrows forming a crisp monochrome circle — echoes GitHub's round footprint with pure kinetic Octicon geometry.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveStroke(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path d="M5.2 16A10.8 10.8 0 0 1 23.6 8.4m0-4.8v4.8h-4.8M26.8 16A10.8 10.8 0 0 1 8.4 23.6m0 4.8v-4.8h4.8" fill="none" ${attr} stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-diagonal-disc",
+          num: "07",
+          name: "Diagonal Opposing Disc",
+          tag: "adaptive · disc 45°",
+          desc: "Rotates the cutout opposing arrows 45° (↗ push / ↙ pull) inside GitHub's circular footprint — reads as upstream flow instead of table-sort.",
+          svg: (mode) => {
+            const { style, attr } = adaptiveFill(mode);
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${style}
+  <path fill-rule="evenodd" ${attr} d="M16 .5a15.5 15.5 0 1 1 0 31 15.5 15.5 0 1 1 0-31ZM18.4 6.5 11 7.9l2 2-6.8 6.8 2 2 6.8-6.8 2 2ZM13.6 25.5l7.4-1.4-2-2 6.8-6.8-2-2-6.8 6.8-2-2Z"/>
+</svg>`;
+          },
+        },
+        {
+          id: "mono-universal-badge",
+          num: "08",
+          name: "Universal Mono Badge",
+          tag: "universal · mono",
+          desc: "Pure grayscale dark Primer squircle with bright white push + muted neutral pull. High contrast even when browser theme differs from OS mode.",
+          svg: () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="#161b22" stroke="#3d444d" stroke-width="1.5"/>
+  <path d="M11 8.5v14.5m0 0-4-4m4 4 4-4" fill="none" stroke="#8b949e" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21 23.5V9m0 0-4 4m4-4 4 4" fill="none" stroke="#f0f6fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`,
+        },
+      ];
+
+      let activeId = CONCEPTS[2].id;
+
+      function svgDataUrl(svgStr) {
+        return "data:image/svg+xml," + encodeURIComponent(svgStr.replace(/\s+/g, " ").trim());
+      }
+
+      function setLiveFavicon(concept) {
+        activeId = concept.id;
+        document.getElementById("live-favicon").href = svgDataUrl(concept.svg());
+        for (const card of document.querySelectorAll(".card")) {
+          const isMatch = card.dataset.id === activeId;
+          card.classList.toggle("is-active", isMatch);
+          const btn = card.querySelector(".preview-btn");
+          if (btn) {
+            btn.setAttribute("aria-pressed", String(isMatch));
+            btn.textContent = isMatch ? "Active in Tab" : "Preview in Tab";
+          }
+        }
+      }
+
+      function renderStage(concept, mode) {
+        const iconSvg = concept.svg(mode);
+        const makeSized = (px) => iconSvg.replace("<svg ", `<svg width="${px}" height="${px}" `);
+        return `
+          <div class="stage ${mode}">
+            <div class="sizes">
+              ${[16, 24, 32, 48].map((px) => `<div class="sz">${makeSized(px)}<span>${px}px</span></div>`).join("")}
+            </div>
+            <div class="tab-bar">
+              <div class="tab inactive">${GH_ICON}<span class="lbl">GitHub</span></div>
+              <div class="tab active">${makeSized(16)}<span class="lbl">Upstream</span></div>
+            </div>
+          </div>
+        `;
+      }
+
+      const grid = document.getElementById("grid");
+      for (const c of CONCEPTS) {
+        const raw = c.svg();
+        const bytes = new TextEncoder().encode(raw).length;
+        const card = document.createElement("article");
+        card.className = "card";
+        card.dataset.id = c.id;
+        card.innerHTML = `
+          <div class="card-head">
+            <div class="card-title">
+              <span class="num">${c.num}</span>
+              <h2>${c.name}</h2>
+            </div>
+            <span class="tag">${c.tag}</span>
+          </div>
+          <p class="desc">${c.desc}</p>
+          <div class="stages">
+            ${renderStage(c, "dark")}
+            ${renderStage(c, "light")}
+          </div>
+          <div class="card-foot">
+            <span class="bytes">${bytes} B SVG</span>
+            <div class="foot-actions">
+              <button type="button" class="btn copy-btn">Copy SVG</button>
+              <button type="button" class="btn preview-btn" aria-pressed="false">Preview in Tab</button>
+            </div>
+          </div>
+        `;
+
+        card.querySelector(".preview-btn").addEventListener("click", () => setLiveFavicon(c));
+        card.querySelector(".copy-btn").addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          try {
+            await navigator.clipboard.writeText(raw);
+            btn.textContent = "Copied!";
+            setTimeout(() => (btn.textContent = "Copy SVG"), 1200);
+          } catch {
+            btn.textContent = "Select console";
+            console.log(raw);
+          }
+        });
+        grid.appendChild(card);
+      }
+
+      setLiveFavicon(CONCEPTS[2]);
+
+      document.getElementById("toggle-page-theme").addEventListener("click", () => {
+        const root = document.documentElement;
+        root.dataset.colorMode = root.dataset.colorMode === "dark" ? "light" : "dark";
+      });
+    </script>
+  </body>
+</html>

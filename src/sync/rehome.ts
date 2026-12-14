@@ -1,3 +1,4 @@
+import { hydrateComment, type RawCommentRow } from "../db/comments";
 import { updateItemRow } from "../db/item-writer";
 import { buildOutboxDeleteStmt, execOutboxStmt, insertOutbox } from "../db/outbox";
 import type { DatabasePort } from "../db/port";
@@ -63,8 +64,9 @@ export async function rehomeLocalForRemote(
   targetBoot: BootstrapData,
   opts: { sameRepo: boolean },
 ): Promise<RehomeResult> {
-  const [rawItems, oldFields, oldLabels, mediaRows] = await Promise.all([
+  const [rawItems, rawComments, oldFields, oldLabels, mediaRows] = await Promise.all([
     db.query<RawItemRow>("SELECT * FROM items ORDER BY COALESCE(issue_number, 2147483647) ASC, local_updated_at ASC"),
+    db.query<RawCommentRow>("SELECT * FROM item_comments WHERE sync_status != 'synced' AND remote_comment_id IS NULL ORDER BY created_at ASC, rowid ASC"),
     getProjectFields(db),
     getLabels(db),
     db.query<{ asset_id: string; filename: string; repo_path: string; mime_type: string; remote_url: string }>(
@@ -74,6 +76,7 @@ export async function rehomeLocalForRemote(
   const oldLabelsByLower = new Map(oldLabels.map((l) => [l.name.toLowerCase(), l]));
 
   const items = rawItems.map(hydrateItem);
+  const pendingComments = rawComments.map(hydrateComment);
   const opfsAvailable = new Set<string>();
   if (!opts.sameRepo) {
     for (const m of mediaRows) {
@@ -91,7 +94,7 @@ export async function rehomeLocalForRemote(
   const keptIssueIds = new Set<string>();
   const now = new Date().toISOString();
 
-  await db.transaction(["items", "item_links", "item_urls", "labels", "outbox", "media_assets", "sync_meta"], async (tx) => {
+  await db.transaction(["items", "item_comments", "item_links", "item_urls", "labels", "outbox", "media_assets", "sync_meta"], async (tx) => {
     await execOutboxStmt(tx, buildOutboxDeleteStmt({ all: true }));
     for (const key of REMOTE_BINDING_META_KEYS) {
       await tx.exec("DELETE FROM sync_meta WHERE key = ?", [key]);
@@ -135,13 +138,29 @@ export async function rehomeLocalForRemote(
 
     const createJobByLocalId = new Map<string, number>();
 
-    for (const it of items) {
-      let nextBody = it.body;
+    const rewriteBodyForTarget = (raw: string): string => {
+      let next = raw;
       for (const [remoteUrl, opfsUrl] of mediaUrlToOpfs) {
-        if (nextBody.includes(remoteUrl)) nextBody = nextBody.split(remoteUrl).join(opfsUrl);
+        if (next.includes(remoteUrl)) next = next.split(remoteUrl).join(opfsUrl);
       }
-      if (!opts.sameRepo) nextBody = rewriteInternalIssueRefs(nextBody, oldNumToLocalId);
+      return opts.sameRepo ? next : rewriteInternalIssueRefs(next, oldNumToLocalId);
+    };
 
+    const resolveDepId = (body: string, baseDeps: Array<number | null | undefined>): number | null => {
+      const deps = baseDeps.filter((id): id is number => id != null);
+      for (const fname of extractOpfsMediaFilenames(body)) {
+        const mid = mediaJobByFilename.get(fname);
+        if (mid != null) deps.push(mid);
+      }
+      for (const refId of extractLocalRefs(body)) {
+        const cid = createJobByLocalId.get(refId);
+        if (cid != null) deps.push(cid);
+      }
+      return deps.length > 0 ? Math.max(...deps) : null;
+    };
+
+    for (const it of items) {
+      const nextBody = rewriteBodyForTarget(it.body);
       const nextFields = remapFieldsForTarget(it.fields, oldFieldsById, targetFieldsByKey);
       const nextSnap: ItemSnapshot = {
         title: it.title,
@@ -165,20 +184,10 @@ export async function rehomeLocalForRemote(
         conflictRemote: null,
         syncStatus: "pending_create",
         syncError: "",
+        ...(!opts.sameRepo ? { commentsCount: 0, commentsFetchedAt: "", isLocked: false } : {}),
       });
 
-      const depIds: number[] = [];
-      if (lastLabelJobId != null) depIds.push(lastLabelJobId);
-      for (const fname of extractOpfsMediaFilenames(nextSnap.body)) {
-        const mid = mediaJobByFilename.get(fname);
-        if (mid != null) depIds.push(mid);
-      }
-      for (const refId of extractLocalRefs(nextSnap.body)) {
-        const cid = createJobByLocalId.get(refId);
-        if (cid != null) depIds.push(cid);
-      }
-      const depId = depIds.length > 0 ? Math.max(...depIds) : null;
-
+      const depId = resolveDepId(nextSnap.body, [lastLabelJobId]);
       const step = reuseExistingIssue ? "ISSUE_CREATED" : "INIT";
       const issueDirty = reuseExistingIssue ? it.dirtyFields.filter((f): f is MergeableField => !f.startsWith("field:")) : [];
       const checkpoint = reuseExistingIssue
@@ -187,6 +196,16 @@ export async function rehomeLocalForRemote(
 
       const createRes = await insertOutbox(tx, "CREATE_ITEM", it.localId, depId, nextSnap, now, { step, checkpoint });
       createJobByLocalId.set(it.localId, createRes.lastInsertRowid);
+    }
+
+    if (!opts.sameRepo) await tx.exec("DELETE FROM item_comments WHERE sync_status = 'synced'");
+    const lastCommentJobByItem = new Map<string, number>();
+    for (const c of pendingComments) {
+      const nextBody = rewriteBodyForTarget(c.body);
+      await tx.exec("UPDATE item_comments SET body = ?, sync_status = 'pending_create', sync_error = '' WHERE local_id = ?", [nextBody, c.localId]);
+      const depId = resolveDepId(nextBody, [createJobByLocalId.get(c.itemLocalId), lastCommentJobByItem.get(c.itemLocalId)]);
+      const res = await insertOutbox(tx, "CREATE_COMMENT", c.localId, depId, { itemLocalId: c.itemLocalId, body: nextBody }, now);
+      lastCommentJobByItem.set(c.itemLocalId, res.lastInsertRowid);
     }
   });
 

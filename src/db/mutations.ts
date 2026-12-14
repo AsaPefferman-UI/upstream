@@ -11,10 +11,12 @@ import {
   type MediaAssetRecord,
   type MergeableField,
 } from "../domain/item";
+import { deleteItemCommentOutboxJobsInTx } from "./comments";
 import { insertItemRow, updateItemRow } from "./item-writer";
 import {
   buildOutboxDeleteStmt,
   buildOutboxUpdateStmt,
+  deleteOutboxJobRepointing,
   enqueueOrCoalesceItemOutbox,
   execOutboxStmt,
   findHighestDependencyId,
@@ -216,12 +218,14 @@ export async function retryFailedItem(db: DatabasePort, localId: string): Promis
 
 export async function revertItemToServerState(db: DatabasePort, localId: string): Promise<KnowledgeItem | null> {
   const now = new Date().toISOString();
-  return db.transaction(["items", "item_links", "item_urls", "outbox"], async (tx) => {
+  return db.transaction(["items", "item_comments", "item_links", "item_urls", "outbox"], async (tx) => {
     const rows = await tx.query<RawItemRow>("SELECT * FROM items WHERE local_id = ?", [localId]);
     if (!rows[0]) return null;
     const item = hydrateItem(rows[0]);
-    await execOutboxStmt(tx, buildOutboxDeleteStmt({ entityLocalId: localId }));
+    const itemJobs = await tx.query<{ id: number }>("SELECT id FROM outbox WHERE entity_local_id = ? ORDER BY id ASC", [localId]);
+    for (const j of itemJobs) await deleteOutboxJobRepointing(tx, Number(j.id));
     if (!item.baseSnapshot) {
+      await deleteItemCommentOutboxJobsInTx(tx, localId);
       await tx.exec("DELETE FROM items WHERE local_id = ?", [localId]);
       return null;
     }

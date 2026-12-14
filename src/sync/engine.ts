@@ -7,6 +7,7 @@ import type { SyncEvent, SyncStatus } from "../domain/item";
 import { GitHubApiError, type GitHubGateway } from "../github/types";
 import type { MediaStore } from "../media/opfs-store";
 import { isSameRemote } from "../state/config";
+import { pullIssueComments, type PullCommentsResult } from "./comments";
 import { drainOutbox } from "./outbox";
 import { pullColdStreaming, pullWarmDelta, syncMetadata } from "./pull";
 
@@ -24,6 +25,7 @@ export interface SyncEngine {
   getStatus(): SyncStatus;
   start(): Promise<void>;
   syncNow(opts?: { forceFullCold?: boolean }): Promise<void>;
+  ensureCommentsFresh(itemLocalId: string, opts?: { force?: boolean }): Promise<PullCommentsResult | null>;
   schedulePush(): void;
   handleReconnect(): Promise<void>;
   handleOffline(): void;
@@ -60,6 +62,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
   const visibilityStaleMs = opts.visibilityStaleMs ?? 60_000;
 
   let inFlightSync: Promise<void> | null = null;
+  let commentFetch: { localId: string; ac: AbortController; promise: Promise<PullCommentsResult | null> } | null = null;
   let queuedRun: RunKind | null = null;
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -120,8 +123,13 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     patchStatus((p) => ({ ...p, phase: "error", incoming: { ...p.incoming, active: false } }));
   }
 
-  async function runDrain(gateway: GitHubGateway, stampSyncedEvenIfEmpty: boolean): Promise<void> {
-    const initial = await getOutboxCounts(opts.db);
+  async function runDrain(
+    gateway: GitHubGateway,
+    stampSyncedEvenIfEmpty: boolean,
+    prefetchedCounts?: Awaited<ReturnType<typeof getOutboxCounts>>,
+    prefetchedMeta?: Record<string, string>,
+  ): Promise<void> {
+    const initial = prefetchedCounts ?? (await getOutboxCounts(opts.db));
     patchStatus((p) => ({ ...p, outgoing: initial }));
 
     let failed = 0;
@@ -131,19 +139,25 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
 
     if (initial.total > 0) {
       patchStatus((p) => ({ ...p, connection: "online", phase: "pushing" }));
-      const drain = await drainOutbox(opts.db, gateway, opts.mediaStore, {
-        onJobDone: (_job, summary) => recordEvent("push", summary),
-        onConflict: (_localId, summary) => recordEvent("conflict", summary),
-        onPermanentError: (_job, error) => recordEvent("error", error),
-        onOfflineDetected: () => {
-          pausedOffline = true;
+      const drain = await drainOutbox(
+        opts.db,
+        gateway,
+        opts.mediaStore,
+        {
+          onJobDone: (_job, summary) => recordEvent("push", summary),
+          onConflict: (_localId, summary) => recordEvent("conflict", summary),
+          onPermanentError: (_job, error) => recordEvent("error", error),
+          onOfflineDetected: () => {
+            pausedOffline = true;
+          },
+          onRateLimit: (remaining) => patchStatus((p) => ({ ...p, rateLimitRemaining: remaining })),
         },
-        onRateLimit: (remaining) => patchStatus((p) => ({ ...p, rateLimitRemaining: remaining })),
-      });
+        prefetchedMeta,
+      );
       ({ failed, pausedOffline, nextRetryAt, pushed } = drain);
     }
 
-    const finalCounts = await getOutboxCounts(opts.db);
+    const finalCounts = initial.total > 0 ? await getOutboxCounts(opts.db) : initial;
     if (pausedOffline) {
       patchStatus((p) => ({ ...p, outgoing: finalCounts, connection: "offline", phase: "paused_offline" }));
     } else {
@@ -166,13 +180,15 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       patchStatus((p) => ({ ...p, outgoing: counts }));
       if (counts.total === 0) return;
       const meta = await getAllSyncMeta(opts.db);
+      let readyMeta: Record<string, string> | undefined = meta;
       if (!meta.repo_id || !meta.project_id) {
         patchStatus((p) => ({ ...p, connection: "online", phase: "pulling_meta" }));
         const boot = await syncMetadata(opts.db, gateway);
         if (boot.rateLimit) patchStatus((p) => ({ ...p, rateLimitRemaining: boot.rateLimit!.remaining }));
+        readyMeta = undefined;
       }
       if (isAborted()) return;
-      await runDrain(gateway, false);
+      await runDrain(gateway, false, counts, readyMeta);
       return;
     }
 
@@ -274,6 +290,42 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
 
   const syncNow = (syncOpts?: { forceFullCold?: boolean }) => enqueueRun(syncOpts?.forceFullCold ? "cold" : "sync");
 
+  function ensureCommentsFresh(itemLocalId: string, fetchOpts?: { force?: boolean }): Promise<PullCommentsResult | null> {
+    if (disposed || !itemLocalId) return Promise.resolve(null);
+    const gateway = opts.getGateway();
+    if (!gateway || !isNavOnline()) return Promise.resolve(null);
+    if (status$.value.autoSyncPaused && !fetchOpts?.force) return Promise.resolve(null);
+    if (commentFetch?.localId === itemLocalId && !fetchOpts?.force) return commentFetch.promise;
+
+    commentFetch?.ac.abort();
+    const ac = new AbortController();
+    const myEpoch = syncEpoch;
+
+    const promise = pullIssueComments(opts.db, gateway, itemLocalId, { force: fetchOpts?.force, signal: ac.signal })
+      .then((res) => {
+        if (!disposed && syncEpoch === myEpoch && res.rateLimitRemaining != null) {
+          patchStatus((p) => ({ ...p, rateLimitRemaining: res.rateLimitRemaining }));
+        }
+        return res;
+      })
+      .catch((err) => {
+        if ((err as { name?: string })?.name === "AbortError" || disposed || syncEpoch !== myEpoch) return null;
+        const apiErr = err instanceof GitHubApiError ? err : null;
+        if (apiErr?.status === 0 || err instanceof TypeError) {
+          patchStatus((p) => ({ ...p, connection: "offline", phase: "paused_offline" }));
+          return null;
+        }
+        recordEvent("error", `Comments: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      })
+      .finally(() => {
+        if (commentFetch?.ac === ac) commentFetch = null;
+      });
+
+    commentFetch = { localId: itemLocalId, ac, promise };
+    return promise;
+  }
+
   return {
     status$: status$.asObservable(),
     getStatus: () => status$.value,
@@ -292,6 +344,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     },
 
     syncNow,
+    ensureCommentsFresh,
 
     schedulePush(): void {
       if (disposed || status$.value.autoSyncPaused) return;
@@ -334,6 +387,8 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       syncEpoch += 1;
       queuedRun = null;
       clearTimers();
+      commentFetch?.ac.abort();
+      if (commentFetch) await commentFetch.promise.catch(() => undefined);
       if (inFlightSync) await inFlightSync;
     },
 
@@ -341,6 +396,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       disposed = true;
       queuedRun = null;
       clearTimers();
+      commentFetch?.ac.abort();
       countsSub.unsubscribe();
       status$.complete();
     },

@@ -6,6 +6,7 @@ import { FacetbarComponent } from "./components/facetbar.component";
 import { LockBannerComponent } from "./components/lock-banner.component";
 import { MasterTableComponent } from "./components/master-table.component";
 import { TopbarComponent } from "./components/topbar.component";
+import { initFavicon } from "./favicon";
 import { createUiStore, type DialogName } from "./state/ui-store";
 import { getWorkspaceStore } from "./state/workspace-store";
 import "./style.css";
@@ -87,9 +88,10 @@ const AppComponent = component(() => {
         views$: ws.views$,
         viewCounts$: ui.viewCounts$,
         primaryField$: ui.primaryField$,
-        primaryFilterValue$: ui.primaryFilterValue$,
+        primaryFilterValues$: ui.primaryFilterValues$,
         onSelectView: ui.selectView,
-        onSelectPrimaryFilter: ui.selectPrimaryFilter,
+        onTogglePrimaryFilter: ui.togglePrimaryFilter,
+        onClearPrimaryFilter: ui.clearPrimaryFilter,
       })}
 
       <up-split-pane storage-key="ui.splitPct.v1" default-pct="56" ?collapsed=${observe(ui.isDetailOpen$.pipe(map((open) => !open)))}>
@@ -115,4 +117,5 @@ const AppComponent = component(() => {
   return withEffect(template, ui.lifecycleEffect$);
 });
 
+initFavicon();
 render(AppComponent(), document.querySelector<HTMLDivElement>("#app")!);

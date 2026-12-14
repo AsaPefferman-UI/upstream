@@ -1,4 +1,5 @@
 import { BehaviorSubject, distinctUntilChanged, filter, from, of, shareReplay, startWith, switchMap, type Observable } from "rxjs";
+import { createLocalComment, discardLocalComment, getCommentsForItem, retryFailedComment } from "../db/comments";
 import {
   createLocalItem,
   createLocalLabel,
@@ -24,7 +25,7 @@ import {
   searchItemsFts,
 } from "../db/queries";
 import { createWorkerSqliteDb } from "../db/worker-db";
-import type { ItemDraft, ItemSnapshot, KnowledgeItemSummary, LabelRecord, ProjectFieldRecord } from "../domain/item";
+import type { CommentRecord, ItemDraft, ItemSnapshot, KnowledgeItemSummary, LabelRecord, ProjectFieldRecord } from "../domain/item";
 import { createGitHubClient } from "../github/client";
 import { validateBootstrapPermissions } from "../github/mapper";
 import type { GitHubConfig, GitHubGateway } from "../github/types";
@@ -179,6 +180,28 @@ export function createWorkspaceStore(deps?: { db?: DatabasePort; mediaStore?: Me
         }),
         shareReplay({ bufferSize: 1, refCount: true }),
       ),
+
+    watchComments$: (itemLocalId$: Observable<string | null>): Observable<CommentRecord[]> =>
+      itemLocalId$.pipe(
+        distinctUntilChanged(),
+        switchMap((localId) => (localId ? watch(["item_comments"], () => getCommentsForItem(db, localId)) : of([]))),
+        shareReplay({ bufferSize: 1, refCount: true }),
+      ),
+
+    ensureCommentsFresh: (itemLocalId: string, opts?: { force?: boolean }) => syncEngine.ensureCommentsFresh(itemLocalId, opts),
+
+    async createComment(itemLocalId: string, body: string) {
+      const comment = await createLocalComment(db, itemLocalId, body);
+      syncEngine.schedulePush();
+      return comment;
+    },
+
+    async retryComment(commentLocalId: string) {
+      await retryFailedComment(db, commentLocalId);
+      syncEngine.schedulePush();
+    },
+
+    discardComment: (commentLocalId: string) => discardLocalComment(db, commentLocalId),
 
     searchFts: (query: string, limit = 8) => searchItemsFts(db, query, limit),
     findDuplicates: (input: { texts?: readonly string[]; title?: string; excludeLocalId?: string }) => findPotentialDuplicates(db, input),

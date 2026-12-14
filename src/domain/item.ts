@@ -1,5 +1,7 @@
 export type SyncItemStatus = "synced" | "pending_create" | "pending_update" | "conflict" | "error";
 
+export type CommentSyncStatus = "synced" | "pending_create" | "error";
+
 export type IssueState = "OPEN" | "CLOSED";
 
 export type ItemType = "ISSUE" | "DRAFT_ISSUE" | "PULL_REQUEST";
@@ -39,6 +41,22 @@ export interface KnowledgeItem extends ItemSnapshot {
   dirtyFields: MergeableField[];
   conflictRemote: ItemSnapshot | null;
   syncStatus: SyncItemStatus;
+  syncError: string;
+  commentsCount: number;
+  commentsFetchedAt: string;
+  isLocked: boolean;
+}
+
+export interface CommentRecord {
+  localId: string;
+  itemLocalId: string;
+  remoteCommentId: string | null;
+  authorLogin: string;
+  body: string;
+  url: string;
+  createdAt: string;
+  isMinimized: boolean;
+  syncStatus: CommentSyncStatus;
   syncError: string;
 }
 
@@ -93,7 +111,7 @@ export interface MediaAssetRecord {
   createdAt: string;
 }
 
-export type OutboxOpType = "CREATE_LABEL" | "UPLOAD_MEDIA" | "CREATE_ITEM" | "UPDATE_ITEM";
+export type OutboxOpType = "CREATE_LABEL" | "UPLOAD_MEDIA" | "CREATE_ITEM" | "UPDATE_ITEM" | "CREATE_COMMENT";
 
 export type OutboxStatus = "queued" | "in_flight" | "blocked_conflict" | "failed";
 

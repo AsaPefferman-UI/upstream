@@ -176,11 +176,11 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
       return `Exported ${formatBytes(bytes.byteLength)}`;
     });
 
-  const handleVacuum = () =>
+  const handleCompact = () =>
     void maintTask.run(async () => {
       await ws.cleanDatabase();
       await refreshLocalState();
-      return form$.value.dbStats ? `Vacuumed (${formatBytes(form$.value.dbStats.byteSize)})` : "Vacuumed";
+      return form$.value.dbStats ? `Compacted (${formatBytes(form$.value.dbStats.byteSize)})` : "Compacted";
     });
 
   function renderRepoField(st: FormState, discovery: WorkspaceDiscovery | null, proj: DiscoveredProject, busy: boolean): TemplateResult {
@@ -331,15 +331,32 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
             <details class="maint-details" ?open=${Boolean(schemaError || st.confirm === "wipe_local")}>
               <summary>Database</summary>
               <div class="maint-body">
-                <button type="button" class="btn btn-sm" ?disabled=${maint.pending || act.pending} @click=${handleExport}>Export .sqlite3</button>
-                <button type="button" class="btn btn-sm" ?disabled=${maint.pending || act.pending} @click=${handleVacuum}>Vacuum</button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  title="Download a backup of the local SQLite database (.sqlite3)"
+                  ?disabled=${maint.pending || act.pending}
+                  @click=${handleExport}
+                >
+                  Export
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  title="Reclaim unused space and optimize the local search index (SQLite VACUUM)"
+                  ?disabled=${maint.pending || act.pending}
+                  @click=${handleCompact}
+                >
+                  Compact
+                </button>
                 <button
                   type="button"
                   class="btn btn-sm btn-danger"
+                  title="Delete the local database from this browser and disconnect from remote"
                   ?disabled=${act.pending || (!hasLocal && !bound && !schemaError)}
                   @click=${() => toggleConfirm("wipe_local")}
                 >
-                  Wipe
+                  Destroy
                 </button>
                 ${dbMeta ? html`<span class="meta mono tabular maint-size">${dbMeta}</span>` : nothing}
               </div>
@@ -354,8 +371,8 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
                       `,
                       danger: true,
                       busy: act.pending,
-                      confirmLabel: "Confirm Wipe",
-                      busyLabel: "Wiping…",
+                      confirmLabel: "Confirm Destroy",
+                      busyLabel: "Destroying…",
                       onConfirm: () =>
                         void actionTask.run(async () => {
                           await ws.wipeLocalDatabase();

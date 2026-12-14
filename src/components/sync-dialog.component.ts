@@ -18,6 +18,7 @@ function formatShortTime(iso: string | null): string {
 function describeOutboxJob(job: OutboxRecord): string {
   const payload = job.payload as { title?: string; name?: string; filename?: string; dirtyFields?: string[] };
   if (job.opType === "CREATE_ITEM") return `Create "${payload.title || "Untitled"}"`;
+  if (job.opType === "CREATE_COMMENT") return "Post comment";
   if (job.opType === "UPDATE_ITEM") return `Update (${(payload.dirtyFields ?? []).join(", ") || "fields"})`;
   if (job.opType === "CREATE_LABEL") return `Label "${payload.name || ""}"`;
   if (job.opType === "UPLOAD_MEDIA") return `Media ${payload.filename || job.entityLocalId}`;

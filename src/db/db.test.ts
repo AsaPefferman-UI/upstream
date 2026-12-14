@@ -5,7 +5,7 @@ import { normalizeUrlForDedup, rewriteLocalRef, rewriteOpfsMediaUrl } from "../d
 import { createLocalItem, revertItemToServerState, updateLocalItem } from "./mutations";
 import { createNodeSqliteDb } from "./node-db";
 import type { DatabasePort } from "./port";
-import { findPotentialDuplicates, getBacklinks, getOutboxJobs, queryAllItems, searchItemsFts } from "./queries";
+import { findPotentialDuplicates, getBacklinks, getItemByLocalId, getOutboxJobs, queryAllItems, searchItemsFts } from "./queries";
 
 function makeDraft(overrides: Partial<ItemDraft> = {}): ItemDraft {
   return {
@@ -191,5 +191,46 @@ describe("Domain & SQLite Local Layer", () => {
     releaseTx();
     await expect(txPromise).rejects.toThrow("force rollback");
     expect(await readPromise).toEqual([]);
+  });
+
+  it("persists DRAFT_ISSUE rows for sync/rehome while hiding them from all UI read queries", async () => {
+    db = createNodeSqliteDb();
+    const issue = await createLocalItem(db, makeDraft({ title: "Visible Issue", body: "https://example.com/shared" }));
+    await db.execBatch(["items"], [{ sql: "UPDATE items SET issue_number = 42 WHERE local_id = ?", params: [issue.localId] }]);
+
+    // Insert a remote-synced DRAFT_ISSUE referencing #42 and sharing a URL
+    await db.execBatch(
+      ["items", "item_links", "item_urls"],
+      [
+        {
+          sql: `INSERT INTO items (
+            local_id, project_item_id, item_type, state, title, body,
+            labels_json, labels_text, fields_json, fields_text,
+            remote_updated_at, local_updated_at, sync_status
+          ) VALUES (
+            'PVTI_DRAFT_1', 'PVTI_DRAFT_1', 'DRAFT_ISSUE', 'OPEN', 'Hidden Draft Item', 'Mentions #42 https://example.com/shared',
+            '[]', '', '{"F_STATUS":"Done"}', 'Done',
+            '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', 'synced'
+          )`,
+        },
+        { sql: "INSERT INTO item_links (source_local_id, target_issue_number, target_local_id) VALUES ('PVTI_DRAFT_1', 42, '')" },
+        { sql: "INSERT INTO item_urls (item_local_id, normalized_url) VALUES ('PVTI_DRAFT_1', 'example.com/shared')" },
+      ],
+    );
+
+    // Persisted in SQLite and directly readable by sync/outbox/rehome
+    expect((await getItemByLocalId(db, "PVTI_DRAFT_1"))?.itemType).toBe("DRAFT_ISSUE");
+    expect((await db.query<{ c: number }>("SELECT COUNT(*) AS c FROM items"))[0].c).toBe(2);
+
+    // Hidden from all UI-facing queries
+    const listed = await queryAllItems(db);
+    expect(listed.map((i) => i.localId)).toEqual([issue.localId]);
+    expect(listed[0].incomingCount).toBe(0);
+    expect((await searchItemsFts(db, "", 10)).map((i) => i.localId)).toEqual([issue.localId]);
+    expect(await searchItemsFts(db, "Hidden Draft", 10)).toEqual([]);
+    expect((await findPotentialDuplicates(db, { texts: ["https://example.com/shared"], title: "Hidden Draft", excludeLocalId: issue.localId })).exact).toEqual(
+      [],
+    );
+    expect((await getBacklinks(db, { localId: issue.localId, issueNumber: 42 })).incoming).toEqual([]);
   });
 });

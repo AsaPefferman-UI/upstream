@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createLocalComment, getCommentsForItem } from "../db/comments";
 import { createLocalItem, updateLocalItem } from "../db/mutations";
 import { createNodeSqliteDb } from "../db/node-db";
 import { getItemByLocalId, getLabels, getProjectFields, getProjectViews } from "../db/queries";
@@ -129,6 +130,24 @@ describe.skipIf(!RUN_LIVE)("Live Integration against paper-db-dev Project #9 (op
       expect((fresh.item?.snapshot.fields[domainsId] as string[]).sort()).toEqual(["Art", "GenAI"]);
       expect(fresh.item?.snapshot.fields[missionId]).toBe(4);
       expect(fresh.item?.snapshot.fields[creativeId]).toBe(5);
+
+      // Post an offline comment on item 1, reconnect, and verify lazy SWR comment sync roundtrip
+      expect((await getItemByLocalId(db, local2.localId))?.issueNumber).toBe(synced2!.issueNumber);
+      online = false;
+      engine.handleOffline();
+      const pendingReply = await createLocalComment(db, local1.localId, "Live dev test comment referencing #local:" + local2.localId);
+      expect(pendingReply.syncStatus).toBe("pending_create");
+
+      online = true;
+      await engine.handleReconnect();
+      const afterPushComments = await getCommentsForItem(db, local1.localId);
+      expect(afterPushComments).toHaveLength(1);
+      expect(afterPushComments[0].syncStatus).toBe("synced");
+      expect(afterPushComments[0].body).toContain(`#${synced2!.issueNumber}`);
+
+      const swrRes = await engine.ensureCommentsFresh(local1.localId, { force: true });
+      expect(swrRes?.fetched).toBe(true);
+      expect(swrRes?.totalCount).toBe(1);
 
       // Warm delta sync succeeds with zero pending outgoing
       await engine.syncNow();

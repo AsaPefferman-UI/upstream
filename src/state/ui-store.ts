@@ -49,7 +49,7 @@ export function createUiStore(workspace: WorkspaceStore) {
 
   const colorMode$ = new BehaviorSubject<ColorMode>(initialMode);
   const activeViewId$ = new BehaviorSubject<string>("ALL");
-  const primaryFilterValue$ = new BehaviorSubject<string>("ALL");
+  const primaryFilterValues$ = new BehaviorSubject<ReadonlySet<string>>(new Set());
   const sort$ = new BehaviorSubject<SortState | null>(null);
   const rowLimit$ = new BehaviorSubject<number>(INITIAL_LIMIT);
   const detailPane$ = new BehaviorSubject<DetailPaneState>({ mode: "closed", userClosed: false });
@@ -77,13 +77,13 @@ export function createUiStore(workspace: WorkspaceStore) {
   );
 
   const sortedItems$ = derive(
-    [workspace.allItems$, activeView$, workspace.fields$, primaryField$, primaryFilterValue$, activeSort$],
-    (allItems, view, fields, primaryField, primaryVal, sort) => {
+    [workspace.allItems$, activeView$, workspace.fields$, primaryField$, primaryFilterValues$, activeSort$],
+    (allItems, view, fields, primaryField, primaryVals, sort) => {
       const filtered = allItems.filter((it) => {
         if (view && !matchesViewFilter(it, view.filter, fields)) return false;
-        if (primaryField && primaryVal !== "ALL") {
+        if (primaryField && primaryVals.size > 0) {
           const val = it.fields[primaryField.id];
-          if (typeof val !== "string" || val.toLowerCase() !== primaryVal.toLowerCase()) return false;
+          if (typeof val !== "string" || !primaryVals.has(val.toLowerCase())) return false;
         }
         return true;
       });
@@ -106,10 +106,16 @@ export function createUiStore(workspace: WorkspaceStore) {
   const selectedItem$ = workspace.watchItem$(selectedLocalId$);
   const backlinks$ = workspace.watchBacklinks$(selectedItem$);
 
+  function clearPrimaryFilter(resetPage = false): void {
+    if (primaryFilterValues$.value.size === 0) return;
+    primaryFilterValues$.next(new Set());
+    if (resetPage) rowLimit$.next(INITIAL_LIMIT);
+  }
+
   function selectItem(localId: string, resetFilters = false): void {
     if (resetFilters) {
       activeViewId$.next("ALL");
-      primaryFilterValue$.next("ALL");
+      clearPrimaryFilter();
     }
     detailPane$.next({ mode: "read", localId });
   }
@@ -162,7 +168,7 @@ export function createUiStore(workspace: WorkspaceStore) {
         map((f) => f?.id ?? ""),
         distinctUntilChanged(),
       )
-      .subscribe(() => primaryFilterValue$.next("ALL"));
+      .subscribe(() => clearPrimaryFilter());
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
@@ -181,7 +187,13 @@ export function createUiStore(workspace: WorkspaceStore) {
       const inField = !active || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable || Boolean(active.closest(".cm-editor"));
 
       if (e.key === "Escape") {
-        if (e.defaultPrevented || activeDialog$.value !== null) return;
+        let hasOpenPopover = false;
+        try {
+          hasOpenPopover = Boolean(document.querySelector(":popover-open"));
+        } catch {
+          // Ignore environments without :popover-open selector support
+        }
+        if (e.defaultPrevented || activeDialog$.value !== null || hasOpenPopover) return;
         if (pane.mode === "create" || pane.mode === "edit") cancelForm();
         else if (!inField && pane.mode === "read") closeDetail();
         return;
@@ -206,7 +218,7 @@ export function createUiStore(workspace: WorkspaceStore) {
   return {
     colorMode$: colorMode$.asObservable(),
     activeViewId$: activeViewId$.asObservable(),
-    primaryFilterValue$: primaryFilterValue$.asObservable(),
+    primaryFilterValues$: primaryFilterValues$.asObservable(),
     activeView$,
     primaryField$,
     viewCounts$,
@@ -237,9 +249,17 @@ export function createUiStore(workspace: WorkspaceStore) {
       if (typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches) closeDetail();
     },
 
-    selectPrimaryFilter(val: string) {
-      primaryFilterValue$.next(val);
+    togglePrimaryFilter(val: string) {
+      const key = val.toLowerCase();
+      const next = new Set(primaryFilterValues$.value);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      primaryFilterValues$.next(next);
       rowLimit$.next(INITIAL_LIMIT);
+    },
+
+    clearPrimaryFilter() {
+      clearPrimaryFilter(true);
     },
 
     toggleSort(key: SortKey, defaultDir: SortDir) {

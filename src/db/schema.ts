@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const PRAGMAS_SQL = `
 PRAGMA foreign_keys = ON;
@@ -61,11 +61,29 @@ CREATE TABLE IF NOT EXISTS items (
   dirty_fields_json    TEXT NOT NULL DEFAULT '[]',
   conflict_remote_json TEXT,
   sync_status          TEXT NOT NULL DEFAULT 'synced',
-  sync_error           TEXT NOT NULL DEFAULT ''
+  sync_error           TEXT NOT NULL DEFAULT '',
+  comments_count       INTEGER NOT NULL DEFAULT 0,
+  comments_fetched_at  TEXT NOT NULL DEFAULT '',
+  is_locked            INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_items_sync ON items(sync_status) WHERE sync_status != 'synced';
 CREATE INDEX IF NOT EXISTS idx_items_updated ON items(remote_updated_at DESC, local_updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS item_comments (
+  local_id          TEXT PRIMARY KEY,
+  item_local_id     TEXT NOT NULL REFERENCES items(local_id) ON DELETE CASCADE,
+  remote_comment_id TEXT UNIQUE,
+  author_login      TEXT NOT NULL DEFAULT '',
+  body              TEXT NOT NULL,
+  url               TEXT NOT NULL DEFAULT '',
+  created_at        TEXT NOT NULL,
+  is_minimized      INTEGER NOT NULL DEFAULT 0,
+  sync_status       TEXT NOT NULL DEFAULT 'synced',
+  sync_error        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_item_comments_item ON item_comments(item_local_id, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS item_links (
   source_local_id     TEXT NOT NULL REFERENCES items(local_id) ON DELETE CASCADE,

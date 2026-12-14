@@ -1,3 +1,4 @@
+import { findMediaOwnerNodeId } from "../db/comments";
 import { registerLocalMediaAsset } from "../db/mutations";
 import type { DatabasePort } from "../db/port";
 import { getMediaAssetByFilename } from "../db/queries";
@@ -66,9 +67,11 @@ export interface MediaUrlResolver {
 }
 
 const GITHUB_ASSET_PATH_RE = /github\.com\/[^/]+\/[^/]+\/blob\/[^/]+\/(assets\/[^?#]+)/;
+const GITHUB_USER_ATTACHMENT_RE = /^https:\/\/github\.com\/user-attachments\/assets\/([0-9a-f-]{8,})/i;
 
 export function createMediaUrlResolver(db: DatabasePort, store: MediaStore, getClient: () => GitHubGateway | null): MediaUrlResolver {
   const cache = new Map<string, string>();
+  const signedCache = new Map<string, { url: string; exp: number }>();
   const inflight = new Map<string, Promise<string | null>>();
 
   function cacheBlob(src: string, bytes: Uint8Array, mimeType: string): string {
@@ -108,6 +111,30 @@ export function createMediaUrlResolver(db: DatabasePort, store: MediaStore, getC
       }
     }
 
+    const uaMatch = src.match(GITHUB_USER_ATTACHMENT_RE);
+    if (uaMatch) {
+      const uuid = uaMatch[1].toLowerCase();
+      const hit = signedCache.get(uuid);
+      if (hit && hit.exp > Date.now()) return hit.url;
+
+      const client = getClient();
+      if (!client?.fetchNodeBodyHtml) return src;
+      try {
+        const nodeId = await findMediaOwnerNodeId(db, uuid);
+        if (!nodeId) return src;
+        const bodyHtml = await client.fetchNodeBodyHtml(nodeId);
+        const urlMatch = bodyHtml?.match(new RegExp(`https://private-user-images\\.githubusercontent\\.com/[^"'\\s<>]*${uuid}[^"'\\s<>]*`, "i"));
+        if (urlMatch) {
+          const signedUrl = urlMatch[0].replace(/&amp;/g, "&");
+          signedCache.set(uuid, { url: signedUrl, exp: Date.now() + 240_000 });
+          return signedUrl;
+        }
+      } catch {
+        // Fall back to original URL
+      }
+      return src;
+    }
+
     return src;
   }
 
@@ -124,6 +151,7 @@ export function createMediaUrlResolver(db: DatabasePort, store: MediaStore, getC
         if (url.startsWith("blob:")) URL.revokeObjectURL(url);
       }
       cache.clear();
+      signedCache.clear();
     },
   };
 }

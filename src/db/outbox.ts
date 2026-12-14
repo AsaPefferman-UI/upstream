@@ -67,7 +67,7 @@ export async function getOutboxCounts(db: DatabasePort) {
     else if (r.status === "failed") failed += n;
     else if (r.status === "queued" || r.status === "in_flight") {
       total += n;
-      if (r.kind === "CREATE_ITEM") creates += n;
+      if (r.kind === "CREATE_ITEM" || r.kind === "CREATE_COMMENT") creates += n;
       else if (r.kind === "UPDATE_ITEM") updates += n;
       else if (r.kind === "UPLOAD_MEDIA") mediaUploads += n;
     }
@@ -150,8 +150,8 @@ export async function findHighestDependencyId(tx: SqlTx, body: string, labelDepI
   return depIds.length > 0 ? Math.max(...depIds) : null;
 }
 
-export async function findLatestOutboxId(tx: SqlTx, opType: OutboxOpType, entityLocalId: string): Promise<number | null> {
-  const rows = await tx.query<{ id: number }>("SELECT id FROM outbox WHERE op_type = ? AND entity_local_id = ? ORDER BY id DESC LIMIT 1", [
+export async function findLatestOutboxId(target: DatabasePort | SqlTx, opType: OutboxOpType, entityLocalId: string): Promise<number | null> {
+  const rows = await target.query<{ id: number }>("SELECT id FROM outbox WHERE op_type = ? AND entity_local_id = ? ORDER BY id DESC LIMIT 1", [
     opType,
     entityLocalId,
   ]);
@@ -166,8 +166,27 @@ export async function hasFollowUpOutboxJob(tx: SqlTx, localId: string, currentJo
   return rows.length > 0;
 }
 
+export async function hasInFlightCommentCreate(target: DatabasePort | SqlTx, itemLocalId: string): Promise<boolean> {
+  const rows = await target.query<{ id: number }>(
+    `SELECT o.id FROM outbox o
+     JOIN item_comments c ON c.local_id = o.entity_local_id
+     WHERE o.op_type = 'CREATE_COMMENT' AND o.status = 'in_flight' AND c.item_local_id = ?
+     LIMIT 1`,
+    [itemLocalId],
+  );
+  return rows.length > 0;
+}
+
+export async function deleteOutboxJobRepointing(tx: SqlTx, jobId: number): Promise<void> {
+  const rows = await tx.query<{ depends_on_id: number | null }>("SELECT depends_on_id FROM outbox WHERE id = ?", [jobId]);
+  if (!rows[0]) return;
+  await tx.exec("UPDATE outbox SET depends_on_id = ? WHERE depends_on_id = ?", [rows[0].depends_on_id, jobId]);
+  await tx.exec("DELETE FROM outbox WHERE id = ?", [jobId]);
+}
+
 export interface OutboxPatch {
   status?: OutboxStatus;
+  dependsOnId?: number | null;
   step?: string;
   checkpoint?: Record<string, unknown>;
   payload?: unknown;
@@ -186,6 +205,10 @@ export function buildOutboxUpdateStmt(
   if (patch.status !== undefined) {
     sets.push("status = ?");
     params.push(patch.status);
+  }
+  if (patch.dependsOnId !== undefined) {
+    sets.push("depends_on_id = ?");
+    params.push(patch.dependsOnId);
   }
   if (patch.step !== undefined) {
     sets.push("step = ?");
@@ -249,5 +272,5 @@ export function buildOutboxDeleteStmt(
   return { sql: `DELETE FROM outbox WHERE ${clauses.join(" AND ")}`, params };
 }
 
-export const execOutboxStmt = (target: DatabasePort | SqlTx, stmt: SqlStatement): Promise<unknown> =>
-  "execBatch" in target ? target.execBatch(["outbox"], [stmt]) : target.exec(stmt.sql, stmt.params);
+export const execOutboxStmt = (target: DatabasePort | SqlTx, stmt: SqlStatement, notify = true): Promise<unknown> =>
+  "execBatch" in target ? target.execBatch(notify ? ["outbox"] : [], [stmt]) : target.exec(stmt.sql, stmt.params);

@@ -49,6 +49,7 @@ export async function syncMetadata(db: DatabasePort, github: GitHubGateway): Pro
     owner: github.config.owner,
     repo: github.config.repo,
     project_number: String(github.config.projectNumber),
+    viewer_login: boot.viewer.login,
     last_schema_sync_at: now,
   };
 
@@ -138,6 +139,8 @@ export async function applyRemoteItemsBatch(
 
   for (const remote of remoteItems) {
     const local = byProjectItemId.get(remote.projectItemId) ?? (remote.issueId ? byIssueId.get(remote.issueId) : undefined);
+    const remoteCommentsCount = remote.commentsCount ?? 0;
+    const remoteIsLocked = Boolean(remote.isLocked);
     const remoteMeta = {
       projectItemId: remote.projectItemId,
       fullDatabaseId: remote.fullDatabaseId,
@@ -147,6 +150,8 @@ export async function applyRemoteItemsBatch(
       isArchived: remote.isArchived,
       url: remote.url,
       remoteUpdatedAt: remote.remoteUpdatedAt,
+      commentsCount: remoteCommentsCount,
+      isLocked: remoteIsLocked,
     };
 
     if (!local) {
@@ -165,7 +170,11 @@ export async function applyRemoteItemsBatch(
 
     if (local.dirtyFields.length === 0 && local.syncStatus === "synced") {
       const changed =
-        local.remoteUpdatedAt !== remote.remoteUpdatedAt || local.isArchived !== remote.isArchived || !isSameSnapshot(extractSnapshot(local), remote.snapshot);
+        local.remoteUpdatedAt !== remote.remoteUpdatedAt ||
+        local.isArchived !== remote.isArchived ||
+        local.commentsCount !== remoteCommentsCount ||
+        local.isLocked !== remoteIsLocked ||
+        !isSameSnapshot(extractSnapshot(local), remote.snapshot);
       if (changed) {
         stmts.push(
           ...buildUpdateItemStmts(local.localId, remote.snapshot, {
@@ -222,11 +231,19 @@ export async function applyRemoteItemsBatch(
   return { added, updated, conflicts };
 }
 
-async function pruneMissingRemoteIds(db: DatabasePort, validProjectItemIds: ReadonlySet<string>): Promise<number> {
-  const localSynced = await db.query<{ local_id: string; project_item_id: string }>(
-    "SELECT local_id, project_item_id FROM items WHERE project_item_id IS NOT NULL AND sync_status = 'synced'",
+async function pruneMissingRemoteIds(db: DatabasePort, validProjectItemIds: ReadonlySet<string>, minAgeMs = 0): Promise<number> {
+  const localSynced = await db.query<{ local_id: string; project_item_id: string; remote_updated_at: string }>(
+    "SELECT local_id, project_item_id, remote_updated_at FROM items WHERE project_item_id IS NOT NULL AND sync_status = 'synced'",
   );
-  const toRemove = localSynced.filter((r) => !validProjectItemIds.has(r.project_item_id));
+  const cutoffMs = minAgeMs > 0 ? Date.now() - minAgeMs : Infinity;
+  const toRemove = localSynced.filter((r) => {
+    if (validProjectItemIds.has(r.project_item_id)) return false;
+    if (minAgeMs > 0) {
+      const updatedMs = Date.parse(r.remote_updated_at || "");
+      if (!Number.isNaN(updatedMs) && updatedMs > cutoffMs) return false;
+    }
+    return true;
+  });
   if (toRemove.length === 0) return 0;
 
   await db.execBatch(
@@ -352,7 +369,8 @@ export async function pullWarmDelta(
       if (!idPage.hasNextPage || !idPage.endCursor) break;
       idCursor = idPage.endCursor;
     }
-    removed = await pruneMissingRemoteIds(db, validIds);
+    // Guard against GitHub ProjectV2 read-replica lag right after addProjectV2ItemById
+    removed = await pruneMissingRemoteIds(db, validIds, 15_000);
   }
 
   await setSyncMeta(db, { last_items_sync_at: new Date().toISOString(), remote_total_count: String(summary.totalCount) });
