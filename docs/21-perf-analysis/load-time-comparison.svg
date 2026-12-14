@@ -67,5 +67,5 @@
         <text x="267.8" y="283" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">585 ms</text>
       </g>
 
-  <text x="26" y="324" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Lighthouse Desktop (40 ms RTT, 10 Mbps) · Same 42-item GitHub Project (#11) · Lower is better</text>
+  <text x="26" y="324" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Lighthouse Desktop (40 ms RTT, 10 Mbps) · Same 42-item GitHub Project · Lower is better</text>
 </svg>

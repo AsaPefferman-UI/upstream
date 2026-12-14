@@ -618,7 +618,7 @@ async function renderInstagramVertical(shots) {
     ...scriptNotes.map((n) => `| **${n.beat}** | \`${fmtTime(n.startMs)} – ${fmtTime(n.endMs)}\` | ${n.visual} | ${n.text} |`),
     "",
     "### Verified Receipts Referenced",
-    `- Real GitHub ProjectV2 GraphQL fetch (Project #11): **${benchmarks.githubProjectGraphql.medianMs} ms** median (${benchmarks.githubProjectGraphql.samplesMs.join(" / ")} ms)`,
+    `- Real GitHub ProjectV2 GraphQL fetch: **${benchmarks.githubProjectGraphql.medianMs} ms** median (${benchmarks.githubProjectGraphql.samplesMs.join(" / ")} ms)`,
     `- Real Upstream SQLite FTS5 omnibox query: **${benchmarks.upstreamFts5Readout}**`,
     `- Production boot bundle: **66.5 kB gzip JS** / **6.8 kB gzip CSS** · **5 runtime deps** · **SQLite 3.55 WASM (OPFS)** · **0 kB audio files**`,
     "",

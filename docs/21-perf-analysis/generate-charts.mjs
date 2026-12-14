@@ -122,7 +122,7 @@ function buildLoadTimeSvg(gh, up) {
   ${grid.join("\n  ")}
   ${rows.join("\n")}
 
-  <text x="26" y="${H - 18}" fill="#8b949e" font-family="${SANS}" font-size="11">Lighthouse Desktop (40 ms RTT, 10 Mbps) · Same 42-item GitHub Project (#11) · Lower is better</text>
+  <text x="26" y="${H - 18}" fill="#8b949e" font-family="${SANS}" font-size="11">Lighthouse Desktop (40 ms RTT, 10 Mbps) · Same 42-item GitHub Project · Lower is better</text>
 </svg>
 `;
 }
