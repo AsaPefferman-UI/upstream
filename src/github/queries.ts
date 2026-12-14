@@ -48,7 +48,7 @@ query BootstrapMetadata($owner: String!, $repo: String!, $projectNumber: Int!) {
             ... on ProjectV2IterationField { configuration { iterations { id title startDate duration } } }
           }
         }
-        views(first: 30) {
+        views(first: 30, orderBy: { field: POSITION, direction: ASC }) {
           nodes {
             id number name layout filter
             fields(first: 30) { nodes { ... on ProjectV2FieldCommon { id } } }

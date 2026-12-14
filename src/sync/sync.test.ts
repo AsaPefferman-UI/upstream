@@ -476,6 +476,7 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     db = createNodeSqliteDb();
     const media = createMemoryMediaStore();
     const { gateway, state } = createFakeGitHub([makeRemoteItem(418), makeRemoteItem(417), makeRemoteItem(416)]);
+    state.views = [state.views[2], state.views[0], state.views[1]];
     const engine = createSyncEngine({ db, mediaStore: media, getGateway: () => gateway, isNavigatorOnline: () => true });
 
     await engine.start();
@@ -483,6 +484,7 @@ describe("Sync Engine (Pull, Outbox Checkpoints, Cross-Refs, Media, Conflicts & 
     expect(state.calls).toContain("cold:2");
     expect(await getItemByLocalId(db, "PVTI_417")).not.toBeNull();
     const views = await getProjectViews(db);
+    expect(views.map((v) => v.id)).toEqual(["V_3", "V_1", "V_2"]);
     expect(views.find((v) => v.id === "V_3")?.visibleFieldIds).toEqual(["F_STATUS", "F_SIZE", "F_DOMAINS"]);
 
     state.calls.length = 0;

@@ -143,7 +143,7 @@ export async function getProjectFields(db: DatabasePort): Promise<ProjectFieldRe
 
 export async function getProjectViews(db: DatabasePort): Promise<ProjectViewRecord[]> {
   const rows = await db.query<{ id: string; number: number; name: string; layout: string; filter: string; visible_field_ids_json: string }>(
-    "SELECT id, number, name, layout, filter, visible_field_ids_json FROM project_views ORDER BY number ASC",
+    "SELECT id, number, name, layout, filter, visible_field_ids_json FROM project_views ORDER BY rowid ASC",
   );
   return rows.map((r) => ({
     id: r.id,
