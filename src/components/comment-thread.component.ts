@@ -139,15 +139,7 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
               ? html`
                   <div class="ct-card-actions">
                     <button type="button" class="btn btn-sm" @click=${() => void props.ws.retryComment(c.localId)}>Retry</button>
-                    <button
-                      type="button"
-                      class="btn btn-invisible btn-sm"
-                      data-sfx="none"
-                      @click=${() => {
-                        playSfx("close");
-                        void props.ws.discardComment(c.localId);
-                      }}
-                    >
+                    <button type="button" class="btn btn-invisible btn-sm" data-sfx="close" @click=${() => void props.ws.discardComment(c.localId)}>
                       Discard
                     </button>
                   </div>
@@ -155,15 +147,7 @@ export const CommentThreadComponent = component((props: CommentThreadProps) => {
               : c.syncStatus === "pending_create"
                 ? html`
                     <div class="ct-card-actions">
-                      <button
-                        type="button"
-                        class="btn btn-invisible btn-sm"
-                        data-sfx="none"
-                        @click=${() => {
-                          playSfx("close");
-                          void props.ws.discardComment(c.localId);
-                        }}
-                      >
+                      <button type="button" class="btn btn-invisible btn-sm" data-sfx="close" @click=${() => void props.ws.discardComment(c.localId)}>
                         Cancel
                       </button>
                     </div>

@@ -1,6 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { BehaviorSubject, map, type Observable } from "rxjs";
-import { playSfx } from "../audio/sfx";
 import {
   allMergeKeys,
   extractSnapshot,
@@ -61,36 +60,15 @@ export const ConflictPanelComponent = component((props: ConflictPanelProps) => {
           `,
         ),
         actions: html`
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            data-sfx="none"
-            @click=${() => {
-              playSfx("save");
-              props.onResolve(item.localId, { kind: "keep_mine" });
-            }}
-          >
+          <button type="button" class="btn btn-primary btn-sm" data-sfx="save" @click=${() => props.onResolve(item.localId, { kind: "keep_mine" })}>
             Keep Mine
           </button>
+          <button type="button" class="btn btn-sm" data-sfx="save" @click=${() => props.onResolve(item.localId, { kind: "take_remote" })}>Take GitHub's</button>
           <button
             type="button"
             class="btn btn-sm"
-            data-sfx="none"
-            @click=${() => {
-              playSfx("save");
-              props.onResolve(item.localId, { kind: "take_remote" });
-            }}
-          >
-            Take GitHub's
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm"
-            data-sfx="none"
-            @click=${() => {
-              playSfx("open");
-              merge$.next({ localId: item.localId, remoteSig, draft: extractSnapshot(item) });
-            }}
+            data-sfx="open"
+            @click=${() => merge$.next({ localId: item.localId, remoteSig, draft: extractSnapshot(item) })}
           >
             Merge
           </button>
@@ -160,26 +138,15 @@ export const ConflictPanelComponent = component((props: ConflictPanelProps) => {
         <button
           type="button"
           class="btn btn-primary btn-sm"
-          data-sfx="none"
+          data-sfx="save"
           @click=${() => {
-            playSfx("save");
             merge$.next(null);
             props.onResolve(item.localId, { kind: "manual_merge", merged: activeDraft });
           }}
         >
           Save &amp; Sync
         </button>
-        <button
-          type="button"
-          class="btn btn-sm"
-          data-sfx="none"
-          @click=${() => {
-            playSfx("close");
-            merge$.next(null);
-          }}
-        >
-          Cancel
-        </button>
+        <button type="button" class="btn btn-sm" data-sfx="close" @click=${() => merge$.next(null)}>Cancel</button>
       `,
     });
   });

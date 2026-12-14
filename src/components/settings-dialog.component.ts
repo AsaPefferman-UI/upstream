@@ -294,9 +294,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
       };
       const toggleConfirm = (kind: ConfirmKind) => {
         actionTask.clearError();
-        const next = st.confirm === kind ? null : kind;
-        playSfx(next ? "open" : "close");
-        patch({ ...CONFIRM_RESET, confirm: next });
+        patch({ ...CONFIRM_RESET, confirm: st.confirm === kind ? null : kind });
       };
 
       return html`
@@ -357,7 +355,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
             <button
               type="button"
               class="btn btn-danger"
-              data-sfx="none"
+              data-sfx=${st.confirm === "overwrite_local" ? "close" : "open"}
               ?disabled=${act.pending || !ready || (!hasLocal && !bound && !schemaError)}
               @click=${() => toggleConfirm("overwrite_local")}
             >
@@ -409,7 +407,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
               <button
                 type="button"
                 class="btn btn-sm btn-danger"
-                data-sfx="none"
+                data-sfx=${st.confirm === "wipe_local" ? "close" : "open"}
                 title="Delete the local database from this browser and disconnect from remote"
                 ?disabled=${act.pending || (!hasLocal && !bound && !schemaError)}
                 @click=${() => toggleConfirm("wipe_local")}
@@ -565,7 +563,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
             <button
               type="button"
               class="btn"
-              data-sfx=${same ? nothing : "none"}
+              data-sfx=${same ? nothing : st.confirm === "push_remote" ? "close" : "open"}
               ?disabled=${act.pending || !ready || !hasLocal || (same && unsynced === 0)}
               @click=${() => (same ? execRemote() : toggleConfirm("push_remote"))}
             >
@@ -574,7 +572,7 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
             <button
               type="button"
               class="btn btn-danger"
-              data-sfx="none"
+              data-sfx=${st.confirm === "overwrite_remote" ? "close" : "open"}
               ?disabled=${act.pending || !ready || !hasLocal}
               @click=${() => toggleConfirm("overwrite_remote")}
             >
@@ -654,12 +652,9 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
           <button
             type="button"
             class="btn btn-sm"
-            data-sfx="none"
+            data-sfx=${status.autoSyncPaused ? "toggle_on" : "toggle_off"}
             ?disabled=${!hasRemote}
-            @click=${() => {
-              playSfx(status.autoSyncPaused ? "toggle_on" : "toggle_off");
-              void ws.setAutoSyncPaused(!status.autoSyncPaused);
-            }}
+            @click=${() => void ws.setAutoSyncPaused(!status.autoSyncPaused)}
           >
             ${status.autoSyncPaused ? "Resume Auto-Sync" : "Pause Auto-Sync"}
           </button>

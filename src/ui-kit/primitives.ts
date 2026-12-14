@@ -1,5 +1,4 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { playSfx } from "../audio/sfx";
 import { icon } from "./icon";
 
 export function boldStable(text: string): TemplateResult {
@@ -34,13 +33,10 @@ export function renderPillPicker(opts: {
           <button
             type="button"
             class="gh-label"
-            data-sfx="none"
+            data-sfx=${isSelected ? "toggle_off" : "toggle_on"}
             style=${`--c:${opt.color}`}
             aria-pressed=${String(isSelected)}
-            @click=${() => {
-              playSfx(isSelected ? "toggle_off" : "toggle_on");
-              opts.onToggle(opt.value);
-            }}
+            @click=${() => opts.onToggle(opt.value)}
           >
             ${opt.dot ? html`<span class="dot"></span>` : nothing}${boldStable(opt.label)}
           </button>
@@ -102,20 +98,7 @@ export function renderConfirmBox(opts: ConfirmBoxOptions): TemplateResult {
   const btnCls = opts.danger ? "btn btn-danger" : "btn btn-primary";
   const label = opts.busy ? (opts.busyLabel ?? "Working…") : opts.confirmLabel;
 
-  const cancelBtn = html`
-    <button
-      type="button"
-      class="btn"
-      data-sfx="none"
-      ?disabled=${opts.busy}
-      @click=${() => {
-        playSfx("close");
-        opts.onCancel();
-      }}
-    >
-      Cancel
-    </button>
-  `;
+  const cancelBtn = html` <button type="button" class="btn" data-sfx="close" ?disabled=${opts.busy} @click=${opts.onCancel}>Cancel</button> `;
 
   return html`
     <div class=${`confirm-box${opts.danger ? " is-danger" : ""}${opts.className ? ` ${opts.className}` : ""}`}>

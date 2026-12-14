@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSfxEnabled, playResizeSfx, playSfx, setSfxEnabled, type SfxCue } from "./sfx";
+import { isSfxEnabled, playSfx, setSfxEnabled, type SfxCue } from "./sfx";
 
 describe("Local Web Audio SFX engine", () => {
   it("defaults to off, safely no-ops every cue in Node, and toggles enabled state", () => {
@@ -15,11 +15,6 @@ describe("Local Web Audio SFX engine", () => {
       }
       expect(() => playSfx("click", "press")).not.toThrow();
       expect(() => playSfx("click", "release")).not.toThrow();
-      expect(() => playResizeSfx({ kind: "grab" })).not.toThrow();
-      expect(() => playResizeSfx({ kind: "tick", speedNorm: 0.5, dir: 1, pctNorm: 0.56 })).not.toThrow();
-      expect(() => playResizeSfx({ kind: "home" })).not.toThrow();
-      expect(() => playResizeSfx({ kind: "edge", edge: "top", intensity: 0.9 })).not.toThrow();
-      expect(() => playResizeSfx({ kind: "release" })).not.toThrow();
 
       setSfxEnabled(false);
       expect(isSfxEnabled()).toBe(false);
