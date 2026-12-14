@@ -236,9 +236,15 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
         : "Loading repositories…"
       : savedRepo || (discovery ? "Select a project first…" : "Enter a GitHub PAT first…");
 
+    const repoName = st.selectedRepo || (!proj ? savedRepo : "");
+    const repoHref = repoName ? `https://github.com/${repoName}` : "";
+
     return html`
       <div class="form-field">
-        <label for="s-repo">Repository <span class="hint">(issues, labels, media)</span></label>
+        <div class="label-row">
+          <label for="s-repo">Repository <span class="hint">(issues, labels, media)</span></label>
+          ${repoHref ? html`<a class="gh-link" href=${repoHref} target="_blank" rel="noopener">Open on GitHub ${icon("link-external", 12)}</a>` : nothing}
+        </div>
         <select
           id="s-repo"
           ?disabled=${busy || !proj}
@@ -504,7 +510,15 @@ export const SettingsDialogComponent = component(({ ws }: { ws: WorkspaceStore }
           <div class="form-field">
             <div class="label-row">
               <label for="s-token">GitHub PAT <span class="hint">(Classic: repo, project)</span></label>
-              ${disc.pending ? html`<span class="meta">Checking…</span>` : disc.value ? html`<span class="meta mono">@${disc.value.login}</span>` : nothing}
+              ${
+                disc.pending
+                  ? html`<span class="meta">Checking…</span>`
+                  : html`
+                      <a class=${disc.value ? "gh-link mono" : "gh-link"} href="https://github.com/settings/tokens" target="_blank" rel="noopener">
+                        ${disc.value ? `@${disc.value.login}` : "Manage"} ${icon("link-external", 12)}
+                      </a>
+                    `
+              }
             </div>
             <div class="input-row">
               <input
