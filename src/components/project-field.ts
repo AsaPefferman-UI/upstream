@@ -56,13 +56,13 @@ export function renderItemRefButton(
   `;
 }
 
-export function renderFieldValue(field: ProjectFieldRecord | undefined, val: FieldValue | undefined, opts?: { compact?: boolean }): unknown {
+export function renderFieldValue(field: ProjectFieldRecord | undefined, val: FieldValue | undefined, opts?: { compact?: boolean; dot?: boolean }): unknown {
   const formatted = formatFieldValue(val);
   if (!formatted) return html`<span class="empty-val">—</span>`;
 
   if (field?.dataType === "SINGLE_SELECT" && typeof val === "string") {
     if (!opts?.compact) return renderOptionPill(field, val);
-    if (field.name.toLowerCase() !== "status") return val;
+    if (!opts.dot) return val;
     return html`<span class="status-text"><span class="dot" style=${`--c:${optionColorCss(field, val)}`}></span><span class="lbl">${val}</span></span>`;
   }
   if (field?.dataType === "MULTI_SELECT" && Array.isArray(val)) {

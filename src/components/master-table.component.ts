@@ -11,7 +11,7 @@ import {
   type LabelRecord,
   type ProjectFieldRecord,
 } from "../domain/item";
-import type { SortDir, SortKey, SortState } from "../domain/view-filter";
+import { findPrimarySelectField, type SortDir, type SortKey, type SortState } from "../domain/view-filter";
 import { component, derive, icon, observe, onIntersect, withEffect } from "../ui-kit";
 import "./master-table.component.css";
 import { renderFieldValue, renderItemStateIcon, renderLabelPill } from "./project-field";
@@ -36,6 +36,13 @@ function formatNumCell(it: KnowledgeItemSummary): string {
   if (it.syncStatus === "error") return `${base}×`;
   if (it.syncStatus === "pending_create" || it.syncStatus === "pending_update") return `${base}*`;
   return base;
+}
+
+// Size single-select columns to their longest option or header (+ cell padding, sort arrow, status dot)
+function selectColumnWidth(col: ProjectFieldRecord, hasDot: boolean): string | undefined {
+  if (col.dataType !== "SINGLE_SELECT") return undefined;
+  const chars = Math.max(col.name.length, ...col.options.map((o) => o.name.length));
+  return `clamp(56px, calc(${chars}ch + ${hasDot ? 46 : 32}px), 160px)`;
 }
 
 function formatRelativeTime(iso: string, nowMs: number): { label: string; full: string } {
@@ -73,11 +80,11 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     }
   }
 
-  function renderHeaderCell(cls: string, label: string, key: SortKey, defaultDir: SortDir, sort: SortState | null, dataType?: string, fieldName?: string) {
+  function renderHeaderCell(cls: string, label: string, key: SortKey, defaultDir: SortDir, sort: SortState | null, dataType?: string, width?: string) {
     const active = sort?.key === key;
     const ariaSort = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
     return html`
-      <th class=${cls} data-type=${dataType ?? nothing} data-field=${fieldName?.toLowerCase() ?? nothing} aria-sort=${ariaSort}>
+      <th class=${cls} data-type=${dataType ?? nothing} style=${width ? `--col-w: ${width}` : nothing} aria-sort=${ariaSort}>
         <button
           type="button"
           class="sort-btn"
@@ -99,9 +106,9 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
     (a, b) => a.empty === b.empty && a.isConfigured === b.isConfigured,
   );
 
-  const headView$ = derive(
-    [props.columns$, props.sort$],
-    (columns, sort) => html`
+  const headView$ = derive([props.columns$, props.sort$], (columns, sort) => {
+    const primaryId = findPrimarySelectField(columns)?.id;
+    return html`
       <tr>
         ${renderHeaderCell("col-num", "#", "num", "desc", sort)} ${renderHeaderCell("col-title", "Title", "title", "asc", sort)}
         ${renderHeaderCell("col-labels", "Labels", "labels", "asc", sort)}
@@ -113,19 +120,20 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
             col.dataType === "NUMBER" || col.dataType === "DATE" ? "desc" : "asc",
             sort,
             col.dataType,
-            col.name,
+            selectColumnWidth(col, col.id === primaryId),
           ),
         )}
         ${renderHeaderCell("col-updated", "Updated", "updated", "desc", sort)}
       </tr>
-    `,
-  );
+    `;
+  });
 
   const rowsView$ = combineLatest([props.list$, props.columns$, props.labelMap$]).pipe(
     map(([{ items, totalCount }, columns, labelMap]) => {
       const hasMore = items.length < totalCount;
       const sentinelIdx = hasMore ? Math.max(0, items.length - 18) : -1;
       const nowMs = Date.now();
+      const primaryId = findPrimarySelectField(columns)?.id;
 
       return repeat(
         items,
@@ -163,7 +171,7 @@ export const MasterTableComponent = component((props: MasterTableProps) => {
                     : html`<span class="empty-val">—</span>`
                 }
               </td>
-              ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${renderFieldValue(col, it.fields[col.id], { compact: true })}</td>`)}
+              ${columns.map((col, i) => html`<td class=${`col-f${i}`} data-type=${col.dataType}>${renderFieldValue(col, it.fields[col.id], { compact: true, dot: col.id === primaryId })}</td>`)}
               <td class="col-updated tabular" title=${updated.full || nothing}>
                 ${updated.full ? html`<time datetime=${updatedIso}>${updated.label}</time>` : html`<span class="empty-val">—</span>`}
               </td>

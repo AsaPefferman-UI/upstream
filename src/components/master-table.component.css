@@ -99,8 +99,8 @@
           width: 68px;
         }
 
-        &[data-field="priority"] {
-          width: 64px;
+        &[data-type="SINGLE_SELECT"] {
+          width: var(--col-w, 98px);
         }
       }
 
@@ -128,7 +128,7 @@
       }
 
       &:hover td {
-        background: var(--bgColor-neutral-hover);
+        background-image: linear-gradient(var(--bgColor-neutral-hover), var(--bgColor-neutral-hover));
       }
 
       &:active td {

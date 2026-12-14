@@ -54,7 +54,6 @@
   left: anchor(left);
   width: anchor-size(width);
   max-height: min(380px, 70dvh);
-  box-shadow: var(--shadow-overlay);
   overflow-y: auto;
 
   & .qm-head {

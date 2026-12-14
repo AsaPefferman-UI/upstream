@@ -2,7 +2,7 @@
  * GitHub Primer semantic tokens (Dark & Light) + Typography scale.
  * Source of truth: https://primer.style/product/primitives/
  * Typography:      https://primer.style/product/foundations/typography/
- * Keep shadows to floating overlays only (--shadow-overlay), zero transitions, and high information density.
+ * Keep zero shadows, zero transitions, and high information density.
  */
 :root {
   color-scheme: light dark;
@@ -55,7 +55,6 @@
 
   --borderColor-default: #3d444d;
   --borderColor-subtle: #262c36;
-  --shadow-overlay: 0 8px 24px rgba(1, 4, 9, 0.5);
   --borderColor-attention-emphasis: #9e6a03;
   --borderColor-danger-emphasis: #da3633;
   --underlineNav-borderColor-active: #f78166;
@@ -112,7 +111,6 @@
 
   --borderColor-default: #d1d9e0;
   --borderColor-subtle: #e5ebf1;
-  --shadow-overlay: 0 8px 24px rgba(31, 35, 40, 0.12);
   --borderColor-attention-emphasis: #bf8700;
   --borderColor-danger-emphasis: #cf222e;
   --underlineNav-borderColor-active: #fd8c73;
